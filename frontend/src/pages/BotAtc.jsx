@@ -122,7 +122,10 @@ function PestanaChats() {
                 <tr key={s.id} className="border-t align-top">
                   <td className="py-2 px-3 text-xs text-slate-500 whitespace-nowrap">{fecha(s.inicio)}{s.segundos != null && <div>en {s.segundos} s</div>}</td>
                   <td className="py-2 px-3"><div className="font-medium text-slate-800">{s.cliente || "—"}</div><div className="text-xs text-slate-400">{s.telefono || "sin teléfono"}</div></td>
-                  <td className="py-2 px-3 text-xs">{s.linea || "—"}{s.origen === "saliente" && <div className="text-[11px] font-semibold text-amber-700">Contacto nuevo · bot escribió primero</div>}</td>
+                  <td className="py-2 px-3 text-xs">{s.linea || "—"}
+                    {s.origen === "saliente" && <div className="text-[11px] font-semibold text-amber-700">Contacto nuevo · bot escribió primero</div>}
+                    {s.origen === "bolsa" && <div className="text-[11px] font-semibold text-violet-700">Bolsa Leads · categoría 43</div>}
+                  </td>
                   <td className="py-2 px-3">
                     {s.recomendacion ? (
                       <div className={`text-xs font-bold ${s.recomendacion === "ATC/SOPORTE" ? "text-amber-700" : "text-green-700"}`}>

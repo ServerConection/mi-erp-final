@@ -795,6 +795,50 @@ router.post('/welcome/programaciones/:registroId/cancelar', async (req, res) => 
   }
 });
 
+// Cancela todas las programaciones pendientes o solo las indicadas. Las que el
+// worker ya esta procesando no se tocan para evitar duplicar envios.
+router.post('/welcome/programaciones/cancelar', async (req, res) => {
+  const cancelarTodas = req.body?.todas === true;
+  const ids = [...new Set((req.body?.registro_ids || []).map(Number).filter(Number.isSafeInteger))];
+  if (!cancelarTodas && !ids.length) {
+    return res.status(400).json({ success: false, error: 'Selecciona al menos una programacion' });
+  }
+  if (ids.length > 500) {
+    return res.status(400).json({ success: false, error: 'Solo se pueden cancelar hasta 500 programaciones por vez' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const canceladas = await client.query(
+      `UPDATE welcome_notifications
+       SET status='cancelled', updated_at=NOW(), last_error=NULL
+       WHERE status IN ('pending', 'failed')
+         AND ($1::boolean OR registro_id = ANY($2::bigint[]))
+       RETURNING registro_id`,
+      [cancelarTodas, ids]
+    );
+    const registroIds = canceladas.rows.map((row) => row.registro_id);
+    if (registroIds.length) {
+      await client.query(
+        `UPDATE public.envios_ventas
+         SET estado_welcome='SIN_NOTIFICAR'
+         WHERE id = ANY($1::bigint[])
+           AND UPPER(TRIM(COALESCE(estado_welcome, '')))='PENDIENTE'`,
+        [registroIds]
+      );
+    }
+    await client.query('COMMIT');
+    res.json({ success: true, canceladas: registroIds.length, registro_ids: registroIds });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[WELCOME] Error cancelando programaciones:', error.message);
+    res.status(500).json({ success: false, error: 'No se pudieron cancelar las programaciones' });
+  } finally {
+    client.release();
+  }
+});
+
 // Registra la descarga intencional desde el detalle. La ruta real del archivo
 // no se copia al historial: solo se conserva qué campo fue descargado, por
 // quién y cuándo.
@@ -892,6 +936,17 @@ router.put('/:id', async (req, res) => {
     // abajo agregan valores derivados (fechas, franja, etc.), que se guardan
     // pero no deben aparentar una edición manual en el historial.
     const camposSolicitados = new Set(Object.keys(payload));
+
+    // GESTION ATC es un dato descriptivo independiente del estado de la
+    // regularizacion. Algunos formularios pueden enviar ambos campos al guardar
+    // el detalle completo; en ese caso nunca permitimos que seleccionar
+    // ANALFABETO, DESCUENTO CONADIS, DESCUENTO 3RA EDAD o NO APLICA saque al
+    // registro del bloque en el que ya estaba. El estado se cambia mediante una
+    // accion separada y explicita.
+    if (Object.prototype.hasOwnProperty.call(payload, 'gestion_atc')) {
+      delete payload.estatus_regularizacion;
+      camposSolicitados.delete('estatus_regularizacion');
+    }
 
     if ('representante_legal' in payload || 'tipo_documento' in payload) {
       const tipoDocumento = 'tipo_documento' in payload ? payload.tipo_documento : actual[0].tipo_documento;

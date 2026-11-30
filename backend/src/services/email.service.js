@@ -19,13 +19,10 @@ const transporter = nodemailer.createTransport({
  */
 function plantillaOTP(otp, nombre) {
   const saludo = nombre ? `Hola, ${nombre}` : 'Hola';
-  const digitos = String(otp).split('').map(d =>
-    `<td style="padding:0 4px;">
-       <div style="width:42px;height:54px;line-height:54px;background:#ffffff;border:2px solid #e2e8f0;
-                   border-radius:10px;font-family:'Courier New',monospace;font-size:26px;font-weight:bold;
-                   color:#1A3A6E;text-align:center;">${d}</div>
-     </td>`
-  ).join('');
+  // Un solo nodo de texto permite copiar el OTP completo en Outlook y otros
+  // clientes. letter-spacing mantiene la separacion visual sin introducir
+  // espacios reales en el valor copiado.
+  const codigo = String(otp);
 
   return `<!DOCTYPE html>
 <html lang="es">
@@ -57,9 +54,19 @@ function plantillaOTP(otp, nombre) {
             </p>
 
             <!-- Código -->
-            <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:0 auto 20px;">
-              <tr>${digitos}</tr>
+            <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:0 auto 8px;">
+              <tr>
+                <td style="padding:12px 18px;background:#ffffff;border:2px solid #e2e8f0;border-radius:10px;
+                           font-family:'Courier New',monospace;font-size:28px;font-weight:bold;letter-spacing:10px;
+                           color:#1A3A6E;text-align:center;white-space:nowrap;user-select:text;">
+                  <span>${codigo}</span>
+                </td>
+              </tr>
             </table>
+
+            <p style="margin:0 0 18px;text-align:center;font-size:11px;color:#94a3b8;">
+              Selecciona el c&oacute;digo completo para copiarlo
+            </p>
 
             <p style="margin:0 0 24px;text-align:center;font-size:13px;color:#b45309;
                       background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 14px;">

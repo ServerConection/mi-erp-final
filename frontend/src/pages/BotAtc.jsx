@@ -285,7 +285,7 @@ function PestanaMensajes() {
             className="w-full border rounded-lg p-2 font-mono" />
           <div className="text-xs text-slate-500 mt-1">
             {String(cfg.saliente_variantes || "").trim()
-              ? `${String(cfg.saliente_variantes).split(/^\\s*---+\\s*$/m).map((x) => x.trim()).filter(Boolean).length} variación(es) cargada(s)`
+              ? `${String(cfg.saliente_variantes).split(/^\s*---+\s*$/m).map((x) => x.trim()).filter(Boolean).length} variación(es) cargada(s)`
               : "Sin variaciones: se usará el mensaje principal"}
           </div>
         </label>

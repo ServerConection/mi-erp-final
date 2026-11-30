@@ -52,6 +52,9 @@ const DEFECTOS = {
   reinicio_horas: '24',
   etapa_atc: 'ATC/SOPORTE',
   // Atencion a CONTACTO NUEVO: el bot escribe primero, desde su propia linea, a cada deal nuevo de NOVONET.
+  // Escucha de chats que el cliente inicia (no escribe primero: no bloquea lineas).
+  escucha_todas: 'false',   // true = todas las lineas de WABOT, no solo las encendidas en "Lineas"
+  enviar_pregunta: 'true',  // false = no pregunta nada: solo lee lo que escribe el cliente y clasifica
   saliente_activo: 'false',
   saliente_fuente: 'bolsa', // bolsa = pipeline Bolsa Leads (todos los leads de pauta) | novonet = Contacto nuevo de NOVONET
   saliente_linea: '',
@@ -184,6 +187,8 @@ async function leerConfig(sinCache = false) {
   cfg.segundosN = Math.min(600, Math.max(30, parseInt(cfg.segundos, 10) || 90));
   cfg.aplicar = cfg.modo === 'aplicar';
   cfg.salienteActivo = cfg.saliente_activo === 'true';
+  cfg.escuchaTodas = cfg.escucha_todas === 'true';
+  cfg.enviarPregunta = cfg.enviar_pregunta !== 'false';
   cfg.salienteIntervalo = Math.min(600, Math.max(20, parseInt(cfg.saliente_intervalo, 10) || 45));
   cfg.salienteMax = Math.max(1, parseInt(cfg.saliente_max, 10) || 600);
   cfg.reinicioN = Math.min(24 * 30, Math.max(1, parseInt(cfg.reinicio_horas, 10) || 24));
@@ -286,13 +291,16 @@ function normalizarTelefono(valor) {
 }
 
 let etapasCache = null; let etapasEn = 0;
-async function etapasBitrix() {
-  if (etapasCache && Date.now() - etapasEn < 10 * 60 * 1000) return etapasCache;
-  const r = await bitrixCallNovonet('crm.dealcategory.stage.list', { id: CATEGORIA });
-  etapasCache = (r.result || []).map((e) => ({ id: e.STATUS_ID, nombre: e.NAME, orden: Number(e.SORT) || 0 }));
-  etapasEn = Date.now();
-  return etapasCache;
+const etapasPorCat = new Map();
+async function etapasBitrix(categoria = CATEGORIA) {
+  const c = etapasPorCat.get(String(categoria));
+  if (c && Date.now() - c.en < 10 * 60 * 1000) return c.lista;
+  const r = await bitrixCallNovonet('crm.dealcategory.stage.list', { id: categoria });
+  const lista = (r.result || []).map((e) => ({ id: e.STATUS_ID, nombre: e.NAME, orden: Number(e.SORT) || 0 }));
+  etapasPorCat.set(String(categoria), { lista, en: Date.now() });
+  return lista;
 }
+void etapasCache; void etapasEn;
 const mismoNombre = (a, b) => normalizar(a) === normalizar(b);
 
 // Deal reciente (3 dias) de NOVONET para ese telefono.
@@ -304,8 +312,8 @@ async function buscarDeal(telefono) {
   let mejor = null;
   for (const c of contactos.slice(0, 5)) {
     const d = await bitrixCallNovonet('crm.deal.list', {
-      filter: { CONTACT_ID: c, CATEGORY_ID: CATEGORIA, '>=DATE_CREATE': desde },
-      order: { ID: 'DESC' }, select: ['ID', 'STAGE_ID', 'DATE_CREATE'],
+      filter: { CONTACT_ID: c, '>=DATE_CREATE': desde },
+      order: { ID: 'DESC' }, select: ['ID', 'STAGE_ID', 'CATEGORY_ID', 'DATE_CREATE'],
     });
     for (const deal of d.result || []) if (!mejor || Number(deal.ID) > Number(mejor.ID)) mejor = deal;
   }
@@ -331,15 +339,16 @@ async function moverEtapa(sesionId) {
     [s.id, estado, String(detalle || '').slice(0, 300), extra.bitrixId || null, extra.anterior || null]);
   try {
     if (!s.telefono) return fin('sin_deal', 'El chat no tiene un teléfono válido');
-    const etapas = await etapasBitrix();
-    const destino = etapas.find((e) => mismoNombre(e.nombre, s.etapa_objetivo));
-    if (!destino) return fin('error', `No existe la etapa "${s.etapa_objetivo}" en Bitrix`);
     const deal = await buscarDeal(s.telefono);
     if (!deal) {
       // Bitrix puede tardar en crear el deal: se reintenta (hasta 5 veces, 1 por minuto).
       if (s.etapa_intentos + 1 < 5) return pool.query('UPDATE public.batc_sesiones SET etapa_intentos = etapa_intentos + 1, etapa_detalle = $2 WHERE id = $1', [s.id, 'Esperando que Bitrix cree el deal']);
-      return fin('sin_deal', 'No se encontró un deal reciente de NOVONET con ese teléfono');
+      return fin('sin_deal', 'No se encontró un deal reciente con ese teléfono');
     }
+    // Etapa ATC del pipeline donde esta el deal (NOVONET "ATC/SOPORTE", VELSA "ATC", ...).
+    const etapas = await etapasBitrix(deal.CATEGORY_ID || CATEGORIA);
+    const destino = etapas.find((e) => mismoNombre(e.nombre, s.etapa_objetivo)) || etapas.find((e) => /^atc\b/.test(normalizar(e.nombre)));
+    if (!destino) return fin('error', `No existe la etapa "${s.etapa_objetivo}" en ese pipeline`, { bitrixId: deal.ID });
     const actual = etapas.find((e) => e.id === deal.STAGE_ID);
     const cfg = await leerConfig();
     const desdeValida = actual && normalizar(actual.nombre).startsWith('contacto nuevo');
@@ -435,7 +444,7 @@ async function atenderSiAplica(ctx) {
       }
     }
 
-    if (!(await lineaActiva(lineId))) return false;
+    if (!(cfg.escuchaTodas ? true : await lineaActiva(lineId))) return false;
 
     const { rows } = await pool.query(
       `SELECT * FROM public.batc_sesiones WHERE conversation_id = $1 AND inicio > NOW() - ($2 || ' hours')::interval
@@ -463,9 +472,14 @@ async function atenderSiAplica(ctx) {
     if (prev.rows.length) return false; // chat en curso: el piloto no interviene
 
     const ins = await pool.query(
-      `INSERT INTO public.batc_sesiones (conversation_id, line_id, telefono, modo, jid) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [conv.id, lineId, normalizarTelefono(conv.wa_number), cfg.aplicar ? 'aplicar' : 'recomendar', remoteJid]);
+      `INSERT INTO public.batc_sesiones (conversation_id, line_id, telefono, modo, jid, origen) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [conv.id, lineId, normalizarTelefono(conv.wa_number), cfg.aplicar ? 'aplicar' : 'recomendar', remoteJid, cfg.enviarPregunta ? 'entrante' : 'escucha']);
     const nueva = ins.rows[0];
+    if (!cfg.enviarPregunta) {
+      // Modo escucha: no escribe nada; el asesor / bot vendedor atienden y el bot solo clasifica.
+      enCola(conv.id, () => guardarTexto(nueva.id, ctx));
+      return false;
+    }
     enCola(conv.id, async () => {
       await guardarTexto(nueva.id, ctx);
       await enviar(ctx.manager, lineId, remoteJid, cfg.pregunta);
@@ -496,10 +510,16 @@ async function evaluar(s, cfg) {
 
   let estado; let rec;
   const saliente = s.origen === 'saliente' || s.origen === 'bolsa';
-  if (saliente ? textos.length === 0 : (textos.length <= 1 && clasificarRapido(respuesta)?.tipo !== 'ATC')) {
+  const escucha = s.origen === 'escucha';
+  // Escucha: no hubo pregunta, asi que basta con que el cliente diga algo util (no solo un saludo / texto del anuncio).
+  const RE_VACIO = /^(hola|holi|buenas?|buen(os)? (dias|tardes|noches)|ok|si|gracias|saludos|info|informacion|quiero (mas )?informacion|hola quiero (mas )?informacion|me interesa|precio|precios)$/;
+  const sinNada = escucha
+    && textos.every((t) => !normalizar(t.texto) || RE_VACIO.test(normalizar(t.texto)))
+    && clasificarRapido(respuesta)?.tipo !== 'ATC';
+  if (saliente ? textos.length === 0 : (escucha ? sinNada : (textos.length <= 1 && clasificarRapido(respuesta)?.tipo !== 'ATC'))) {
     // Solo el primer mensaje (saludo o anuncio) y no respondio la pregunta.
     estado = 'NO_DETECTADO';
-    rec = { etapa: 'CONTACTO NUEVO', confianza: 'baja', motivo: 'El cliente no respondió a la pregunta', metodo: 'tiempo' };
+    rec = { etapa: 'CONTACTO NUEVO', confianza: 'baja', motivo: escucha ? 'Solo saludó o envió el texto del anuncio' : 'El cliente no respondió a la pregunta', metodo: 'tiempo' };
   } else {
     // 1) Palabras claras -> sin IA. 2) Solo saludo + numero -> el numero, sin IA.
     // 3) Si hay duda -> IA (Gemini Flash-Lite / Groq 8b). 4) IA caida -> numero o palabras.
@@ -539,6 +559,17 @@ async function evaluar(s, cfg) {
   if (saliente) {
     await responderResultado(s, cfg, estado);
     if (mover) await moverEtapa(s.id);
+    return;
+  }
+  if (escucha) {
+    // El cliente escribio primero (sin riesgo de bloqueo): si no es compra, se le envian los canales de ATC.
+    if (estado === 'ATC' && gestor && s.jid && (mover || cfg.saliente_plantilla !== 'false')) {
+      try {
+        await enviar(gestor, s.line_id, s.jid, cfg.plantilla);
+        await pool.query('UPDATE public.batc_sesiones SET plantilla_en = NOW() WHERE id = $1', [s.id]);
+      } catch (e) { console.error('[BOT-ATC] no se pudo enviar la plantilla:', e.message); }
+    }
+    if (mover) await moverEtapa(s.id); else await identificarDeal(s.id);
     return;
   }
   if (mover) {
@@ -588,7 +619,7 @@ async function identificarDeal(sesionId) {
       await pool.query(`UPDATE public.batc_sesiones SET etapa_detalle = 'Sin deal reciente en Bitrix' WHERE id = $1`, [sesionId]);
       return;
     }
-    const etapa = (await etapasBitrix()).find((e) => e.id === deal.STAGE_ID);
+    const etapa = (await etapasBitrix(deal.CATEGORY_ID || CATEGORIA)).find((e) => e.id === deal.STAGE_ID);
     await pool.query('UPDATE public.batc_sesiones SET bitrix_id = $2, etapa_anterior = $3 WHERE id = $1',
       [sesionId, deal.ID, etapa?.nombre || deal.STAGE_ID]);
   } catch (e) { console.warn('[BOT-ATC] identificarDeal:', e.message); }
@@ -604,7 +635,7 @@ async function revisar() {
     await pool.query(`UPDATE public.batc_sesiones SET estado = 'PENDIENTE' WHERE estado = 'EVALUANDO' AND inicio < NOW() - INTERVAL '10 minutes'`);
     const { rows } = await pool.query(
       `SELECT * FROM public.batc_sesiones WHERE estado = 'PENDIENTE' AND (
-          (origen = 'entrante' AND inicio < NOW() - ($1 || ' seconds')::interval)
+          (origen IN ('entrante', 'escucha') AND inicio < NOW() - ($1 || ' seconds')::interval)
            OR (origen IN ('saliente', 'bolsa') AND enviado_en IS NOT NULL AND (
                 (jsonb_array_length(textos) = 0 AND enviado_en < NOW() - ($1 || ' seconds')::interval)
                 OR ultimo_cliente_en < NOW() - INTERVAL '15 seconds'

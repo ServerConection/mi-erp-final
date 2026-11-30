@@ -202,6 +202,13 @@ async function llamarClasificador(messages) {
       }
     } catch (e) { console.warn(`[BOT-ATC] clasificador ${MODELO_CLASIFICADOR}:`, e.message); }
   }
+  // Groq llama-3.1-8b-instant: modelo chico con cupo diario propio, suficiente para clasificar.
+  if (apiKey()) {
+    try {
+      const texto = await llamarModelo(messages, { url: BASE_URL, key: apiKey(), modelo: process.env.BOT_ATC_MODEL_GROQ || 'llama-3.1-8b-instant' });
+      if (texto) return { texto, modelo: 'llama-3.1-8b-instant' };
+    } catch (e) { console.warn('[BOT-ATC] clasificador Groq 8b:', e.message.slice(0, 160)); }
+  }
   return llamarConRespaldo(messages);
 }
 

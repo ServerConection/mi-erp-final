@@ -123,7 +123,7 @@ function PestanaChats() {
                   <td className="py-2 px-3 text-xs text-slate-500 whitespace-nowrap">{fecha(s.inicio)}{s.segundos != null && <div>en {s.segundos} s</div>}</td>
                   <td className="py-2 px-3"><div className="font-medium text-slate-800">{s.cliente || "—"}</div><div className="text-xs text-slate-400">{s.telefono || "sin teléfono"}</div></td>
                   <td className="py-2 px-3 text-xs">{s.linea || "—"}
-                    {s.origen === "saliente" && <div className="text-[11px] font-semibold text-amber-700">Contacto nuevo · bot escribió primero</div>}
+                    {s.origen === "saliente" && <div className="text-[11px] font-semibold text-amber-700">Contacto nuevo · bot escribió primero</div>}{s.origen === "escucha" && <div className="text-[11px] font-semibold text-green-700">Solo escucha</div>}
                     {s.origen === "bolsa" && <div className="text-[11px] font-semibold text-violet-700">Bolsa Leads · categoría 43</div>}
                   </td>
                   <td className="py-2 px-3">
@@ -230,6 +230,14 @@ function PestanaMensajes() {
             <option value="recomendar">Solo recomendar (no envía plantilla, no mueve etapas, el reparto sigue normal)</option>
             <option value="aplicar">Aplicar (si es ATC: envía la plantilla y mueve el deal; el reparto espera al bot)</option>
           </select></label>
+        <div className="md:col-span-2 bg-green-50 border border-green-200 rounded-lg p-3 space-y-2">
+          <div className="font-semibold text-green-800">Chats que inicia el cliente (recomendado: no bloquea líneas)</div>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={cfg.escucha_todas === "true"} onChange={(e) => cambiar("escucha_todas", e.target.checked ? "true" : "false")} />
+            Escuchar <b>todas</b> las líneas de WABOT (si no, solo las encendidas en "Líneas WhatsApp")</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={cfg.enviar_pregunta !== "false"} onChange={(e) => cambiar("enviar_pregunta", e.target.checked ? "true" : "false")} />
+            Hacer la pregunta "ventas o servicio al cliente" (desmarcado = solo lee lo que escribe el cliente y clasifica)</label>
+          <p className="text-xs text-green-700">Si es servicio al cliente se le envía la plantilla de ATC por la misma línea a la que escribió. El asesor o el bot vendedor siguen atendiendo normal.</p>
+        </div>
         <label className="block"><span className="font-semibold text-slate-700">Etapa ATC en Bitrix</span>
           <SelectEtapa k="etapa_atc" vacio="No mover el deal" /></label>
         <label className="block"><span className="font-semibold text-slate-700">Segundos que escucha antes de recomendar</span>

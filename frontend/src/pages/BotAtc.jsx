@@ -239,7 +239,7 @@ function PestanaMensajes() {
         <div className="flex items-center justify-between">
           <div>
             <div className="font-bold text-slate-800">Atención a Contacto nuevo (el bot escribe primero)</div>
-            <div className="text-xs text-slate-500">A cada deal nuevo de NOVONET en Contacto nuevo le escribe desde la línea elegida. La IA analiza lo que responde (no solo 1 o 2): si no es intención de compra le envía la plantilla de ATC; si es venta, le confirma que un asesor lo contacta.</div>
+            <div className="text-xs text-slate-500">A cada lead nuevo (Bolsa Leads o Contacto nuevo de NOVONET, según elijas) le escribe desde la línea elegida. La IA analiza lo que responde (no solo 1 o 2): si no es intención de compra le envía la plantilla de ATC; si es venta, le confirma que un asesor lo contacta.</div>
           </div>
           <button onClick={() => cambiar("saliente_activo", cfg.saliente_activo === "true" ? "false" : "true")}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${cfg.saliente_activo === "true" ? "bg-amber-600" : "bg-slate-300"}`}>
@@ -248,6 +248,11 @@ function PestanaMensajes() {
         </div>
         {cfg.saliente_estado?.valor && <div className="text-xs bg-slate-50 border rounded-lg px-2 py-1"><b>Estado en WABOT:</b> {cfg.saliente_estado.valor} <span className="text-slate-400">({fecha(cfg.saliente_estado.actualizado_en)})</span></div>}
         <div className="grid md:grid-cols-2 gap-3">
+          <label className="block md:col-span-2"><span className="font-semibold text-slate-700">Leads a los que escribe</span>
+            <select value={cfg.saliente_fuente || "bolsa"} onChange={(e) => cambiar("saliente_fuente", e.target.value)} className="border rounded-lg px-2 py-1.5 w-full">
+              <option value="bolsa">Bolsa Leads (etapa Lector de leads): todos los leads de pauta</option>
+              <option value="novonet">Solo Contacto nuevo de NOVONET</option>
+            </select></label>
           <label className="block"><span className="font-semibold text-slate-700">Línea desde la que escribe</span>
             <select value={cfg.saliente_linea || ""} onChange={(e) => cambiar("saliente_linea", e.target.value)} className="border rounded-lg px-2 py-1.5 w-full">
               <option value="">Elige una línea…</option>

@@ -56,6 +56,7 @@ router.put('/config', async (req, res) => {
         valores[k] = String(n);
       }
     }
+    if (valores.saliente_fuente !== undefined && !['bolsa', 'novonet'].includes(valores.saliente_fuente)) return fallo(res, new Error('Fuente inválida'), 400);
     if (valores.saliente_activo !== undefined) valores.saliente_activo = String(valores.saliente_activo === 'true');
     if (valores.saliente_plantilla !== undefined) valores.saliente_plantilla = String(valores.saliente_plantilla !== 'false');
     if (valores.segundos !== undefined) {

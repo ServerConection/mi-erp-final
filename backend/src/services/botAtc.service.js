@@ -445,20 +445,27 @@ async function evaluar(s, cfg) {
     estado = 'NO_DETECTADO';
     rec = { etapa: 'CONTACTO NUEVO', confianza: 'baja', motivo: 'El cliente no respondió a la pregunta', metodo: 'tiempo' };
   } else {
-    const rapido = clasificarRapido(respuesta.replace(/\|/g, ' '));
-    const soloNumeros = textos.every((t) => /^\s*\d\s*$/.test(String(t.texto)));
+    // 1) Palabras claras -> sin IA. 2) Solo saludo + numero -> el numero, sin IA.
+    // 3) Si hay duda -> IA (Gemini Flash-Lite / Groq 8b). 4) IA caida -> numero o palabras.
+    const RE_SALUDO = /^(hola|holi|buenas?|buen(os)? (dias|tardes|noches)|ok|si|gracias|info|informacion|saludos)$/;
+    const numeros = textos.map((t) => clasificarRapido(t.texto)).filter((c) => c?.metodo === 'numero');
+    const numero = numeros[numeros.length - 1] || null;
+    const resto = textos.filter((t) => clasificarRapido(t.texto)?.metodo !== 'numero').map((t) => t.texto);
+    const palabras = clasificarRapido(resto.join(' '));
+    const soloSaludo = resto.every((t) => !normalizar(t) || RE_SALUDO.test(normalizar(t)));
     try {
-      if (rapido?.metodo === 'palabra' || (rapido && soloNumeros)) {
-        // Palabras claras (o solo marco un numero): se clasifica sin gastar IA.
-        rec = { etapa: rapido.tipo === 'ATC' ? 'ATC/SOPORTE' : 'CONTACTO NUEVO', confianza: soloNumeros ? 'media' : 'alta',
-          motivo: soloNumeros ? `Solo respondió "${respuesta}"` : 'Palabras claras del cliente', metodo: rapido.metodo };
+      if (palabras?.metodo === 'palabra') {
+        rec = { etapa: palabras.tipo === 'ATC' ? 'ATC/SOPORTE' : 'CONTACTO NUEVO', confianza: 'alta', motivo: 'Palabras claras del cliente', metodo: 'palabra' };
+      } else if (numero && soloSaludo) {
+        rec = { etapa: numero.tipo === 'ATC' ? 'ATC/SOPORTE' : 'CONTACTO NUEVO', confianza: 'media',
+          motivo: `Eligió la opción ${numero.tipo === 'ATC' ? '2 (servicio al cliente)' : '1 (ventas)'} sin dar más detalle`, metodo: 'numero' };
       } else {
         rec = { ...(await evaluarIA(lineas.join('\n'))), metodo: 'ia' };
       }
     } catch (e) {
       console.error('[BOT-ATC] IA no disponible, uso reglas:', e.message);
-      const c = clasificarRapido(respuesta);
-      rec = { etapa: c?.tipo === 'ATC' ? 'ATC/SOPORTE' : 'CONTACTO NUEVO', confianza: 'baja', motivo: 'Evaluado por palabras clave (IA no disponible)', metodo: 'palabra' };
+      const c = palabras || numero;
+      rec = { etapa: c?.tipo === 'ATC' ? 'ATC/SOPORTE' : 'CONTACTO NUEVO', confianza: 'baja', motivo: 'Evaluado por reglas (IA no disponible)', metodo: c?.metodo || 'palabra' };
     }
     estado = rec.etapa === 'ATC/SOPORTE' ? 'ATC' : 'VENTAS';
   }

@@ -61,6 +61,8 @@ const alRepartidor = [];
 mock('controllers/gestionablesWebhook.controller.js', {
   reparto: (empresa) => ({ recibirGestionable: async (req, res) => { alRepartidor.push([empresa, req.query.id]); res.status(200).send('OK'); } }),
 });
+let botAtcSim = { aplica: false, estado: 'INACTIVO' };
+mock('services/botAtc.service.js', { prepararDealBolsa: async () => botAtcSim });
 let conectadosSim = null;   // null = Bitrix Live sin respuesta (no redirige)
 mock('shared/bolsaLeadsConectados.js', {
   conectadosPorEmpresa: async () => conectadosSim && Object.fromEntries(Object.entries(conectadosSim).map(([e, n]) => [e, { conectados: n, nombres: [] }])),
@@ -162,6 +164,34 @@ test('un lead en otra etapa de Bolsa Leads (ARTS, VIDIKA…) no se toca', async 
   assert.equal(r.estado, 'omitido');
   assert.equal(deals[600].CATEGORY_ID, '43');
   assert.equal(db.config.posicion, 0);
+});
+
+test('Bot ATC pausa el reparto mientras escucha y retiene los casos ATC', async () => {
+  reset();
+  nuevoDeal(650);
+  botAtcSim = { aplica: true, accion: 'esperar', estado: 'PENDIENTE' };
+  let r = await distribuir('650');
+  assert.equal(r.estado, 'en_espera_atc');
+  assert.equal(deals[650].CATEGORY_ID, '43');
+  assert.equal(db.config.posicion, 0);
+
+  botAtcSim = { aplica: true, accion: 'retener', estado: 'ATC', motivo: 'Ya es cliente' };
+  r = await distribuir('650');
+  assert.equal(r.estado, 'atc');
+  assert.equal(deals[650].CATEGORY_ID, '43');
+  assert.equal(db.config.posicion, 0);
+  botAtcSim = { aplica: false, estado: 'INACTIVO' };
+});
+
+test('Bot ATC libera ventas y no detectados al ciclo normal', async () => {
+  reset();
+  nuevoDeal(651);
+  botAtcSim = { aplica: true, accion: 'liberar', estado: 'VENTAS' };
+  const r = await distribuir('651');
+  assert.equal(r.estado, 'entregado');
+  assert.equal(deals[651].CATEGORY_ID, '7');
+  assert.equal(db.config.posicion, 1);
+  botAtcSim = { aplica: false, estado: 'INACTIVO' };
 });
 
 test('fuera de horario: el lead se queda en LECTOR LEAD (en espera) y no mueve el ciclo', async () => {

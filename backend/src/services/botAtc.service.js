@@ -1,7 +1,7 @@
 // src/services/botAtc.service.js
 // ============================================================
 // BOT ATC (piloto) — en cada chat nuevo pregunta si el cliente quiere VENTAS o
-// SERVICIO AL CLIENTE y escucha la conversacion durante N segundos (default 90).
+// SERVICIO AL CLIENTE y escucha la conversacion durante N segundos (default 120).
 // Al terminar, la IA lee TODO lo que escribio el cliente (texto, audio, imagen) —
 // no se fia solo de que marque 1 o 2 — y recomienda:
 //   ATC/SOPORTE      -> el cliente ya tiene servicio y busca soporte/facturacion/etc.
@@ -48,7 +48,7 @@ const DEFECTOS = {
   modo: 'recomendar',
   pregunta: '¡Hola! 👋 Gracias por escribir a *NETLIFE*.\nCuéntanos qué necesitas:\n\n*1* Quiero contratar internet (ventas)\n*2* Ya soy cliente (servicio al cliente)',
   plantilla: `Estimado cliente, este es un canal exclusivo de *ventas*. Para servicio al cliente comunícate por estos canales:\n\n${CANALES_DEFECTO}`,
-  segundos: '90',
+  segundos: '120',
   reinicio_horas: '24',
   etapa_atc: 'ATC/SOPORTE',
   // Atencion a CONTACTO NUEVO: el bot escribe primero, desde su propia linea, a cada deal nuevo de NOVONET.
@@ -111,8 +111,10 @@ function asegurarTablas() {
       ALTER TABLE public.batc_sesiones ADD COLUMN IF NOT EXISTS origen TEXT NOT NULL DEFAULT 'entrante';
       ALTER TABLE public.batc_sesiones ADD COLUMN IF NOT EXISTS enviado_en TIMESTAMPTZ;
       ALTER TABLE public.batc_sesiones ADD COLUMN IF NOT EXISTS ultimo_cliente_en TIMESTAMPTZ;
+      ALTER TABLE public.batc_sesiones ADD COLUMN IF NOT EXISTS respuesta_bot_en TIMESTAMPTZ;
       ALTER TABLE public.batc_sesiones ALTER COLUMN conversation_id DROP NOT NULL;
       CREATE UNIQUE INDEX IF NOT EXISTS batc_sesiones_saliente_deal_idx ON public.batc_sesiones (bitrix_id) WHERE origen = 'saliente';
+      CREATE UNIQUE INDEX IF NOT EXISTS batc_sesiones_bolsa_deal_idx ON public.batc_sesiones (bitrix_id) WHERE origen = 'bolsa';
       CREATE INDEX IF NOT EXISTS batc_sesiones_conv_idx ON public.batc_sesiones (conversation_id, inicio DESC);
       CREATE INDEX IF NOT EXISTS batc_sesiones_estado_idx ON public.batc_sesiones (estado, inicio);
     `).catch((e) => { tablasListas = null; throw e; });
@@ -343,6 +345,9 @@ async function guardarTexto(sesionId, ctx) {
 async function atenderSiAplica(ctx) {
   const { lineId, msg, conv, remoteJid } = ctx;
   try {
+    // Conserva siempre el manager que realmente recibió el mensaje. En despliegues
+    // con procesos separados evita que la evaluación tenga un gestor obsoleto.
+    if (ctx.manager) gestor = ctx.manager;
     if (!conv?.id || !remoteJid || remoteJid.endsWith('@g.us') || remoteJid.endsWith('@broadcast')) return false;
     const ts = Number(msg?.messageTimestamp || 0) * 1000;
     if (ts && Date.now() - ts > MAX_ANTIGUEDAD_MS) return false;
@@ -353,7 +358,7 @@ async function atenderSiAplica(ctx) {
       const tel = normalizarTelefono(conv.wa_number);
       const { rows: sal } = await pool.query(
         `SELECT * FROM public.batc_sesiones
-          WHERE origen = 'saliente' AND line_id = $1 AND enviado_en > NOW() - INTERVAL '24 hours'
+          WHERE origen IN ('saliente', 'bolsa') AND line_id = $1 AND enviado_en > NOW() - INTERVAL '24 hours'
             AND (conversation_id = $2 OR (conversation_id IS NULL AND telefono = $3))
           ORDER BY enviado_en DESC LIMIT 1`, [lineId, conv.id, tel]);
       const s = sal[0];
@@ -439,7 +444,7 @@ async function evaluar(s, cfg) {
   const respuesta = textos.map((t) => t.texto).join(' | ');
 
   let estado; let rec;
-  const saliente = s.origen === 'saliente';
+  const saliente = s.origen === 'saliente' || s.origen === 'bolsa';
   if (saliente ? textos.length === 0 : (textos.length <= 1 && clasificarRapido(respuesta)?.tipo !== 'ATC')) {
     // Solo el primer mensaje (saludo o anuncio) y no respondio la pregunta.
     estado = 'NO_DETECTADO';
@@ -469,7 +474,9 @@ async function evaluar(s, cfg) {
     }
     estado = rec.etapa === 'ATC/SOPORTE' ? 'ATC' : 'VENTAS';
   }
-  const mover = s.modo === 'aplicar' && estado === 'ATC' && cfg.etapa_atc;
+  // Bolsa Leads pertenece a la categoria 43. Nunca se le aplica aqui la etapa
+  // ATC configurada para el pipeline NOVONET.
+  const mover = s.origen !== 'bolsa' && s.modo === 'aplicar' && estado === 'ATC' && cfg.etapa_atc;
   await pool.query(
     `UPDATE public.batc_sesiones SET estado = $2, metodo = $3, respuesta = $4, recomendacion = $5, confianza = $6, motivo = $7,
             resuelto_en = NOW(), etapa_objetivo = $8, etapa_intentos = 0, etapa_estado = $9
@@ -479,16 +486,7 @@ async function evaluar(s, cfg) {
   console.log(`[BOT-ATC] conv ${s.conversation_id}: ${estado} -> recomienda ${rec.etapa} (${rec.confianza})`);
 
   if (saliente) {
-    // Contacto nuevo: si no es intencion de compra se envian los canales de ATC; si es venta, se confirma.
-    const destino = s.jid || s.telefono;
-    try {
-      if (gestor && destino && estado === 'ATC' && cfg.saliente_plantilla !== 'false') {
-        await enviar(gestor, s.line_id, destino, cfg.plantilla);
-        await pool.query('UPDATE public.batc_sesiones SET plantilla_en = NOW() WHERE id = $1', [s.id]);
-      } else if (gestor && destino && estado === 'VENTAS' && cfg.confirmacion_ventas.trim()) {
-        await enviar(gestor, s.line_id, destino, cfg.confirmacion_ventas);
-      }
-    } catch (e) { console.error('[BOT-ATC] no se pudo responder al deal', s.bitrix_id, e.message); }
+    await responderResultado(s, cfg, estado);
     if (mover) await moverEtapa(s.id);
     return;
   }
@@ -502,6 +500,30 @@ async function evaluar(s, cfg) {
     await moverEtapa(s.id);
   } else {
     await identificarDeal(s.id);
+  }
+}
+
+// Respuesta final fiable para los flujos donde el bot escribió primero. Se marca
+// únicamente después de que WhatsApp confirma el envío; el timer puede reintentar
+// si el manager no estaba disponible o el envío falló temporalmente.
+async function responderResultado(s, cfg, estado = s.estado) {
+  if (s.respuesta_bot_en) return true;
+  const destino = s.jid || s.telefono;
+  if (!gestor || !destino) return false;
+  let texto = '';
+  if (estado === 'ATC' && cfg.saliente_plantilla !== 'false') texto = cfg.plantilla;
+  if (estado === 'VENTAS') texto = String(cfg.confirmacion_ventas || '').trim();
+  if (!texto) return false;
+  try {
+    await enviar(gestor, s.line_id, destino, texto);
+    await pool.query(
+      `UPDATE public.batc_sesiones SET respuesta_bot_en = NOW(),
+         plantilla_en = CASE WHEN $2 = 'ATC' THEN NOW() ELSE plantilla_en END WHERE id = $1`,
+      [s.id, estado]);
+    return true;
+  } catch (e) {
+    console.error('[BOT-ATC] no se pudo responder al deal', s.bitrix_id, e.message);
+    return false;
   }
 }
 
@@ -532,12 +554,22 @@ async function revisar() {
     const { rows } = await pool.query(
       `SELECT * FROM public.batc_sesiones WHERE estado = 'PENDIENTE' AND (
           (origen = 'entrante' AND inicio < NOW() - ($1 || ' seconds')::interval)
-          OR (origen = 'saliente' AND enviado_en IS NOT NULL AND (
+           OR (origen IN ('saliente', 'bolsa') AND enviado_en IS NOT NULL AND (
                 (jsonb_array_length(textos) = 0 AND enviado_en < NOW() - ($1 || ' seconds')::interval)
                 OR ultimo_cliente_en < NOW() - INTERVAL '15 seconds'
                 OR (ultimo_cliente_en IS NOT NULL AND enviado_en < NOW() - ($1 || ' seconds')::interval))))
         ORDER BY inicio LIMIT 20`, [String(cfg.segundosN)]);
     for (const s of rows) await evaluar(s, cfg);
+    // Si la clasificación se guardó pero WhatsApp no pudo enviar la respuesta,
+    // reintenta durante dos horas. SKIP LOCKED evita duplicados entre workers.
+    if (cfg.salienteActivo) {
+      const pendientesRespuesta = await pool.query(
+        `SELECT * FROM public.batc_sesiones
+          WHERE origen IN ('saliente', 'bolsa') AND estado IN ('ATC', 'VENTAS')
+            AND respuesta_bot_en IS NULL AND resuelto_en > NOW() - INTERVAL '2 hours'
+          ORDER BY resuelto_en LIMIT 10 FOR UPDATE SKIP LOCKED`);
+      for (const s of pendientesRespuesta.rows) await responderResultado(s, cfg);
+    }
     await salienteTick(cfg);
     if (Date.now() - ultimoReintento > 60 * 1000) {
       ultimoReintento = Date.now();
@@ -599,7 +631,7 @@ async function detectarDeals(cfg) {
   const ids = [...candidatos.keys()];
   if (!ids.length) return 0;
   const ya = new Set((await pool.query(
-    `SELECT bitrix_id FROM public.batc_sesiones WHERE origen = 'saliente' AND bitrix_id = ANY($1)`, [ids])).rows.map((r) => String(r.bitrix_id)));
+    `SELECT bitrix_id FROM public.batc_sesiones WHERE origen IN ('saliente', 'bolsa') AND bitrix_id = ANY($1)`, [ids])).rows.map((r) => String(r.bitrix_id)));
   // El bot nocturno ya le escribio: no se le escribe dos veces.
   const noct = new Set((await pool.query('SELECT bitrix_id FROM public.bv_nocturno WHERE bitrix_id = ANY($1)', [ids])
     .catch(() => ({ rows: [] }))).rows.map((r) => String(r.bitrix_id)));
@@ -627,6 +659,49 @@ async function detectarDeals(cfg) {
   return nuevos;
 }
 
+// Registra un deal que todavía está en LECTOR LEAD (Bolsa Leads, categoría 43).
+// La Bolsa consulta el resultado antes de repartir: ATC se retiene; VENTAS o
+// NO_DETECTADO se liberan; los estados intermedios esperan la ventana configurada.
+async function prepararDealBolsa(bitrixId, dealRecibido = null) {
+  await asegurarTablas();
+  const cfg = await leerConfig();
+  if (!cfg.salienteActivo) return { aplica: false, estado: 'INACTIVO', detalle: 'Bot ATC saliente apagado' };
+  if (!cfg.saliente_linea) return { aplica: false, estado: 'SIN_LINEA', detalle: 'Bot ATC sin línea configurada' };
+
+  const id = String(bitrixId);
+  let sesion = (await pool.query(
+    `SELECT id, estado, recomendacion, motivo FROM public.batc_sesiones
+      WHERE origen = 'bolsa' AND bitrix_id = $1 ORDER BY id DESC LIMIT 1`, [id])).rows[0];
+
+  if (!sesion) {
+    const deal = dealRecibido || (await bitrixCallNovonet('crm.deal.get', { id })).result;
+    let phone = '';
+    if (deal?.CONTACT_ID && deal.CONTACT_ID !== '0') {
+      const contacto = (await bitrixCallNovonet('crm.contact.get', { id: deal.CONTACT_ID })).result;
+      phone = (contacto?.PHONE || []).map((p) => p.VALUE).find((v) => normalizarTelefono(v)) || '';
+    }
+    const telefono = normalizarTelefono(phone);
+    const estado = telefono ? 'POR_ENVIAR' : 'NO_DETECTADO';
+    const motivo = telefono ? null : 'Sin teléfono válido para contactar; se deja como Contacto nuevo';
+    const ins = await pool.query(
+      `INSERT INTO public.batc_sesiones
+         (origen, bitrix_id, line_id, telefono, jid, estado, modo, recomendacion, confianza, motivo, resuelto_en, etapa_detalle)
+       VALUES ('bolsa', $1, $2, $3, $3, $4, 'recomendar', $5, $6, $7,
+               CASE WHEN $4 = 'NO_DETECTADO' THEN NOW() ELSE NULL END, $7)
+       ON CONFLICT DO NOTHING RETURNING id, estado, recomendacion, motivo`,
+      [id, cfg.saliente_linea, telefono, estado,
+        telefono ? null : 'CONTACTO NUEVO', telefono ? null : 'baja', motivo]);
+    sesion = ins.rows[0] || (await pool.query(
+      `SELECT id, estado, recomendacion, motivo FROM public.batc_sesiones
+        WHERE origen = 'bolsa' AND bitrix_id = $1 ORDER BY id DESC LIMIT 1`, [id])).rows[0];
+  }
+
+  const estado = sesion?.estado || 'POR_ENVIAR';
+  if (estado === 'ATC') return { aplica: true, accion: 'retener', ...sesion };
+  if (['VENTAS', 'NO_DETECTADO', 'ERROR'].includes(estado)) return { aplica: true, accion: 'liberar', ...sesion };
+  return { aplica: true, accion: 'esperar', ...sesion };
+}
+
 async function salienteTick(cfg) {
   if (!gestor) return;
   if (!cfg.salienteActivo) return estadoSaliente('Apagado: la atención a Contacto nuevo no está activa.');
@@ -644,7 +719,7 @@ async function salienteTick(cfg) {
   if (hoy.rows[0].n >= cfg.salienteMax) return estadoSaliente(`Tope alcanzado: ${cfg.salienteMax} mensajes hoy.`);
   const { rows } = await pool.query(
     `UPDATE public.batc_sesiones SET estado = 'ENVIANDO' WHERE id = (
-       SELECT id FROM public.batc_sesiones WHERE origen = 'saliente' AND estado = 'POR_ENVIAR' AND inicio > NOW() - INTERVAL '2 hours'
+       SELECT id FROM public.batc_sesiones WHERE origen IN ('saliente', 'bolsa') AND estado = 'POR_ENVIAR' AND inicio > NOW() - INTERVAL '2 hours'
         ORDER BY inicio LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`);
   const p = rows[0];
   if (!p) return estadoSaliente('Trabajando: sin deals nuevos pendientes por escribir.');
@@ -698,7 +773,7 @@ async function msEsperaReparto(bitrixId) {
 
 module.exports = {
   asegurarTablas, leerConfig, guardarConfig, DEFECTOS, lineaActiva, invalidarLineas, atenderSiAplica,
-  iniciar, msEsperaReparto, etapasBitrix,
+  iniciar, msEsperaReparto, etapasBitrix, prepararDealBolsa,
   _clasificarRapido: clasificarRapido, _normalizarTelefono: normalizarTelefono,
   _variacionesSalientes: variacionesSalientes, _mensajeSaliente: mensajeSaliente, // pruebas
 };

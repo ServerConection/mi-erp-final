@@ -229,6 +229,17 @@ const distribuir = async (dealId, { origen = 'webhook', forzar = false } = {}) =
     return { estado: 'omitido', detalle: `No está en la etapa de entrada (${etapaOrigen}), está en ${deal.STAGE_ID}: no se toca` };
   }
 
+  // El clasificador atiende primero al lead en categoría 43. La Bolsa solo lo
+  // entrega cuando resulta venta o cuando vence la ventana sin poder detectar
+  // ATC. Una recomendación ATC lo conserva en LECTOR LEAD.
+  const atc = await require('../services/botAtc.service').prepararDealBolsa(dealId, deal);
+  if (atc.aplica && atc.accion === 'esperar') {
+    return { estado: 'en_espera_atc', detalle: `Bot ATC procesando (${atc.estado})` };
+  }
+  if (atc.aplica && atc.accion === 'retener') {
+    return { estado: 'atc', detalle: atc.motivo || 'Bot ATC recomienda ATC/SOPORTE' };
+  }
+
   // ¿Quién está conectado? (solo en modo ciclo y con la opción encendida)
   let conectados = null;
   if (cfg0.modo === 'proporcion' && cfg0.redirigir_sin_conectados !== false) {

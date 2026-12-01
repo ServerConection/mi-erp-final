@@ -688,8 +688,18 @@ export default function WaInbox({ dealId = null, fixedLineName = "", initialConv
   // En el APK abre la negociación en Bitrix24 Mobile para que el asesor llame
   // desde allí. En navegador conserva la cola del Automarcador de la PC.
   const [llamandoBitrix, setLlamandoBitrix] = useState(false);
+  // En la APK de WABOT (Android) se abre la negociación en la app de Bitrix del
+  // mismo celular; el asesor toca el ícono de teléfono y llama por Bitrix24.
+  const esApkWabot = () => Boolean(window.Capacitor?.isNativePlatform?.())
+    || (/Android/i.test(navigator.userAgent) && /; wv\)/.test(navigator.userAgent));
   const llamarPorBitrix = async () => {
     if (!selected?.id || llamandoBitrix) return;
+    const urlDeal = selected.bitrix_deal_id ? bitrixDealUrl(selected.bitrix_deal_id) : null;
+    if (esApkWabot() && urlDeal) {
+      // Fuera de allowNavigation, Capacitor lo abre con Android: entra a la app de Bitrix.
+      window.location.href = urlDeal;
+      return;
+    }
     setLlamandoBitrix(true);
     try {
       const destino = decidirDestinoLlamadaBitrix({

@@ -115,6 +115,7 @@ const normalizarPerfil = valor => String(valor || '')
 const puedeConsultaMaster = req => {
   const perfil = normalizarPerfil(req.user?.perfil);
   return perfil === 'ADMIN'
+    || perfil === 'DATOS'
     || /^ADMINISTRADOR(?:A)?(?:[ _-].*)?$/.test(perfil)
     || /^GEREN(?:CIA|TE|TA|CIAL)(?:[ _-].*)?$/.test(perfil)
     || /^ANALISTA(?:[ _-].*)?$/.test(perfil);

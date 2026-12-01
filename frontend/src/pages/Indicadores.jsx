@@ -2567,6 +2567,7 @@ function ConsultaDescargaNovonet({ apiBase = '/api/indicadores', empresa = 'NOVO
     } catch { return ''; }
   }, []);
   const puedeConsultaMaster = perfilConsulta === 'ADMIN'
+    || perfilConsulta === 'DATOS'
     || /^ADMINISTRADOR(?:A)?(?:[ _-].*)?$/.test(perfilConsulta)
     || /^GEREN(?:CIA|TE|TA|CIAL)(?:[ _-].*)?$/.test(perfilConsulta)
     || /^ANALISTA(?:[ _-].*)?$/.test(perfilConsulta);

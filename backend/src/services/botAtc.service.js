@@ -797,9 +797,10 @@ async function detectarDeals(cfg) {
 // NO_DETECTADO se liberan; los estados intermedios esperan la ventana configurada.
 // Bolsa Leads + modo escucha. Devuelve la accion para la Bolsa:
 //   esperar (con esperaMs) | retener (es ATC: se mueve a la etapa ATC de Bolsa Leads) | liberar (repartir).
-async function prepararBolsaEscucha(id, dealRecibido, cfg) {
+async function prepararBolsaEscucha(id, dealRecibido, cfg, telefonoWebhook = null) {
   const deal = dealRecibido || (await bitrixCallNovonet('crm.deal.get', { id })).result;
-  let telefono = await telefonoLocalBolsa(id);
+  // 1) teléfono que mandó el webhook de Bitrix, 2) Postgres, 3) recién ahí Bitrix
+  let telefono = normalizarTelefono(telefonoWebhook) || await telefonoLocalBolsa(id);
   if (!telefono && deal?.CONTACT_ID && deal.CONTACT_ID !== '0') {
     const ct = (await bitrixCallNovonet('crm.contact.get', { id: deal.CONTACT_ID })).result;
     telefono = (ct?.PHONE || []).map((p) => normalizarTelefono(p.VALUE)).find(Boolean) || null;
@@ -845,12 +846,12 @@ async function moverDealAAtc(id, deal, sesionId) {
   }
 }
 
-async function prepararDealBolsa(bitrixId, dealRecibido = null) {
+async function prepararDealBolsa(bitrixId, dealRecibido = null, telefonoWebhook = null) {
   await asegurarTablas();
   const cfg = await leerConfig();
   if (!cfg.salienteActivo) {
     // Modo escucha (el cliente escribe primero a una linea de WABOT): la Bolsa espera la clasificacion.
-    if (cfg.escuchaTodas || await hayLineasActivas()) return prepararBolsaEscucha(String(bitrixId), dealRecibido, cfg);
+    if (cfg.escuchaTodas || await hayLineasActivas()) return prepararBolsaEscucha(String(bitrixId), dealRecibido, cfg, telefonoWebhook);
     return { aplica: false, estado: 'INACTIVO', detalle: 'Bot ATC apagado' };
   }
   if (!cfg.saliente_linea) return { aplica: false, estado: 'SIN_LINEA', detalle: 'Bot ATC sin línea configurada' };
@@ -862,7 +863,7 @@ async function prepararDealBolsa(bitrixId, dealRecibido = null) {
 
   if (!sesion) {
     const deal = dealRecibido || (await bitrixCallNovonet('crm.deal.get', { id })).result;
-    let phone = await telefonoLocalBolsa(id) || '';
+    let phone = (normalizarTelefono(telefonoWebhook) ? telefonoWebhook : null) || await telefonoLocalBolsa(id) || '';
     if (!phone && deal?.CONTACT_ID && deal.CONTACT_ID !== '0') {
       const contacto = (await bitrixCallNovonet('crm.contact.get', { id: deal.CONTACT_ID })).result;
       phone = (contacto?.PHONE || []).map((p) => p.VALUE).find((v) => normalizarTelefono(v)) || '';

@@ -65,15 +65,65 @@ const DEFECTOS = {
   saliente_pregunta: '¡Hola! 👋 Te escribimos de *NETLIFE* porque recibimos tu solicitud. ¿Buscas contratar internet o necesitas ayuda con un servicio que ya tienes? Cuéntanos en un mensaje 🙂',
   // Variaciones opcionales del primer mensaje, separadas por una linea con ---.
   // Si esta vacio se conserva saliente_pregunta para compatibilidad.
-  saliente_variantes: `¡Hola! 👋 Te escribimos de *NETLIFE* porque recibimos tu solicitud. ¿Deseas contratar internet o necesitas ayuda con un servicio que ya tienes? Cuéntanos en un mensaje 🙂
+  saliente_variantes: `¡Hola! 👋 Te escribimos de *NETLIFE* porque recibimos tu solicitud. ¿Buscas contratar internet o necesitas ayuda con un servicio que ya tienes?
 ---
-¡Hola! Somos *NETLIFE* 😊 Recibimos tu solicitud y queremos ayudarte. ¿Buscas un plan nuevo de internet o necesitas atención para tu servicio actual?
+Hola 😊 Somos *NETLIFE*. Vimos que solicitaste información y queremos orientarte. ¿Deseas conocer nuestros planes o ya eres cliente y necesitas soporte?
 ---
-Hola 👋 Gracias por tu interés en *NETLIFE*. Para orientarte mejor, cuéntanos si deseas contratar internet o si ya eres cliente y necesitas soporte.
+¡Buen día! Te contactamos de *NETLIFE* por tu solicitud. Cuéntanos, ¿estás buscando un plan nuevo o necesitas ayuda con tu servicio actual?
 ---
-¡Hola! Recibimos tu solicitud de información en *NETLIFE*. ¿Te interesa conocer nuestros planes de internet o necesitas ayuda con un servicio existente?
+Hola 👋 Gracias por tu interés en *NETLIFE*. Para ayudarte mejor, ¿quieres contratar internet o ya tienes el servicio y necesitas atención?
 ---
-Hola 😊 Queremos atender tu solicitud de *NETLIFE*. Indícanos si buscas contratar un servicio nuevo o si necesitas atención como cliente actual.`,
+¡Hola! Recibimos tu solicitud en *NETLIFE*. ¿Te gustaría conocer opciones de internet o necesitas asistencia como cliente actual?
+---
+Hola, ¿cómo estás? 😊 Te escribimos de *NETLIFE*. Queremos saber si buscas contratar un servicio nuevo o si necesitas soporte con uno existente.
+---
+¡Hola! Somos del equipo de *NETLIFE*. Vimos tu solicitud y queremos ayudarte. ¿Buscas información para contratar o atención para tu servicio?
+---
+Buen día 👋 Te contactamos de *NETLIFE* por la solicitud que registraste. ¿Deseas un plan de internet o necesitas ayuda como cliente?
+---
+Hola 😊 Gracias por comunicarte con *NETLIFE*. ¿En qué podemos orientarte: contratación de internet o soporte para un servicio activo?
+---
+¡Hola! Te escribe el equipo de *NETLIFE*. Para dirigirte al área correcta, cuéntanos si buscas un plan nuevo o ayuda con tu servicio actual.
+---
+Hola 👋 Recibimos tu interés en *NETLIFE*. ¿Quieres conocer nuestros planes de internet o ya eres cliente y necesitas asistencia?
+---
+¡Buen día! Queremos atender tu solicitud de *NETLIFE*. ¿Se trata de una nueva contratación o de ayuda para un servicio que ya tienes?
+---
+Hola 😊 Te escribimos porque solicitaste información de *NETLIFE*. ¿Buscas internet para tu hogar o negocio, o necesitas soporte como cliente?
+---
+¡Hola! Gracias por interesarte en *NETLIFE*. Para continuar, indícanos si deseas contratar o si necesitas atención sobre un servicio activo.
+---
+Hola, te saludamos de *NETLIFE* 👋 Recibimos tu solicitud. ¿Quieres información de planes o necesitas ayuda con tu conexión actual?
+---
+¡Hola! 😊 Estamos revisando tu solicitud de *NETLIFE*. Cuéntanos brevemente si buscas contratar internet o resolver algo de tu servicio.
+---
+Buen día. Somos *NETLIFE* y queremos ayudarte con tu solicitud. ¿Te interesan nuestros planes o ya cuentas con el servicio y necesitas atención?
+---
+Hola 👋 Vimos tu solicitud de información. Para asignarte al equipo adecuado, ¿buscas contratar *NETLIFE* o necesitas soporte?
+---
+¡Hola! Te contactamos desde *NETLIFE*. ¿Tu consulta es para adquirir un plan nuevo o para recibir ayuda con un servicio existente?
+---
+Hola 😊 Nos llegó tu solicitud de *NETLIFE*. Dinos por favor si deseas conocer planes o si ya eres cliente y necesitas asistencia.
+---
+¡Buen día! Gracias por considerar *NETLIFE*. ¿Podrías contarnos si buscas una nueva instalación o ayuda con tu servicio actual?
+---
+Hola 👋 Queremos dar seguimiento a tu solicitud de *NETLIFE*. ¿Estás interesado en contratar internet o necesitas atención al cliente?
+---
+¡Hola! Somos del equipo de atención de *NETLIFE*. Para orientarte correctamente, ¿buscas un servicio nuevo o soporte para uno activo?
+---
+Hola 😊 Recibimos tus datos para brindarte información de *NETLIFE*. ¿Quieres contratar un plan o necesitas ayuda porque ya eres cliente?
+---
+¡Hola! Te escribimos por tu solicitud de internet con *NETLIFE*. ¿Deseas conocer una oferta nueva o atender un inconveniente de tu servicio?
+---
+Buen día 👋 Queremos ayudarte con tu consulta de *NETLIFE*. ¿Es sobre contratación de internet o sobre un servicio que ya utilizas?
+---
+Hola. Gracias por contactarnos 😊 Para continuar con tu solicitud de *NETLIFE*, cuéntanos si buscas contratar o necesitas soporte.
+---
+¡Hola! Nos comunicamos de *NETLIFE* para atender tu solicitud. ¿Te interesa instalar internet o necesitas asistencia con tu cuenta o servicio?
+---
+Hola 👋 Estamos listos para ayudarte con *NETLIFE*. ¿Tu consulta es por un plan nuevo o porque ya eres cliente y necesitas atención?
+---
+¡Buen día! Recibimos tu solicitud y queremos orientarte sin hacerte esperar. ¿Buscas contratar *NETLIFE* o necesitas ayuda con tu servicio actual?`,
   saliente_plantilla: 'true',
   confirmacion_ventas: '¡Genial! 😊 En breve un asesor de ventas te contacta para ayudarte con tu plan.',
 };
@@ -631,13 +681,21 @@ function variacionesSalientes(cfg) {
   return cargadas.length ? cargadas : [String(cfg.saliente_pregunta || '').trim()].filter(Boolean);
 }
 
-// Distribucion estable y pareja: el mismo deal siempre recibe la misma variante
-// aunque el worker se reinicie antes de confirmar el envio.
-function mensajeSaliente(cfg, sesion) {
+// Distribución circular compartida: no repite una variante hasta recorrer todas.
+async function mensajeSaliente(cfg) {
   const opciones = variacionesSalientes(cfg);
   if (!opciones.length) throw new Error('No hay un primer mensaje configurado');
-  const semilla = Number.parseInt(sesion?.bitrix_id || sesion?.id || '0', 10);
-  return opciones[Math.abs(Number.isFinite(semilla) ? semilla : 0) % opciones.length];
+  // Contador atómico compartido: recorre todas las variantes antes de repetir.
+  // Funciona también si existen varios procesos WABOT sobre la misma base.
+  const { rows } = await pool.query(
+    `INSERT INTO public.batc_config (clave, valor, actualizado_por, actualizado_en)
+       VALUES ('saliente_variante_pos', '0', 'wabot', NOW())
+     ON CONFLICT (clave) DO UPDATE
+       SET valor = (((COALESCE(NULLIF(public.batc_config.valor, ''), '0'))::int + 1) % $1)::text,
+           actualizado_por = 'wabot', actualizado_en = NOW()
+     RETURNING valor`, [opciones.length]);
+  const indice = Math.max(0, Number.parseInt(rows[0]?.valor || '0', 10)) % opciones.length;
+  return opciones[indice];
 }
 
 const CATEGORIA_BOLSA = String(process.env.BOLSA_LEADS_CATEGORY_ID || '43');
@@ -783,7 +841,7 @@ async function salienteTick(cfg) {
   if (!p) return estadoSaliente('Trabajando: sin deals nuevos pendientes por escribir.');
   ultimoEnvio = Date.now();
   try {
-    await enviar(gestor, cfg.saliente_linea, p.telefono, mensajeSaliente(cfg, p));
+    await enviar(gestor, cfg.saliente_linea, p.telefono, await mensajeSaliente(cfg));
     await pool.query(`UPDATE public.batc_sesiones SET estado = 'PENDIENTE', enviado_en = NOW(), inicio = NOW() WHERE id = $1`, [p.id]);
     console.log(`[BOT-ATC] mensaje enviado al deal ${p.bitrix_id}`);
     await estadoSaliente(`Trabajando: último mensaje enviado al deal ${p.bitrix_id}.`);

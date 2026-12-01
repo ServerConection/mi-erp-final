@@ -18,6 +18,7 @@ const {
   getAgenciasEfectividadVelsa,
 } = require('../controllers/efectividadDiaria.controller');
 const { verificarToken } = require('../middleware/auth');
+const restringirTvEmpresa = require('../middleware/restringirTvEmpresa');
 
 // /dashboard requiere sesión: alimenta la Vista Asesor Velsa y debe saber
 // QUIÉN pide los datos para forzar el filtro a su propio nombre cuando el
@@ -29,6 +30,7 @@ const { verificarToken } = require('../middleware/auth');
 // Se exige token para TODO el router; el frontend ya manda el Bearer en cada
 // fetch (ver frontend/src/utils/sesion.js).
 router.use(verificarToken);
+router.use(restringirTvEmpresa('VELSA'));
 
 router.get('/dashboard', getIndicadoresDashboardVelsa);
 router.get('/monitoreo-diario', getMonitoreoDiarioVelsa);

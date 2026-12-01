@@ -260,7 +260,7 @@ const COLUMNAS_VALIDACION_ESTADO = [
 const COLUMNAS_VALIDACION_REGULARIZACION = [
   "id_bitrix", "id_asesor_comercial", "fecha_registro_sistema", "numero_identificacion",
   "aplica_descuento_3ra_edad", "nombre_cliente_completo", "plan_contratado_final",
-  "servicios_digitales", "tipo_contrato", "forma_pago", "estatus_regularizacion",
+  "servicios_digitales", "tipo_contrato", "forma_pago", "estatus_regularizacion", "gestion_atc",
   "auditoria_documentos",
   // La antigua columna NOVEDADES se reemplazó por DETALLE REG.
   "detalle_regularizacion", "fecha_regularizacion_atc", "auditado_por", "netlife_estatus_real",
@@ -305,6 +305,7 @@ const ETIQUETAS_EXPORTACION_REGULARIZACION = {
   netlife_estatus_real: "ESTATUS NETLIFE",
   fecha_activacion_netlife: "FECHA DE ACTIVACIÓN",
   estatus_regularizacion: "ESTATUS REG.",
+  gestion_atc: "GESTIÓN ATC",
   auditoria_documentos: "AUDITORÍA DOC.",
   detalle_regularizacion: "DETALLE REG",
 };
@@ -7944,6 +7945,10 @@ const normalizarEstado = (txt) =>
   String(txt ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase();
 
 function bloqueDeRegistro(row) {
+  const gestionAtc = normalizarEstado(row?.gestion_atc);
+  if (["ANALFABETO", "DESCUENTO CONADIS", "DESCUENTO 3RA EDAD"].includes(gestionAtc)) {
+    return "GESTION_ATC";
+  }
   const v = normalizarEstado(row?.estatus_regularizacion);
   if (!v) return "SIN_REVISAR";
   if (v.includes("NO NECESITA") || v.includes("NO REQUIERE")) return "NO_REQUIERE";

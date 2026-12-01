@@ -937,12 +937,9 @@ router.put('/:id', async (req, res) => {
     // pero no deben aparentar una edición manual en el historial.
     const camposSolicitados = new Set(Object.keys(payload));
 
-    // GESTION ATC es un dato descriptivo independiente del estado de la
-    // regularizacion. Algunos formularios pueden enviar ambos campos al guardar
-    // el detalle completo; en ese caso nunca permitimos que seleccionar
-    // ANALFABETO, DESCUENTO CONADIS, DESCUENTO 3RA EDAD o NO APLICA saque al
-    // registro del bloque en el que ya estaba. El estado se cambia mediante una
-    // accion separada y explicita.
+    // GESTION ATC es una clasificacion independiente del estado de
+    // regularizacion. Guardarla nunca debe sobrescribir estatus_regularizacion,
+    // aunque un formulario desactualizado envie ambos campos juntos.
     if (Object.prototype.hasOwnProperty.call(payload, 'gestion_atc')) {
       delete payload.estatus_regularizacion;
       camposSolicitados.delete('estatus_regularizacion');

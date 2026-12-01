@@ -140,6 +140,7 @@ router.get('/detalle-crm-master', async (req, res) => {
   const usuario = String(req.user?.usuario || req.user?.username || '').trim().toLowerCase();
   const perfil = normalizarPerfil(req.user?.perfil);
   const puedeVerDetalleCRMMaster = usuario === 'jasimbana'
+    || perfil === 'DATOS'
     || perfil === 'ADMIN'
     || /^ADMINISTRADOR(?:A)?(?:[ _-].*)?$/.test(perfil);
   if (!puedeVerDetalleCRMMaster) {

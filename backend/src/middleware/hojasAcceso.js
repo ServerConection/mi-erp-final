@@ -18,7 +18,7 @@
 const pool = require('../config/db');
 
 // Perfiles autorizados a crear hojas nuevas.
-const PERFILES_CREADORES = ['ADMINISTRADOR', 'GERENCIA', 'ANALISTA', 'SUPERVISOR'];
+const PERFILES_CREADORES = ['ADMINISTRADOR', 'GERENCIA', 'DATOS', 'ANALISTA', 'SUPERVISOR'];
 
 const NIVELES = { ADMIN: 4, DUENO: 3, EDITOR: 2, LECTOR: 1 };
 

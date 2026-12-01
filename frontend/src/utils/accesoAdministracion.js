@@ -5,6 +5,7 @@ const normalizar = (valor) => String(valor || '')
 export function perfilAdministracion(valor) {
   const perfil = normalizar(valor);
   if (perfil === 'ADMINISTRADOR') return 'ADMINISTRADOR';
+  if (perfil === 'DATOS') return 'GERENCIA';
   if (perfil === 'GERENCIA' || perfil === 'GERENTE' || /^GEREN(?:CIA|TE)[ _-]/.test(perfil)) return 'GERENCIA';
   return null;
 }

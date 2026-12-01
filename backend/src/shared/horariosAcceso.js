@@ -6,14 +6,19 @@ const normPerfil = (perfil) => String(perfil || '')
   .trim()
   .toUpperCase();
 
+const esPerfilDatos = (perfil) => normPerfil(perfil) === 'DATOS';
+
 const esAdminGerencia = (perfil) => {
   const valor = normPerfil(perfil);
+  // DATOS tiene alcance corporativo de lectura, pero no puede
+  // cargar ni modificar horarios de ninguna empresa.
+  if (valor === 'DATOS') return false;
   return valor === 'ADMINISTRADOR' || valor === 'GERENCIA' || valor === 'GERENTE' || /^GEREN(CIA|TE)[ _-]/.test(valor);
 };
 
 const esSupervisor = (perfil) => normPerfil(perfil).startsWith('SUPERVISOR');
 const esLectorEspecial = (usuario) => ['JASIMBANA', 'COORDINADORTH'].includes(normPerfil(usuario));
-const puedeAccederHorarios = (perfil, usuario) => esAdminGerencia(perfil) || esSupervisor(perfil) || esLectorEspecial(usuario);
+const puedeAccederHorarios = (perfil, usuario) => esPerfilDatos(perfil) || esAdminGerencia(perfil) || esSupervisor(perfil) || esLectorEspecial(usuario);
 
 function empresaHorarios(req) {
   const empresaUsuario = String(req.user?.empresa || '').trim().toUpperCase();
@@ -25,6 +30,7 @@ function empresaHorarios(req) {
 module.exports = {
   EMPRESAS_HORARIOS,
   normPerfil,
+  esPerfilDatos,
   esAdminGerencia,
   esSupervisor,
   esLectorEspecial,

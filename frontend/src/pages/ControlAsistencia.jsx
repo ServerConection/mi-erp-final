@@ -436,7 +436,7 @@ export default function ControlAsistencia() {
   // El resumen de todos los usuarios solo lo ven perfiles administrativos.
   const perfilActual = String(user?.perfil || "").trim().toUpperCase();
   const esPerfilAtc = /^ATC(?:[ _-]|$)/.test(perfilActual);
-  const puedeVerResumen = ["ADMINISTRADOR", "GERENCIA", "GERENTE"].includes(perfilActual)
+  const puedeVerResumen = ["ADMINISTRADOR", "GERENCIA", "GERENTE", "DATOS"].includes(perfilActual)
     || /^GEREN(?:CIA|TE)[ _-]/.test(perfilActual);
   const puedeVerControlIngresos = /^ADMINISTRADOR(?:A)?(?:[ _-]|$)/.test(perfilActual);
 

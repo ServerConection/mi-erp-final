@@ -55,6 +55,7 @@ const CATEGORIES = {
 export default function HomeModules() {
   const navigate = useNavigate();
   const { rol: userRol, nombre, usuario } = getUserInfo();
+  const rolParaPermisos = userRol === 'GERENCIA_GENERAL' ? 'GERENCIA' : userRol;
   const [query, setQuery] = useState("");
   const { tieneAcceso: accesoTareas } = useAccesoTareas();
 
@@ -213,7 +214,7 @@ export default function HomeModules() {
       if (mod.path === '/evaluaciones' || mod.path === '/soporte' || mod.path === '/carpeta-compartida') {
         return !q || (mod.title + ' ' + mod.desc).toLowerCase().includes(q);
       }
-      if (userRol === 'ANALISTA' && !rutaPermitidaAnalista(mod.path)) return false;
+      if (rolParaPermisos === 'ANALISTA' && !rutaPermitidaAnalista(mod.path)) return false;
       if (mod.llamadas) return !!userRol && !['ASESOR', 'USUARIO'].includes(String(userRol).trim().toUpperCase()) && (!q || (mod.title + ' ' + mod.desc).toLowerCase().includes(q));
       // Módulo de Tareas: el acceso lo decide el área/cargo en la BD, no el perfil.
       // Mientras se resuelve la consulta no se muestra, para evitar parpadeo.
@@ -221,10 +222,10 @@ export default function HomeModules() {
         if (!accesoTareas) return false;
       } else {
         const allowed = mod.accessCheck
-          ? mod.accessCheck(userRol, usuario)
-          : userRol === 'CONSULTOR'
+          ? mod.accessCheck(rolParaPermisos, usuario)
+          : rolParaPermisos === 'CONSULTOR'
             ? mod.rolesPermitidos?.includes('CONSULTOR')
-            : (!mod.rolesPermitidos || mod.rolesPermitidos.includes(userRol));
+            : (!mod.rolesPermitidos || mod.rolesPermitidos.includes(rolParaPermisos));
         const empresaGestionables = mod.path === '/gestionables-asesores'
           ? 'NOVONET'
           : mod.path === '/gestionables-velsa' ? 'VELSA' : null;

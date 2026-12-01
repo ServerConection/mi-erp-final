@@ -325,8 +325,17 @@ function BroadcastOverlay({ mensaje, onClose }) {
 // ─────────────────────────────────────────────────────────────────────────────
 // ── Helpers de acceso por perfil/empresa ──────────────────────────────────────
 const isAdmin     = (p)    => p === 'ADMINISTRADOR';
-const isAnalGer   = (p)    => p === 'ANALISTA' || p === 'GERENCIA';
-const forEmpresa  = (p, e, emp) => isAdmin(p) || (isAnalGer(p) && e === emp);
+const isGerenciaGeneral = (p) => p === 'GERENCIA_GENERAL';
+const PERMISOS_CORPORATIVOS = new Set([
+  'Indicadores', 'IndicadoresVelsa',
+  'VistaAsesor', 'VistaAsesorVelsa',
+  'SeguimientoVentas', 'SeguimientoVelsa',
+]);
+const tienePermisoCorporativo = (perfil, permiso) =>
+  ['ADMINISTRADOR', 'GERENCIA_GENERAL'].includes(String(perfil || '').trim().toUpperCase())
+  && PERMISOS_CORPORATIVOS.has(permiso);
+const isAnalGer   = (p)    => p === 'ANALISTA' || p === 'GERENCIA' || isGerenciaGeneral(p);
+const forEmpresa  = (p, e, emp) => isAdmin(p) || isGerenciaGeneral(p) || (isAnalGer(p) && e === emp);
 const esEmpresaVentaenlinea = (empresa = '') => empresa.replace(/[^A-Z0-9]/g, '') === 'VENTAENLINEA';
 const accesoVentaenlinea = (perfil, empresa) => isAdmin(perfil) || esEmpresaVentaenlinea(empresa);
 const esJasimbana = (usuario = '') => String(usuario).trim().toLowerCase() === 'jasimbana';
@@ -507,7 +516,7 @@ const ALL_MENU_ITEMS = [
     accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
   // Panel de control de líneas: solo perfiles de mando (no asesores ni consultores)
   { name: "Control de líneas", path: "/whatsapp/control-lineas", icon: "📊", isChild: true, group: "wabot",
-    accessCheck: (p) => ['ADMINISTRADOR', 'GERENCIA', 'ANALISTA', 'SUPERVISOR'].includes((p || '').toUpperCase()) },
+    accessCheck: (p) => ['ADMINISTRADOR', 'GERENCIA', 'GERENCIA_GENERAL', 'ANALISTA', 'SUPERVISOR'].includes((p || '').toUpperCase()) },
   // Bot Vendedor IA: prompt, reglas y conocimiento del bot de WhatsApp. Solo administración.
   { name: "Bot Vendedor IA", path: "/bot-vendedor", icon: "🤖", isChild: true, group: "wabot",
     accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
@@ -515,7 +524,7 @@ const ALL_MENU_ITEMS = [
   { name: "Bot ATC", path: "/bot-atc", icon: "🎧", isChild: true, group: "wabot",
     accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
   { name: "Uso y cobertura", path: "/whatsapp/uso", icon: "📈", isChild: true, group: "wabot",
-    accessCheck: (p) => ['ADMINISTRADOR', 'GERENCIA', 'GERENTE', 'ANALISTA', 'SUPERVISOR', 'COORDINADOR'].includes((p || '').toUpperCase()) },
+    accessCheck: (p) => ['ADMINISTRADOR', 'GERENCIA', 'GERENTE', 'GERENCIA_GENERAL', 'ANALISTA', 'SUPERVISOR', 'COORDINADOR'].includes((p || '').toUpperCase()) },
 
   // ── Archivos compartidos (planillas colaborativas) ──────────────────────────
   // Visible para todos menos CONSULTOR: quien no tenga archivos compartidos
@@ -698,6 +707,7 @@ export default function DashboardLayout() {
     if (itemActual.accessCheck) {
       if (!itemActual.accessCheck(p, e, user?.usuario || user?.username)) navigate('/');
     } else if (itemActual.permiso) {
+      if (tienePermisoCorporativo(p, itemActual.permiso)) return;
       if (permisos.length === 0) return; // permisos aún cargando
       if (!permisos.includes(itemActual.permiso)) navigate('/');
     }
@@ -753,6 +763,7 @@ export default function DashboardLayout() {
       const e = (user?.empresa || '').toUpperCase();
       return item.accessCheck(p, e, user?.usuario || user?.username);
     }
+    if (tienePermisoCorporativo(perfil, item.permiso)) return true;
     return !item.permiso || permisos.includes(item.permiso);
   };
 

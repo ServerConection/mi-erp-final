@@ -622,6 +622,7 @@ export default function ReporteComercialCore({
       const usuario = String(perfil.usuario || perfil.username || '').trim().toLowerCase();
       const nombrePerfil = String(perfil.perfil || '').trim().toUpperCase();
       return usuario === 'jasimbana'
+        || nombrePerfil === 'GERENCIA_GENERAL'
         || nombrePerfil === 'ADMIN'
         || /^ADMINISTRADOR(?:A)?(?:[ _-].*)?$/.test(nombrePerfil);
     } catch { return false; }

@@ -3,7 +3,7 @@ const erp = require('../config/dbErp');
 const { esEtapaGestionable } = require('../shared/etapas');
 const { getEmpresa } = require('../shared/repartoEmpresas');
 
-const PERFILES_REPORTE = new Set(['ADMINISTRADOR', 'GERENCIA', 'GERENTE', 'SUPERVISOR', 'ANALISTA', 'COORDINADOR']);
+const PERFILES_REPORTE = new Set(['ADMINISTRADOR', 'GERENCIA', 'GERENTE', 'GERENCIA_GENERAL', 'SUPERVISOR', 'ANALISTA', 'COORDINADOR']);
 const EMPRESAS = {
   NOVONET: 'gestionables_asignaciones',
   VELSA: 'velsa_gestionables_asignaciones',

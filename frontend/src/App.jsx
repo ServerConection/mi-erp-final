@@ -305,11 +305,11 @@ export default function App() {
             <Route path="whatsapp/campanas"         element={<WaCampanas />} />
             <Route path="whatsapp/chatbots"         element={<WaChatbots />} />
             <Route path="whatsapp/contactos"        element={<WaContactos />} />
-            <Route path="whatsapp/plantillas"       element={<RolesAllowedRoute allowed={["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENTE"]}><WaPlantillasInbox /></RolesAllowedRoute>} />
+            <Route path="whatsapp/plantillas"       element={<RolesAllowedRoute allowed={["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENTE", "GERENCIA_GENERAL"]}><WaPlantillasInbox /></RolesAllowedRoute>} />
             <Route path="whatsapp/inbox"            element={<WaInbox />} />
             <Route path="whatsapp/respaldos"        element={<AdminOnlyRoute><WaRespaldos /></AdminOnlyRoute>} />
             <Route path="whatsapp/presentacion"      element={<WaPresentacion />} />
-            <Route path="whatsapp/uso"               element={<RolesAllowedRoute allowed={["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENTE", "ANALISTA", "COORDINADOR"]}><UsoHerramientas /></RolesAllowedRoute>} />
+            <Route path="whatsapp/uso"               element={<RolesAllowedRoute allowed={["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENTE", "GERENCIA_GENERAL", "ANALISTA", "COORDINADOR"]}><UsoHerramientas /></RolesAllowedRoute>} />
             <Route path="whatsapp/llamadas"         element={<AdminOnlyRoute><LlamadasWhatsApp /></AdminOnlyRoute>} />
             <Route path="asistente"                 element={<AsistenteERP />} />
             <Route path="reporte-detalle-novonet"   element={<ReporteDetalle empresa="novonet" />} />

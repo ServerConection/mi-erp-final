@@ -3,7 +3,7 @@
 // - Asesores: solo su propia línea (el backend también lo valida).
 import { useMemo, useState } from "react";
 
-const PERFILES_MULTILINEA = ["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENTE", "ANALISTA", "ATC"];
+const PERFILES_MULTILINEA = ["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENTE", "GERENCIA_GENERAL", "ANALISTA", "ATC"];
 
 export const puedeElegirVariasLineas = () => {
   try {

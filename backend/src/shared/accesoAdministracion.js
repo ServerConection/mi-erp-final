@@ -5,6 +5,7 @@ function perfilAdministracion(valor) {
   const perfil = String(valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .trim().replace(/\s+/g, ' ').toUpperCase();
   if (perfil === 'ADMINISTRADOR') return 'ADMINISTRADOR';
+  if (perfil === 'DATOS') return 'GERENCIA';
   if (perfil === 'GERENCIA' || perfil === 'GERENTE' || /^GEREN(?:CIA|TE)[ _-]/.test(perfil)) return 'GERENCIA';
   return null;
 }

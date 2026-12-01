@@ -156,11 +156,14 @@ const tiempoAtras = (min) => {
 const getEmpresaFromUser = (user) => {
   const p = (user.perfil || '').toUpperCase();
   const e = (user.empresa || user.distribuidor || user.cuenta || '').toUpperCase();
+  // Los perfiles corporativos siempre ven las dos empresas, aunque su cuenta
+  // de usuario tenga NOVONET o VELSA como empresa principal.
+  if (p === 'ADMINISTRADOR' || p === 'DATOS') return 'TODOS';
   if (e.includes('VELSA')   || p.includes('VELSA'))   return 'VELSA';
   if (e.includes('NOVONET') || p.includes('NOVONET')) return 'NOVONET';
   // Solo una sesión administrativa sin empresa puede operar la vista global.
   // Un supervisor sin empresa válida no debe cruzar información entre compañías.
-  return p === 'ADMINISTRADOR' ? 'TODOS' : null;
+  return null;
 };
 
 function countTipos(movs) {
@@ -1008,7 +1011,7 @@ function ActividadCRM() {
   const secsRef  = useRef(REFRESH_SECS);
 
   // Perfil del usuario logueado
-  const userRaw = localStorage.getItem("user") || localStorage.getItem("userProfile") || "{}";
+  const userRaw = localStorage.getItem("userProfile") || localStorage.getItem("user") || "{}";
   const user    = useMemo(() => { try { return JSON.parse(userRaw); } catch { return {}; } }, [userRaw]);
   const empresaUsuario = getEmpresaFromUser(user);
   const esAdmin = empresaUsuario === 'TODOS';
@@ -1418,7 +1421,7 @@ const SUBMODULOS = [
 const TAB_KEY = "bitrixlive:submodulo:v1";
 
 export default function BitrixLive() {
-  const userRaw = localStorage.getItem("user") || localStorage.getItem("userProfile") || "{}";
+  const userRaw = localStorage.getItem("userProfile") || localStorage.getItem("user") || "{}";
   const usuario = useMemo(() => {
     try { return JSON.parse(userRaw); } catch { return {}; }
   }, [userRaw]);
@@ -1428,7 +1431,7 @@ export default function BitrixLive() {
   // Quién está conectado y desde qué IP es información de personal: jefatura.
   // El backend lo vuelve a validar — esto solo evita mostrar una pestaña muerta.
   const esJefatura = login === "jasimbana"
-    || ["ADMINISTRADOR", "GERENCIA", "GERENTE", "SUPERVISOR"].includes(perfil)
+    || ["ADMINISTRADOR", "GERENCIA", "GERENTE", "DATOS", "SUPERVISOR"].includes(perfil)
     || perfil.startsWith("SUPERVISOR");
   const visibles = SUBMODULOS.filter(m => !m.soloJefatura || esJefatura);
 

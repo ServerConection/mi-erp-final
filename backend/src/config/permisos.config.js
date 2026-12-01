@@ -220,6 +220,15 @@ function obtenerPermisosUsuario(empresa, perfil) {
     return Object.values(MODULOS);
   }
 
+  // Direccion corporativa: union de los permisos de GERENCIA de NOVONET y
+  // VELSA. No hereda herramientas tecnicas exclusivas de ADMINISTRADOR.
+  if (perfilNorm === 'DATOS') {
+    return [...new Set([
+      ...PERMISOS_POR_EMPRESA_PERFIL.NOVONET.GERENCIA,
+      ...PERMISOS_POR_EMPRESA_PERFIL.VELSA.GERENCIA,
+    ])];
+  }
+
   // TTHH es transversal: se resuelve ANTES del lookup por empresa, para que
   // vea Novonet y Velsa sin importar a qué empresa pertenece su usuario.
   // Se devuelve una copia para que nadie pueda mutar MODULOS_TTHH por

@@ -5,6 +5,7 @@ const normalizar = (valor) => String(valor || '')
 export function perfilAdministracion(valor) {
   const perfil = normalizar(valor);
   if (perfil === 'ADMINISTRADOR') return 'ADMINISTRADOR';
+  if (perfil === 'DATOS') return 'GERENCIA';
   if (perfil === 'GERENCIA' || perfil === 'GERENTE' || /^GEREN(?:CIA|TE)[ _-]/.test(perfil)) return 'GERENCIA';
   return null;
 }
@@ -12,7 +13,7 @@ export function perfilAdministracion(valor) {
 // Administración y Horarios: administradores y perfiles gerenciales.
 export const puedeAccederAdministracion = (perfil) => perfilAdministracion(perfil) !== null;
 
-export const esLectorEspecialHorarios = (usuario) => normalizar(usuario) === 'JASIMBANA';
+export const esLectorEspecialHorarios = (usuario) => ['JASIMBANA', 'COORDINADORTH'].includes(normalizar(usuario));
 
 export const puedeAccederHorarios = (perfil, usuario) => {
   const normalizado = normalizar(perfil);

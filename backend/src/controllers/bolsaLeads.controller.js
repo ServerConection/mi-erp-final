@@ -200,6 +200,7 @@ const leerHorario = async () => {
 
 // ── Entregar UN lead ─────────────────────────────────────────────────────────
 // Devuelve { estado: 'entregado'|'omitido'|'error', empresa?, casilla?, detalle }
+const reintentosAtc = new Set();
 const distribuir = async (dealId, { origen = 'webhook', forzar = false } = {}) => {
   const cfg0 = await leerConfig();
   if (cfg0.sin_tabla) return { estado: 'error', detalle: 'Falta correr la migración 20261029_bolsa_leads.sql' };
@@ -227,6 +228,26 @@ const distribuir = async (dealId, { origen = 'webhook', forzar = false } = {}) =
   const etapaOrigen = await resolverEtapaOrigen(cfg0.categoria_origen);
   if (deal.STAGE_ID !== etapaOrigen) {
     return { estado: 'omitido', detalle: `No está en la etapa de entrada (${etapaOrigen}), está en ${deal.STAGE_ID}: no se toca` };
+  }
+
+  // El clasificador atiende primero al lead en categoría 43. La Bolsa solo lo
+  // entrega cuando resulta venta o cuando vence la ventana sin poder detectar
+  // ATC. Una recomendación ATC lo conserva en LECTOR LEAD.
+  const atc = await require('../services/botAtc.service').prepararDealBolsa(dealId, deal);
+  if (atc.aplica && atc.accion === 'esperar') {
+    // Se vuelve a intentar justo cuando el bot ATC termina de clasificar (≈ 90 s + margen),
+    // sin esperar al cron de cada minuto.
+    if (atc.esperaMs && !reintentosAtc.has(String(dealId))) {
+      reintentosAtc.add(String(dealId));
+      setTimeout(() => {
+        reintentosAtc.delete(String(dealId));
+        distribuir(dealId, { origen }).catch((e) => console.error('[bolsaLeads] reintento tras bot ATC:', e.message));
+      }, atc.esperaMs).unref?.();
+    }
+    return { estado: 'en_espera_atc', detalle: `Bot ATC procesando (${atc.estado})` };
+  }
+  if (atc.aplica && atc.accion === 'retener') {
+    return { estado: 'atc', detalle: atc.motivo || 'Bot ATC recomienda ATC/SOPORTE' };
   }
 
   // ¿Quién está conectado? (solo en modo ciclo y con la opción encendida)

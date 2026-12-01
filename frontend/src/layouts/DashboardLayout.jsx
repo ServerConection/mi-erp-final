@@ -511,6 +511,9 @@ const ALL_MENU_ITEMS = [
   // Bot Vendedor IA: prompt, reglas y conocimiento del bot de WhatsApp. Solo administración.
   { name: "Bot Vendedor IA", path: "/bot-vendedor", icon: "🤖", isChild: true, group: "wabot",
     accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
+  // Bot ATC (piloto): filtra servicio al cliente en chats nuevos. Solo administración.
+  { name: "Bot ATC", path: "/bot-atc", icon: "🎧", isChild: true, group: "wabot",
+    accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
   { name: "Uso y cobertura", path: "/whatsapp/uso", icon: "📈", isChild: true, group: "wabot",
     accessCheck: (p) => ['ADMINISTRADOR', 'GERENCIA', 'GERENTE', 'ANALISTA', 'SUPERVISOR', 'COORDINADOR'].includes((p || '').toUpperCase()) },
 
@@ -581,13 +584,18 @@ export default function DashboardLayout() {
       const perfil = (parsedUser.perfil || '').toUpperCase();
       const empresa = (parsedUser.empresa || '').toUpperCase();
       if (perfil === 'TV') {
-        const rutaTV = empresa === 'NOVONET'
+        const rutaIndicadoresTV = empresa === 'NOVONET'
+          ? '/indicadores'
+          : empresa === 'VELSA' ? '/indicadores-velsa'
+          : empresa === 'SEMILLERO' ? '/seguimiento-semillero' : '/';
+        const rutaSeguimientoTV = empresa === 'NOVONET'
           ? '/seguimiento-ventas'
           : empresa === 'VELSA' ? '/seguimiento-velsa'
-          : empresa === 'SEMILLERO' ? '/seguimiento-semillero' : '/';
-        const repartoTV = rutaRepartoTV(parsedUser.usuario);
-        if (location.pathname !== rutaTV && location.pathname !== '/llamadas' && location.pathname !== repartoTV) {
-          navigate(rutaTV, { replace: true });
+          : empresa === 'SEMILLERO' ? '/seguimiento-semillero' : null;
+        const repartoTV = rutaRepartoTV(parsedUser.usuario || parsedUser.username);
+        const rutaInicioTV = repartoTV || rutaIndicadoresTV;
+        if (location.pathname !== rutaIndicadoresTV && location.pathname !== rutaSeguimientoTV && location.pathname !== '/llamadas' && location.pathname !== repartoTV) {
+          navigate(rutaInicioTV, { replace: true });
         }
       }
 
@@ -668,16 +676,18 @@ export default function DashboardLayout() {
       return;
     }
 
-    // Las cuentas TV conservan seguimiento y llamadas. tvnovo/tvvelsa además
-    // pueden abrir exclusivamente el reparto dedicado de su empresa.
+    // Las cuentas TV conservan seguimiento, indicadores y llamadas.
+    // tvnovo/tvvelsa además pueden abrir el reparto dedicado de su empresa.
     const perfilUpper = (user?.perfil || '').toUpperCase();
     const empresaUpper = (user?.empresa || '').toUpperCase();
     if (perfilUpper === 'TV' && location.pathname !== RUTA_NOVONET_ACCESS) {
       const allowedName = empresaUpper === 'NOVONET' ? 'Seguimiento NOVONET' : (empresaUpper === 'VELSA' ? 'Seguimiento VELSA' : (empresaUpper === 'SEMILLERO' ? 'Seguimiento SEMILLERO' : null));
-      const rutaTV = empresaUpper === 'NOVONET' ? '/seguimiento-ventas' : (empresaUpper === 'VELSA' ? '/seguimiento-velsa' : (empresaUpper === 'SEMILLERO' ? '/seguimiento-semillero' : '/'));
-      const repartoTV = rutaRepartoTV(user?.usuario);
+      const rutaIndicadoresTV = empresaUpper === 'NOVONET' ? '/indicadores' : (empresaUpper === 'VELSA' ? '/indicadores-velsa' : null);
+      const repartoTV = rutaRepartoTV(user?.usuario || user?.username);
+      const rutaTV = repartoTV || rutaIndicadoresTV || (empresaUpper === 'SEMILLERO' ? '/seguimiento-semillero' : '/');
       const esRutaPermitida = itemActual.path === '/llamadas'
         || itemActual.path === repartoTV
+        || itemActual.path === rutaIndicadoresTV
         || (itemActual.group === 'seguimiento' && itemActual.name === allowedName);
       if (!esRutaPermitida) {
         navigate(rutaTV, { replace: true });
@@ -724,12 +734,14 @@ export default function DashboardLayout() {
       return perfil === 'ATC' && item.path === '/vista-backoffice';
     }
 
-    // El perfil TV ve seguimiento/llamadas y, para las cuentas dedicadas, su reparto.
+    // El perfil TV ve indicadores/seguimiento/llamadas y, para las cuentas dedicadas, su reparto.
     const perfilUpper = (user?.perfil || '').toUpperCase();
     const empresaUpper = (user?.empresa || '').toUpperCase();
     if (perfilUpper === 'TV') {
       if (item.path === '/llamadas') return true;
-      if (item.path === rutaRepartoTV(user?.usuario)) return true;
+      if (item.path === rutaRepartoTV(user?.usuario || user?.username)) return true;
+      if (empresaUpper === 'NOVONET' && item.path === '/indicadores') return true;
+      if (empresaUpper === 'VELSA' && item.path === '/indicadores-velsa') return true;
       if (item.group !== 'seguimiento') return false;
       if (empresaUpper === 'NOVONET') return item.name === 'Seguimiento NOVONET';
       if (empresaUpper === 'VELSA') return item.name === 'Seguimiento VELSA';

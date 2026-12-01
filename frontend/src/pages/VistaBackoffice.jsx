@@ -260,7 +260,7 @@ const COLUMNAS_VALIDACION_ESTADO = [
 const COLUMNAS_VALIDACION_REGULARIZACION = [
   "id_bitrix", "id_asesor_comercial", "fecha_registro_sistema", "numero_identificacion",
   "aplica_descuento_3ra_edad", "nombre_cliente_completo", "plan_contratado_final",
-  "servicios_digitales", "tipo_contrato", "forma_pago", "estatus_regularizacion",
+  "servicios_digitales", "tipo_contrato", "forma_pago", "estatus_regularizacion", "gestion_atc",
   "auditoria_documentos",
   // La antigua columna NOVEDADES se reemplazó por DETALLE REG.
   "detalle_regularizacion", "fecha_regularizacion_atc", "auditado_por", "netlife_estatus_real",
@@ -305,6 +305,7 @@ const ETIQUETAS_EXPORTACION_REGULARIZACION = {
   netlife_estatus_real: "ESTATUS NETLIFE",
   fecha_activacion_netlife: "FECHA DE ACTIVACIÓN",
   estatus_regularizacion: "ESTATUS REG.",
+  gestion_atc: "GESTIÓN ATC",
   auditoria_documentos: "AUDITORÍA DOC.",
   detalle_regularizacion: "DETALLE REG",
 };
@@ -5392,6 +5393,8 @@ function TableroWelcome({ onVolver, onAbrirRegistro, empresa, onCambiarEmpresa }
   const [programaciones, setProgramaciones] = useState({});
   const [programando, setProgramando] = useState(false);
   const [cancelandoId, setCancelandoId] = useState(null);
+  const [seleccionadosPendientes, setSeleccionadosPendientes] = useState(() => new Set());
+  const [cancelandoPendientes, setCancelandoPendientes] = useState(false);
   const [configWelcome, setConfigWelcome] = useState(null);
   const [respuestasWelcome, setRespuestasWelcome] = useState([]);
   const [mostrarChatWelcome, setMostrarChatWelcome] = useState(false);
@@ -5399,6 +5402,7 @@ function TableroWelcome({ onVolver, onAbrirRegistro, empresa, onCambiarEmpresa }
   const [chatClienteWelcome, setChatClienteWelcome] = useState("");
   const [chatRespuestaWelcome, setChatRespuestaWelcome] = useState(null);
   const [filtrarRespondieron, setFiltrarRespondieron] = useState(false);
+  const [filtrarPositivas, setFiltrarPositivas] = useState(false);
   const [alertasWelcomeCerradas, setAlertasWelcomeCerradas] = useState(() => new Set());
   const token = localStorage.getItem("token");
   const puedeConfirmarRespuestaWelcome = useMemo(() => {
@@ -5452,6 +5456,16 @@ function TableroWelcome({ onVolver, onAbrirRegistro, empresa, onCambiarEmpresa }
     );
     setSeleccionados((actuales) => new Set([...actuales].filter((id) => disponibles.has(id))));
   }, [rows]);
+
+  useEffect(() => {
+    const disponibles = new Set(
+      rows.filter((row) => estadoWelcome(row) === "PENDIENTES" && programaciones[String(row.id)])
+        .map((row) => String(row.id))
+    );
+    setSeleccionadosPendientes((actuales) => new Set(
+      [...actuales].filter((id) => disponibles.has(id))
+    ));
+  }, [rows, programaciones]);
 
   useEffect(() => { cargarProgramaciones(); cargarOperacionWelcome(); }, [cargarProgramaciones, cargarOperacionWelcome]);
 
@@ -5597,12 +5611,15 @@ function TableroWelcome({ onVolver, onAbrirRegistro, empresa, onCambiarEmpresa }
   );
   const porBloqueVisible = {
     ...porBloque,
-    NOTIFICADOS: filtrarRespondieron
-      ? porBloque.NOTIFICADOS.filter((row) => respuestaPorRegistro.has(String(row.id)))
-      : porBloque.NOTIFICADOS,
+    NOTIFICADOS: filtrarPositivas
+      ? porBloque.NOTIFICADOS.filter((row) => notificacionPorRegistro.get(String(row.id))?.response_status === "POSITIVA")
+      : filtrarRespondieron
+        ? porBloque.NOTIFICADOS.filter((row) => respuestaPorRegistro.has(String(row.id)))
+        : porBloque.NOTIFICADOS,
   };
 
-  const bloquesWelcomeVisibles = filtrarRespondieron
+  const filtroRespuestasActivo = filtrarRespondieron || filtrarPositivas;
+  const bloquesWelcomeVisibles = filtroRespuestasActivo
     ? BLOQUES_WELCOME.filter((bloque) => bloque.id === "NOTIFICADOS")
     : BLOQUES_WELCOME;
 
@@ -5701,6 +5718,53 @@ function TableroWelcome({ onVolver, onAbrirRegistro, empresa, onCambiarEmpresa }
       await recargar();
     } finally {
       setCancelandoId(null);
+    }
+  };
+
+  const cambiarSeleccionPendiente = (id, marcado) => {
+    setSeleccionadosPendientes((actuales) => {
+      const siguientes = new Set(actuales);
+      const clave = String(id);
+      if (marcado) siguientes.add(clave);
+      else siguientes.delete(clave);
+      return siguientes;
+    });
+  };
+
+  const cancelarProgramaciones = async ({ todas = false } = {}) => {
+    const ids = todas ? [] : [...seleccionadosPendientes];
+    if (!todas && !ids.length) {
+      setAviso("Selecciona al menos un envio pendiente para cancelar.");
+      return;
+    }
+    const cantidadEsperada = todas ? Object.keys(programaciones).length : ids.length;
+    if (!cantidadEsperada) {
+      setAviso("No hay envios pendientes para cancelar.");
+      return;
+    }
+    const mensaje = todas
+      ? `Se cancelaran los ${cantidadEsperada} envios Welcome pendientes y volveran a Sin notificar. ¿Continuar?`
+      : `Se cancelaran ${ids.length} envios seleccionados y volveran a Sin notificar. ¿Continuar?`;
+    if (!window.confirm(mensaje)) return;
+
+    setCancelandoPendientes(true);
+    setAviso(null);
+    try {
+      const respuesta = await fetch(`${API}/api/backoffice/welcome/programaciones/cancelar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(todas ? { todas: true } : { registro_ids: ids }),
+      });
+      const json = await respuesta.json().catch(() => ({}));
+      if (!respuesta.ok || !json.success) throw new Error(json.error || "No se pudieron cancelar los envios");
+      setSeleccionadosPendientes(new Set());
+      await Promise.all([recargar(), cargarProgramaciones()]);
+      setAviso(`Se cancelaron ${json.canceladas || 0} envio${json.canceladas === 1 ? "" : "s"}; volvieron a Sin notificar.`);
+    } catch (errorCancelar) {
+      setAviso(`No se pudieron cancelar los envios: ${errorCancelar.message}`);
+      await Promise.all([cargarProgramaciones(), recargar()]);
+    } finally {
+      setCancelandoPendientes(false);
     }
   };
 
@@ -5976,16 +6040,31 @@ function TableroWelcome({ onVolver, onAbrirRegistro, empresa, onCambiarEmpresa }
               Estado Welcome = NOTIFICADO
             </div>
           </div>
-          <div style={{ padding: 18, borderRadius: 14, background: "#ecfdf5", border: "1px solid #6ee7b7" }}>
+          <button
+            type="button"
+            className={`bo-welcome-response-filter ${filtrarPositivas ? "is-active" : ""}`}
+            aria-pressed={filtrarPositivas}
+            onClick={() => {
+              setFiltrarPositivas((activo) => !activo);
+              setFiltrarRespondieron(false);
+            }}
+            title={filtrarPositivas ? "Volver al tablero completo" : "Filtrar respuestas positivas"}
+            style={{ padding: 18, borderRadius: 14, background: "#ecfdf5", border: `1px solid ${filtrarPositivas ? "#047857" : "#6ee7b7"}`, color: "inherit" }}
+          >
             <div style={{ fontSize:11,fontWeight:800,color:"#047857",textTransform:"uppercase" }}>Respuesta positiva</div>
             <div style={{ marginTop:8,fontSize:32,lineHeight:1,fontWeight:900,color:"#047857" }}>{positivas}</div>
-            <div style={{ marginTop:7,fontSize:11.5,color:"#64748b" }}>Confirmadas por chatbot</div>
-          </div>
+            <div style={{ marginTop:7,fontSize:11.5,color:"#64748b" }}>
+              {filtrarPositivas ? "Filtro activo · clic para mostrar todos" : "Clic para ver las confirmadas"}
+            </div>
+          </button>
           <button
             type="button"
             className={`bo-welcome-response-filter ${filtrarRespondieron ? "is-active" : ""}`}
             aria-pressed={filtrarRespondieron}
-            onClick={() => setFiltrarRespondieron((activo) => !activo)}
+            onClick={() => {
+              setFiltrarRespondieron((activo) => !activo);
+              setFiltrarPositivas(false);
+            }}
             title={filtrarRespondieron ? "Volver al tablero completo" : "Abrir bandeja de clientes que respondieron"}
           >
             <div className="bo-welcome-response-filter__label">
@@ -6068,12 +6147,12 @@ function TableroWelcome({ onVolver, onAbrirRegistro, empresa, onCambiarEmpresa }
           </div>
         )}
 
-        {filtrarRespondieron && (
+        {filtroRespuestasActivo && (
           <div className="bo-welcome-active-filter" role="status">
             <div>
-              <b>Filtro activo:</b> mostrando {porBloqueVisible.NOTIFICADOS.length} cliente{porBloqueVisible.NOTIFICADOS.length === 1 ? "" : "s"} que {porBloqueVisible.NOTIFICADOS.length === 1 ? "respondió" : "respondieron"} en Notificados.
+              <b>Filtro activo:</b> mostrando {porBloqueVisible.NOTIFICADOS.length} cliente{porBloqueVisible.NOTIFICADOS.length === 1 ? "" : "s"} {filtrarPositivas ? "con respuesta positiva" : "que respondieron"} en Notificados.
             </div>
-            <button type="button" onClick={() => setFiltrarRespondieron(false)}>Mostrar todos</button>
+            <button type="button" onClick={() => { setFiltrarRespondieron(false); setFiltrarPositivas(false); }}>Mostrar todos</button>
           </div>
         )}
 
@@ -6120,6 +6199,24 @@ function TableroWelcome({ onVolver, onAbrirRegistro, empresa, onCambiarEmpresa }
               {programando ? "Programando…" : `Enviar a pendiente (${seleccionados.size})`}
             </button>
 
+            <button
+              type="button"
+              disabled={cancelandoPendientes || Object.keys(programaciones).length === 0}
+              onClick={() => cancelarProgramaciones({ todas: true })}
+              style={{ padding: "10px 16px", borderRadius: 10, border: "1px solid #dc2626", background: cancelandoPendientes || Object.keys(programaciones).length === 0 ? "#fecaca" : "#dc2626", color: "#fff", fontSize: 12, fontWeight: 900, cursor: cancelandoPendientes || Object.keys(programaciones).length === 0 ? "not-allowed" : "pointer" }}
+            >
+              {cancelandoPendientes ? "Cancelando..." : "Cancelar todos"}
+            </button>
+
+            <button
+              type="button"
+              disabled={cancelandoPendientes || seleccionadosPendientes.size === 0}
+              onClick={() => cancelarProgramaciones()}
+              style={{ padding: "10px 16px", borderRadius: 10, border: "1px solid #ef4444", background: "#fff", color: seleccionadosPendientes.size ? "#b91c1c" : "#94a3b8", fontSize: 12, fontWeight: 900, cursor: cancelandoPendientes || seleccionadosPendientes.size === 0 ? "not-allowed" : "pointer" }}
+            >
+              Cancelar seleccionados ({seleccionadosPendientes.size})
+            </button>
+
             <div style={{ marginLeft: "auto", maxWidth: 360, fontSize: 11.5, lineHeight: 1.55, color: "#475569" }}>
               El primer envío usará la hora elegida. Los siguientes se programarán con intervalos aleatorios de <b>5, 6 o 7 minutos</b>.
             </div>
@@ -6147,7 +6244,7 @@ function TableroWelcome({ onVolver, onAbrirRegistro, empresa, onCambiarEmpresa }
         )}
 
         <div style={{ padding: "0 18px 18px" }}>
-          <div className={`bo-kanban-grid ${filtrarRespondieron ? "bo-kanban-grid--responses" : ""}`} style={{ display: "grid", gridTemplateColumns: filtrarRespondieron ? "minmax(0, 1fr)" : "repeat(3, minmax(0, 1fr))", gap: 16 }}>
+          <div className={`bo-kanban-grid ${filtroRespuestasActivo ? "bo-kanban-grid--responses" : ""}`} style={{ display: "grid", gridTemplateColumns: filtroRespuestasActivo ? "minmax(0, 1fr)" : "repeat(3, minmax(0, 1fr))", gap: 16 }}>
             {bloquesWelcomeVisibles.map((bloque) => {
               const activo = sobreBloque === bloque.id;
               const listaBloque = porBloqueVisible[bloque.id];
@@ -6196,8 +6293,8 @@ function TableroWelcome({ onVolver, onAbrirRegistro, empresa, onCambiarEmpresa }
                       <div style={{ padding: "30px 12px", textAlign: "center", fontSize: 12, color: "#94a3b8", border: "1px dashed #e2e8f0", borderRadius: 10 }}>
                         {arrastrando
                           ? "Suelta aquí"
-                          : filtrarRespondieron && bloque.id === "NOTIFICADOS"
-                            ? "Todavía ningún cliente ha respondido el mensaje Welcome."
+                          : filtroRespuestasActivo && bloque.id === "NOTIFICADOS"
+                            ? filtrarPositivas ? "Todavía no hay respuestas positivas confirmadas." : "Todavía ningún cliente ha respondido el mensaje Welcome."
                             : "No hay registros en este bloque."}
                       </div>
                     ) : (
@@ -6209,12 +6306,18 @@ function TableroWelcome({ onVolver, onAbrirRegistro, empresa, onCambiarEmpresa }
                             onArrastrar={setArrastrando}
                             arrastrando={arrastrando}
                             moviendo={moviendo}
-                            seleccionable={modoExportacion || bloque.id === "SIN_NOTIFICAR"}
+                            seleccionable={modoExportacion || bloque.id === "SIN_NOTIFICAR" || (bloque.id === "PENDIENTES" && Boolean(programaciones[String(row.id)]))}
                             seleccionado={modoExportacion
                               ? seleccionadosExportacion.has(String(row.id))
-                              : seleccionados.has(String(row.id))}
-                            onSeleccionar={modoExportacion ? cambiarSeleccionExportacion : cambiarSeleccion}
-                            tituloSeleccion={modoExportacion ? "Seleccionar para exportar" : "Seleccionar para programar"}
+                              : bloque.id === "PENDIENTES"
+                                ? seleccionadosPendientes.has(String(row.id))
+                                : seleccionados.has(String(row.id))}
+                            onSeleccionar={modoExportacion
+                              ? cambiarSeleccionExportacion
+                              : bloque.id === "PENDIENTES" ? cambiarSeleccionPendiente : cambiarSeleccion}
+                            tituloSeleccion={modoExportacion
+                              ? "Seleccionar para exportar"
+                              : bloque.id === "PENDIENTES" ? "Seleccionar para cancelar" : "Seleccionar para programar"}
                             bloquearArrastre={modoExportacion}
                             onEditarCampo={editarCampoWelcome}
                             notificacionWelcome={bloque.id === "NOTIFICADOS" ? notificacionPorRegistro.get(String(row.id)) : null}
@@ -7842,6 +7945,10 @@ const normalizarEstado = (txt) =>
   String(txt ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase();
 
 function bloqueDeRegistro(row) {
+  const gestionAtc = normalizarEstado(row?.gestion_atc);
+  if (["ANALFABETO", "DESCUENTO CONADIS", "DESCUENTO 3RA EDAD"].includes(gestionAtc)) {
+    return "GESTION_ATC";
+  }
   const v = normalizarEstado(row?.estatus_regularizacion);
   if (!v) return "SIN_REVISAR";
   if (v.includes("NO NECESITA") || v.includes("NO REQUIERE")) return "NO_REQUIERE";

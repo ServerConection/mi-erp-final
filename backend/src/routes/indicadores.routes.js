@@ -14,6 +14,7 @@ const {
   getAgenciasEfectividadNovonet,
 } = require('../controllers/efectividadDiaria.controller');
 const { verificarToken } = require('../middleware/auth');
+const restringirTvEmpresa = require('../middleware/restringirTvEmpresa');
 const pool = require('../config/db');
 const { consultarDetalleJotform } = require('../shared/detalleJotformEnviosVentas');
 const { fechaWebhookExpr } = require('../shared/webhookRedes');
@@ -129,6 +130,7 @@ const puedeConsultaMaster = req => {
 // Se exige token para TODO el router; el frontend ya manda el Bearer en cada
 // fetch (ver frontend/src/utils/sesion.js).
 router.use(verificarToken);
+router.use(restringirTvEmpresa('NOVONET'));
 
 router.get('/dashboard', getIndicadoresDashboard);
 router.get('/monitoreo-diario', getMonitoreoDiario);

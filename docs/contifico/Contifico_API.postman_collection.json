@@ -1,0 +1,118 @@
+{
+  "info": {
+    "_postman_id": "e33ae94c-f51a-4ac8-b1fd-93d05d82ef51",
+    "name": "Contífico API — Finanzas y Facturación",
+    "description": "Colección para consumo financiero y facturación electrónica. Completar api_key y pos_token antes de usar. No ejecutar escrituras contra producción sin validar secuenciales.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      { "key": "key", "value": "Authorization", "type": "string" },
+      { "key": "value", "value": "{{api_key}}", "type": "string" },
+      { "key": "in", "value": "header", "type": "string" }
+    ]
+  },
+  "variable": [
+    { "key": "base_url", "value": "https://api.contifico.com/sistema/api/v1" },
+    { "key": "api_key", "value": "" },
+    { "key": "pos_token", "value": "" },
+    { "key": "fecha_inicial", "value": "01/11/2026" },
+    { "key": "fecha_final", "value": "30/11/2026" },
+    { "key": "result_size", "value": "100" },
+    { "key": "result_page", "value": "1" },
+    { "key": "fecha_emision", "value": "30/11/2026" },
+    { "key": "document_id", "value": "" },
+    { "key": "person_id", "value": "" },
+    { "key": "product_id", "value": "" },
+    { "key": "bank_account_id", "value": "" },
+    { "key": "bank_movement_id", "value": "" },
+    { "key": "invoice_number", "value": "001-001-000000001" },
+    { "key": "customer_id", "value": "0999999999" },
+    { "key": "customer_name", "value": "CLIENTE DE PRUEBA" },
+    { "key": "customer_email", "value": "pruebas@example.com" }
+  ],
+  "item": [
+    {
+      "name": "Lectura financiera",
+      "item": [
+        {
+          "name": "Ventas / ingresos — facturas de clientes",
+          "request": { "method": "GET", "url": "{{base_url}}/registro/documento/?tipo_registro=CLI&tipo=FAC&fecha_inicial={{fecha_inicial}}&fecha_final={{fecha_final}}&result_size={{result_size}}&result_page={{result_page}}" }
+        },
+        {
+          "name": "Compras / gastos — facturas de proveedores",
+          "request": { "method": "GET", "url": "{{base_url}}/registro/documento/?tipo_registro=PRO&tipo=FAC&fecha_inicial={{fecha_inicial}}&fecha_final={{fecha_final}}&result_size={{result_size}}&result_page={{result_page}}" }
+        },
+        {
+          "name": "Documento por ID — saldo, número, RIDE y XML",
+          "request": { "method": "GET", "url": "{{base_url}}/documento/{{document_id}}/" }
+        },
+        {
+          "name": "Cobros de un documento",
+          "request": { "method": "GET", "url": "{{base_url}}/documento/{{document_id}}/cobro/" }
+        },
+        {
+          "name": "Cuentas bancarias",
+          "request": { "method": "GET", "url": "{{base_url}}/banco/cuenta/" }
+        },
+        {
+          "name": "Movimientos bancarios del período",
+          "request": { "method": "GET", "url": "{{base_url}}/banco/movimiento/?fecha_inicial={{fecha_inicial}}&fecha_final={{fecha_final}}" }
+        },
+        {
+          "name": "Movimiento bancario por ID",
+          "request": { "method": "GET", "url": "{{base_url}}/banco/movimiento/{{bank_movement_id}}" }
+        }
+      ]
+    },
+    {
+      "name": "Catálogos",
+      "item": [
+        { "name": "Personas", "request": { "method": "GET", "url": "{{base_url}}/persona/?fecha_inicial={{fecha_inicial}}&fecha_final={{fecha_final}}" } },
+        { "name": "Persona por ID", "request": { "method": "GET", "url": "{{base_url}}/persona/{{person_id}}/" } },
+        { "name": "Productos", "request": { "method": "GET", "url": "{{base_url}}/producto/" } },
+        { "name": "Producto por ID", "request": { "method": "GET", "url": "{{base_url}}/producto/{{product_id}}/" } },
+        { "name": "Stock de producto", "request": { "method": "GET", "url": "{{base_url}}/producto/{{product_id}}/stock/" } },
+        { "name": "Bodegas", "request": { "method": "GET", "url": "{{base_url}}/bodega/" } },
+        { "name": "Cuentas contables", "request": { "method": "GET", "url": "{{base_url}}/contabilidad/cuenta-contable/" } },
+        { "name": "Centros de costo", "request": { "method": "GET", "url": "{{base_url}}/contabilidad/centro-costo/" } }
+      ]
+    },
+    {
+      "name": "Facturación — consultas SRI",
+      "item": [
+        { "name": "Estado de autorización SRI", "request": { "method": "GET", "url": "{{base_url}}/documento/{{document_id}}/estado/" } },
+        { "name": "Consultar factura completa", "request": { "method": "GET", "url": "{{base_url}}/documento/{{document_id}}/" } }
+      ]
+    },
+    {
+      "name": "Facturación — escritura (PRECAUCIÓN)",
+      "item": [
+        {
+          "name": "Crear factura electrónica",
+          "event": [{ "listen": "test", "script": { "exec": ["if (pm.response.code === 200 || pm.response.code === 201) {", "  const data = pm.response.json();", "  if (data.id) pm.collectionVariables.set('document_id', data.id);", "  if (data.documento) pm.collectionVariables.set('invoice_number', data.documento);", "}"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pos\": \"{{pos_token}}\",\n  \"fecha_emision\": \"{{fecha_emision}}\",\n  \"tipo_documento\": \"FAC\",\n  \"documento\": \"{{invoice_number}}\",\n  \"estado\": \"P\",\n  \"electronico\": true,\n  \"autorizacion\": \"\",\n  \"caja_id\": null,\n  \"cliente\": {\n    \"ruc\": \"\",\n    \"cedula\": \"{{customer_id}}\",\n    \"razon_social\": \"{{customer_name}}\",\n    \"telefonos\": \"\",\n    \"direccion\": \"\",\n    \"tipo\": \"N\",\n    \"email\": \"{{customer_email}}\",\n    \"es_extranjero\": false\n  },\n  \"descripcion\": \"Factura de prueba API\",\n  \"subtotal_0\": 0.00,\n  \"subtotal_12\": 10.00,\n  \"iva\": 1.20,\n  \"ice\": 0.00,\n  \"servicio\": 0.00,\n  \"total\": 11.20,\n  \"adicional1\": \"PRUEBA API\",\n  \"adicional2\": \"\",\n  \"detalles\": [{\n    \"producto_id\": \"{{product_id}}\",\n    \"cantidad\": 1.00,\n    \"precio\": 10.00,\n    \"porcentaje_iva\": 12,\n    \"porcentaje_descuento\": 0.00,\n    \"base_cero\": 0.00,\n    \"base_gravable\": 10.00,\n    \"base_no_gravable\": 0.00\n  }]\n}"
+            },
+            "url": "{{base_url}}/documento/"
+          }
+        },
+        { "name": "Enviar documento al SRI", "request": { "method": "PUT", "url": "{{base_url}}/documento/{{document_id}}/sri/" } },
+        {
+          "name": "Registrar cobro por transferencia",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"forma_cobro\": \"TRA\",\n  \"monto\": \"11.20\",\n  \"fecha\": \"{{fecha_emision}}\"\n}" },
+            "url": "{{base_url}}/documento/{{document_id}}/cobro/"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,7 @@ const {
   useMultiFileAuthState,
   getAggregateVotesInPollMessage,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   downloadMediaMessage,
   getWAUploadToServer,
   normalizeMessageContent,
@@ -186,14 +187,37 @@ class BaileysManager {
   }
 
   _getBaileysVersion() {
-    // Share the in-flight request as well as its result across all lines.
-    if (!this._versionPromise) {
-      this._versionPromise = fetchLatestBaileysVersion().catch(error => {
+    // WhatsApp rechaza (405) versiones viejas. Orden: env WA_VERSION → versión
+    // real de web.whatsapp.com → lista de Baileys. Caché 30 min, compartida.
+    const vigente = this._versionPromise && Date.now() - (this._versionAt || 0) < 30 * 60 * 1000
+    if (!vigente) {
+      this._versionAt = Date.now()
+      this._versionPromise = (async () => {
+        const env = (process.env.WA_VERSION || '').split(/[.,]/).map(Number)
+        if (env.length === 3 && env.every(n => Number.isInteger(n) && n > 0)) {
+          console.log('[BaileysManager] Versión WA desde env:', env.join('.'))
+          return { version: env, isLatest: true }
+        }
+        const web = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(10000) }).catch(e => ({ isLatest: false, error: e }))
+        if (web?.isLatest) {
+          console.log('[BaileysManager] Versión WA (web.whatsapp.com):', web.version.join('.'))
+          return web
+        }
+        const bl = await fetchLatestBaileysVersion().catch(e => ({ isLatest: false, error: e }))
+        console.log('[BaileysManager] Versión WA (Baileys):', bl?.version?.join('.'), 'isLatest:', bl?.isLatest)
+        if (!bl?.version) throw new Error('No se pudo obtener versión de WhatsApp')
+        return bl
+      })().catch(error => {
         this._versionPromise = null
         throw error
       })
     }
     return this._versionPromise
+  }
+
+  _invalidarVersion() {
+    this._versionPromise = null
+    this._versionAt = 0
   }
 
   async _loadLidMapFromDB() {
@@ -721,6 +745,8 @@ class BaileysManager {
         const MAX_RETRIES = 5
         const attempts = this.reconnectAttempts[lineId] || 0
         const shouldReconnect = !fatal
+        // 405 = versión de WhatsApp rechazada → pedir una nueva en el próximo intento
+        if (statusCode === 405) this._invalidarVersion()
         console.log(`[Line ${lineId}] Desconectada. Código: ${statusCode}. Reconectar: ${shouldReconnect} (intento ${attempts}/${MAX_RETRIES})`)
         delete this.instances[lineId]
         if (this.reconnectTimers[lineId]) { clearTimeout(this.reconnectTimers[lineId]); delete this.reconnectTimers[lineId] }
@@ -1474,6 +1500,28 @@ class BaileysManager {
     this._empujarABitrix({ lineId, waNumber, pushName, text, msgType, mediaUrl, msg })
       .catch((e) => console.error(`[Line ${lineId}] WABOT-BITRIX no se pudo empujar a Bitrix:`, e.message))
 
+    // BOT DE CAMPAÑA (2026-11-19): si quien escribe está en la base de una
+    // campaña activa (running/paused/abierta) que salió por esta línea y esa
+    // campaña tiene bot, responde ese bot. Otros números que escriban a la
+    // misma línea siguen el flujo normal. Al cerrar la campaña (20:00–20:30)
+    // el bot deja de responder.
+    try {
+      const botCampania = await this._botDeCampania(lineId, [waNumber, conv?.wa_number, this.lidMap?.[waNumber]])
+      if (botCampania) {
+        const engine = new FlowEngine(this, this.io)
+        await engine.process({ lineId, sock, waNumber: remoteJid, text, conv, botId: botCampania })
+        return
+      }
+    } catch (e) {
+      console.warn(`[Line ${lineId}] Bot de campaña no disponible: ${e.message}`)
+    }
+
+    // BOT ATC (piloto): en chats nuevos pregunta ventas / servicio al cliente.
+    // Mientras pregunta, ni el bot vendedor ni el FlowEngine corren. Nunca lanza errores.
+    if (await require('./botAtc.service').atenderSiAplica({ manager: this, lineId, msg, conv, remoteJid, text, msgType })) {
+      return
+    }
+
     // BOT VENDEDOR IA: si el administrador lo activó en esta línea, responde él
     // (en segundo plano) y no corre el FlowEngine. Nunca lanza errores.
     if (await require('./botVendedorWa.service').atenderSiAplica({ manager: this, lineId, msg, conv, remoteJid, text, msgType })) {
@@ -1489,6 +1537,27 @@ class BaileysManager {
 
     const engine = new FlowEngine(this, this.io)
     await engine.process({ lineId, sock, waNumber: remoteJid, text, conv, botId })
+  }
+
+  // Bot de la campaña activa más reciente que salió por esta línea y tiene a
+  // este número en su base. null si no hay ninguna.
+  async _botDeCampania(lineId, numeros) {
+    const candidatos = [...new Set((numeros || []).map(n => String(n || '').replace(/\D/g, '')).filter(Boolean))]
+    if (!candidatos.length) return null
+    const r = await query(
+      `SELECT c.bot_id
+         FROM campaigns c
+         JOIN bots b ON b.id = c.bot_id AND b.is_active = true
+        WHERE c.bot_id IS NOT NULL
+          AND c.status IN ('running', 'paused', 'abierta')
+          AND (c.line_id = $1 OR $1 = ANY(COALESCE(c.line_ids, '{}'::uuid[])))
+          AND EXISTS (SELECT 1 FROM campaign_recipients r
+                       WHERE r.campaign_id = c.id AND r.wa_number = ANY($2::text[]))
+        ORDER BY c.started_at DESC NULLS LAST
+        LIMIT 1`,
+      [lineId, candidatos]
+    )
+    return r.rows[0]?.bot_id || null
   }
 
   // ── WABOT-BITRIX: mensaje entrante → Canal Abierto de Bitrix ──────────

@@ -2,14 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { repartoRequest, horaEc } from './api';
 
 // Misma regla que el backend (shared/repartoGestionables.js): entre los que
-// están en línea y tienen cupo, recibe el que menos lleva; si empatan, el que
-// lleva más tiempo sin recibir.
+// están en línea y tienen cupo, va primero el que tiene MENOS gestionables;
+// si empatan, el que lleva más tiempo sin recibir; luego el que se conectó antes.
 function ordenarPorTurno(filas) {
-  // Misma regla que el backend: el que lleva más tiempo sin recibir va primero
-  // (quien no recibió hoy, primero; entre ellos, el que se conectó antes).
   const ts = (d) => (d ? new Date(d).getTime() : -Infinity);
   const tc = (d) => (d ? new Date(d).getTime() : Infinity);
-  return [...filas].sort((a, b) => (ts(a.ultima_asignacion) - ts(b.ultima_asignacion)) || (tc(a.conexion) - tc(b.conexion)));
+  return [...filas].sort((a, b) =>
+    (Number(a.gestionables || 0) - Number(b.gestionables || 0))
+    || (ts(a.ultima_asignacion) - ts(b.ultima_asignacion))
+    || (tc(a.conexion) - tc(b.conexion)));
 }
 
 function Interruptor({ encendido, onClick, disabled, etiqueta }) {

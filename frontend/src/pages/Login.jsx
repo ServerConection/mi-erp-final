@@ -14,6 +14,9 @@ export default function Login() {
     if (perfil === 'ATC') return '/';
     if (perfil === 'ANALISTA') return '/indicadores';
     if (perfil !== 'TV') return '/';
+    const usuario = String(user?.usuario || user?.username || '').trim().toLowerCase();
+    if (usuario === 'tvnovo') return '/gestionables-asesores';
+    if (usuario === 'tvvelsa') return '/gestionables-velsa';
     const empresa = (user?.empresa || '').toUpperCase();
     if (empresa === 'VELSA') return '/seguimiento-velsa';
     if (empresa === 'SEMILLERO') return '/seguimiento-semillero';

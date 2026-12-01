@@ -200,6 +200,7 @@ const leerHorario = async () => {
 
 // ── Entregar UN lead ─────────────────────────────────────────────────────────
 // Devuelve { estado: 'entregado'|'omitido'|'error', empresa?, casilla?, detalle }
+const reintentosAtc = new Set();
 const distribuir = async (dealId, { origen = 'webhook', forzar = false } = {}) => {
   const cfg0 = await leerConfig();
   if (cfg0.sin_tabla) return { estado: 'error', detalle: 'Falta correr la migración 20261029_bolsa_leads.sql' };
@@ -234,6 +235,15 @@ const distribuir = async (dealId, { origen = 'webhook', forzar = false } = {}) =
   // ATC. Una recomendación ATC lo conserva en LECTOR LEAD.
   const atc = await require('../services/botAtc.service').prepararDealBolsa(dealId, deal);
   if (atc.aplica && atc.accion === 'esperar') {
+    // Se vuelve a intentar justo cuando el bot ATC termina de clasificar (≈ 90 s + margen),
+    // sin esperar al cron de cada minuto.
+    if (atc.esperaMs && !reintentosAtc.has(String(dealId))) {
+      reintentosAtc.add(String(dealId));
+      setTimeout(() => {
+        reintentosAtc.delete(String(dealId));
+        distribuir(dealId, { origen }).catch((e) => console.error('[bolsaLeads] reintento tras bot ATC:', e.message));
+      }, atc.esperaMs).unref?.();
+    }
     return { estado: 'en_espera_atc', detalle: `Bot ATC procesando (${atc.estado})` };
   }
   if (atc.aplica && atc.accion === 'retener') {

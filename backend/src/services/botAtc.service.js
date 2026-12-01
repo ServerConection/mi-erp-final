@@ -351,7 +351,7 @@ async function moverEtapa(sesionId) {
     if (!destino) return fin('error', `No existe la etapa "${s.etapa_objetivo}" en ese pipeline`, { bitrixId: deal.ID });
     const actual = etapas.find((e) => e.id === deal.STAGE_ID);
     const cfg = await leerConfig();
-    const desdeValida = actual && normalizar(actual.nombre).startsWith('contacto nuevo');
+    const desdeValida = actual && (normalizar(actual.nombre).startsWith('contacto nuevo') || normalizar(actual.nombre).startsWith('lector lead'));
     if (actual?.id === destino.id) return fin('hecho', `Ya estaba en ${destino.nombre}`, { bitrixId: deal.ID, anterior: actual.nombre });
     if (!desdeValida) {
       return fin('omitido', `El deal ya estaba en ${actual?.nombre || deal.STAGE_ID}; no se movió`, { bitrixId: deal.ID, anterior: actual?.nombre });
@@ -778,10 +778,64 @@ async function detectarDeals(cfg) {
 // Registra un deal que todavía está en LECTOR LEAD (Bolsa Leads, categoría 43).
 // La Bolsa consulta el resultado antes de repartir: ATC se retiene; VENTAS o
 // NO_DETECTADO se liberan; los estados intermedios esperan la ventana configurada.
+// Bolsa Leads + modo escucha. Devuelve la accion para la Bolsa:
+//   esperar (con esperaMs) | retener (es ATC: se mueve a la etapa ATC de Bolsa Leads) | liberar (repartir).
+async function prepararBolsaEscucha(id, dealRecibido, cfg) {
+  const deal = dealRecibido || (await bitrixCallNovonet('crm.deal.get', { id })).result;
+  let telefono = null;
+  if (deal?.CONTACT_ID && deal.CONTACT_ID !== '0') {
+    const ct = (await bitrixCallNovonet('crm.contact.get', { id: deal.CONTACT_ID })).result;
+    telefono = (ct?.PHONE || []).map((p) => normalizarTelefono(p.VALUE)).find(Boolean) || null;
+  }
+  if (!telefono) return { aplica: true, accion: 'liberar', estado: 'SIN_TELEFONO', motivo: 'Sin teléfono: no se puede cruzar con el chat' };
+  const { rows } = await pool.query(
+    `SELECT * FROM public.batc_sesiones WHERE origen IN ('escucha', 'entrante') AND telefono = $1
+        AND inicio > NOW() - INTERVAL '24 hours' ORDER BY inicio DESC LIMIT 1`, [telefono]);
+  const s = rows[0];
+  if (!s) return { aplica: true, accion: 'liberar', estado: 'SIN_CHAT', motivo: 'El cliente no escribió a una línea de WABOT' };
+  if (!s.bitrix_id) await pool.query('UPDATE public.batc_sesiones SET bitrix_id = $2 WHERE id = $1', [s.id, id]).catch(() => {});
+  if (s.estado === 'PENDIENTE' || s.estado === 'EVALUANDO') {
+    const pasado = Date.now() - new Date(s.inicio).getTime();
+    // Seguridad: si algo se trabo, el lead no se queda detenido.
+    if (pasado > (cfg.segundosN + 180) * 1000) return { aplica: true, accion: 'liberar', estado: s.estado, motivo: 'Tiempo de espera del bot ATC agotado' };
+    return { aplica: true, accion: 'esperar', estado: s.estado, esperaMs: Math.max(5000, cfg.segundosN * 1000 - pasado + 15000) };
+  }
+  if (s.estado === 'ATC') {
+    await moverDealAAtc(id, deal, s.id);
+    return { aplica: true, accion: 'retener', estado: 'ATC', motivo: s.motivo || 'Bot ATC: servicio al cliente' };
+  }
+  return { aplica: true, accion: 'liberar', estado: s.estado, motivo: s.motivo };
+}
+
+// Mueve el deal a la etapa ATC de su propio pipeline (en Bolsa Leads: "ATC").
+async function moverDealAAtc(id, deal, sesionId) {
+  try {
+    const etapas = await etapasBitrix(deal.CATEGORY_ID);
+    const destino = etapas.find((e) => /^atc\b/.test(normalizar(e.nombre)));
+    if (!destino) throw new Error(`El pipeline ${deal.CATEGORY_ID} no tiene etapa ATC`);
+    if (deal.STAGE_ID !== destino.id) {
+      await bitrixCallNovonet('crm.deal.update', { id, fields: { STAGE_ID: destino.id } });
+      await bitrixCallNovonet('crm.timeline.comment.add', { fields: { ENTITY_ID: id, ENTITY_TYPE: 'deal',
+        COMMENT: '🤖 Bot ATC: el cliente busca servicio al cliente; se le enviaron los canales de ATC y no se reparte a ventas.' } }).catch(() => {});
+    }
+    const anterior = etapas.find((e) => e.id === deal.STAGE_ID)?.nombre || deal.STAGE_ID;
+    await pool.query(`UPDATE public.batc_sesiones SET bitrix_id = $2, etapa_anterior = $3, etapa_objetivo = $4, etapa_estado = 'hecho', etapa_detalle = $5 WHERE id = $1`,
+      [sesionId, id, anterior, destino.nombre, `Movido a ${destino.nombre} (Bolsa Leads)`]);
+    console.log(`[BOT-ATC] deal ${id} -> ${destino.nombre} (Bolsa Leads)`);
+  } catch (e) {
+    console.error(`[BOT-ATC] no se pudo mover el deal ${id} a ATC:`, e.message);
+    await pool.query(`UPDATE public.batc_sesiones SET etapa_estado = 'error', etapa_detalle = $2 WHERE id = $1`, [sesionId, String(e.message).slice(0, 300)]).catch(() => {});
+  }
+}
+
 async function prepararDealBolsa(bitrixId, dealRecibido = null) {
   await asegurarTablas();
   const cfg = await leerConfig();
-  if (!cfg.salienteActivo) return { aplica: false, estado: 'INACTIVO', detalle: 'Bot ATC saliente apagado' };
+  if (!cfg.salienteActivo) {
+    // Modo escucha (el cliente escribe primero a una linea de WABOT): la Bolsa espera la clasificacion.
+    if (cfg.escuchaTodas || await hayLineasActivas()) return prepararBolsaEscucha(String(bitrixId), dealRecibido, cfg);
+    return { aplica: false, estado: 'INACTIVO', detalle: 'Bot ATC apagado' };
+  }
   if (!cfg.saliente_linea) return { aplica: false, estado: 'SIN_LINEA', detalle: 'Bot ATC sin línea configurada' };
 
   const id = String(bitrixId);

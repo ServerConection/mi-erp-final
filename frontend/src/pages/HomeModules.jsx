@@ -55,7 +55,7 @@ const CATEGORIES = {
 export default function HomeModules() {
   const navigate = useNavigate();
   const { rol: userRol, nombre, usuario } = getUserInfo();
-  const rolParaPermisos = userRol === 'GERENCIA_GENERAL' ? 'GERENCIA' : userRol;
+  const rolParaPermisos = userRol === 'DATOS' ? 'GERENCIA' : userRol;
   const [query, setQuery] = useState("");
   const { tieneAcceso: accesoTareas } = useAccesoTareas();
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { puedeAccederAdministracion, puedeAccederBilletera, puedeAccederComisiones } from './accesoAdministracion.js';
 
-for (const perfil of ['ADMINISTRADOR', 'administrador', ' Administrador ', 'GERENCIA', 'GERENTE', 'GERENCIA_GENERAL', 'GERENCIA COMERCIAL', 'GERENTE GENERAL', 'gerencia financiera']) {
+for (const perfil of ['ADMINISTRADOR', 'administrador', ' Administrador ', 'GERENCIA', 'GERENTE', 'DATOS', 'GERENCIA COMERCIAL', 'GERENTE GENERAL', 'gerencia financiera']) {
   assert.equal(puedeAccederAdministracion(perfil), true, perfil);
 }
 for (const perfil of ['SUPERVISOR', 'ATC', 'ANALISTA', 'TTHH', 'USUARIO', 'ASESOR', '']) {

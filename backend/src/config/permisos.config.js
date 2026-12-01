@@ -222,7 +222,7 @@ function obtenerPermisosUsuario(empresa, perfil) {
 
   // Direccion corporativa: union de los permisos de GERENCIA de NOVONET y
   // VELSA. No hereda herramientas tecnicas exclusivas de ADMINISTRADOR.
-  if (perfilNorm === 'GERENCIA_GENERAL') {
+  if (perfilNorm === 'DATOS') {
     return [...new Set([
       ...PERMISOS_POR_EMPRESA_PERFIL.NOVONET.GERENCIA,
       ...PERMISOS_POR_EMPRESA_PERFIL.VELSA.GERENCIA,

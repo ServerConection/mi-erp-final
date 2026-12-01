@@ -5,7 +5,7 @@ const normalizar = (valor) => String(valor || '')
 function perfilGestionables(valor) {
   const perfil = normalizar(valor);
   if (perfil === 'ADMINISTRADOR') return 'ADMINISTRADOR';
-  if (perfil === 'GERENCIA' || perfil === 'GERENTE' || perfil === 'GERENCIA_GENERAL' || perfil.startsWith('GERENCIA ') || perfil.startsWith('GERENTE ')) return 'GERENCIA';
+  if (perfil === 'GERENCIA' || perfil === 'GERENTE' || perfil === 'DATOS' || perfil.startsWith('GERENCIA ') || perfil.startsWith('GERENTE ')) return 'GERENCIA';
   if (perfil === 'SUPERVISOR' || perfil === 'SUPERVISORA' || perfil.startsWith('SUPERVISOR ')) return 'SUPERVISOR';
   return null;
 }
@@ -31,7 +31,7 @@ function puedeAccederGestionables(usuario, empresaObjetivo) {
 
   // El administrador es corporativo y puede operar NOVONET y VELSA. Para
   // supervisión y gerencia se mantiene el aislamiento por empresa.
-  if (perfil === 'ADMINISTRADOR' || perfilOriginal === 'GERENCIA_GENERAL') return objetivo !== null;
+  if (perfil === 'ADMINISTRADOR' || perfilOriginal === 'DATOS') return objetivo !== null;
   if (normalizar(usuario?.perfil || usuario?.rol) === 'ANALISTA') return objetivo === 'NOVONET';
 
   const empresa = empresaGestionables(usuario?.empresa);

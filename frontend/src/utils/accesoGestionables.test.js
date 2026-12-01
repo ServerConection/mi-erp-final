@@ -15,8 +15,8 @@ test('supervisión y gerencia siguen aisladas por empresa', () => {
   assert.equal(tieneAccesoGestionables({ perfil: 'SUPERVISOR', empresa: 'NOVONET' }, 'VELSA'), false);
   assert.equal(tieneAccesoGestionables({ perfil: 'GERENCIA', empresa: 'VELSA' }, 'VELSA'), true);
   assert.equal(tieneAccesoGestionables({ perfil: 'GERENCIA', empresa: 'VELSA' }, 'NOVONET'), false);
-assert.equal(tieneAccesoGestionables({ perfil: 'GERENCIA_GENERAL', empresa: 'NOVONET' }, 'NOVONET'), true);
-assert.equal(tieneAccesoGestionables({ perfil: 'GERENCIA_GENERAL', empresa: 'NOVONET' }, 'VELSA'), true);
+assert.equal(tieneAccesoGestionables({ perfil: 'DATOS', empresa: 'NOVONET' }, 'NOVONET'), true);
+assert.equal(tieneAccesoGestionables({ perfil: 'DATOS', empresa: 'NOVONET' }, 'VELSA'), true);
 });
 
 test('analista ve NOVONET pero no VELSA', () => {

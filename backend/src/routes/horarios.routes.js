@@ -18,7 +18,7 @@ const { verificarToken } = require('../middleware/auth');
 const { claveNombre, mismaPalabra } = require('../services/asesorMatcher.service');
 const {
   esAdminGerencia,
-  esGerenciaGeneral,
+  esPerfilDatos,
   esSupervisor,
   esLectorEspecial,
   puedeAccederHorarios,
@@ -30,7 +30,7 @@ const MODALIDADES = new Set(['OFICINA', 'TELECONEXION', 'HIBRIDO']);
 const RE_HORA = /^([01]\d|2[0-3]):(00|30)$/;      // solo cortes de 30 minutos
 
 // ── Perfiles ────────────────────────────────────────────────────────────────
-const veTodo = (p, usuario) => esGerenciaGeneral(p) || esAdminGerencia(p) || esSupervisor(p) || esLectorEspecial(usuario);
+const veTodo = (p, usuario) => esPerfilDatos(p) || esAdminGerencia(p) || esSupervisor(p) || esLectorEspecial(usuario);
 
 // ── Fechas (YYYY-MM-DD, sin zona horaria) ───────────────────────────────────
 const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/;

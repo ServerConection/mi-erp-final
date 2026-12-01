@@ -158,7 +158,7 @@ const getEmpresaFromUser = (user) => {
   const e = (user.empresa || user.distribuidor || user.cuenta || '').toUpperCase();
   // Los perfiles corporativos siempre ven las dos empresas, aunque su cuenta
   // de usuario tenga NOVONET o VELSA como empresa principal.
-  if (p === 'ADMINISTRADOR' || p === 'GERENCIA_GENERAL') return 'TODOS';
+  if (p === 'ADMINISTRADOR' || p === 'DATOS') return 'TODOS';
   if (e.includes('VELSA')   || p.includes('VELSA'))   return 'VELSA';
   if (e.includes('NOVONET') || p.includes('NOVONET')) return 'NOVONET';
   // Solo una sesión administrativa sin empresa puede operar la vista global.
@@ -1431,7 +1431,7 @@ export default function BitrixLive() {
   // Quién está conectado y desde qué IP es información de personal: jefatura.
   // El backend lo vuelve a validar — esto solo evita mostrar una pestaña muerta.
   const esJefatura = login === "jasimbana"
-    || ["ADMINISTRADOR", "GERENCIA", "GERENTE", "GERENCIA_GENERAL", "SUPERVISOR"].includes(perfil)
+    || ["ADMINISTRADOR", "GERENCIA", "GERENTE", "DATOS", "SUPERVISOR"].includes(perfil)
     || perfil.startsWith("SUPERVISOR");
   const visibles = SUBMODULOS.filter(m => !m.soloJefatura || esJefatura);
 

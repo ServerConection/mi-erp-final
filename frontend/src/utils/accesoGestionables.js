@@ -7,7 +7,7 @@ const normalizar = (valor) => String(valor || '')
 export function perfilGestionables(valor) {
   const perfil = normalizar(valor);
   if (perfil === 'ADMINISTRADOR') return 'ADMINISTRADOR';
-  if (perfil === 'GERENCIA' || perfil === 'GERENTE' || perfil === 'GERENCIA_GENERAL' || perfil.startsWith('GERENCIA ') || perfil.startsWith('GERENTE ')) return 'GERENCIA';
+  if (perfil === 'GERENCIA' || perfil === 'GERENTE' || perfil === 'DATOS' || perfil.startsWith('GERENCIA ') || perfil.startsWith('GERENTE ')) return 'GERENCIA';
   if (perfil === 'SUPERVISOR' || perfil === 'SUPERVISORA' || perfil.startsWith('SUPERVISOR ')) return 'SUPERVISOR';
   return null;
 }
@@ -34,7 +34,7 @@ export function tieneAccesoGestionables(usuario, empresaObjetivo) {
   // El administrador corporativo puede operar ambos repartos, sin depender de
   // la empresa guardada en su perfil. Los demás perfiles siguen limitados a su
   // propia empresa.
-  if (perfil === 'ADMINISTRADOR' || perfilOriginal === 'GERENCIA_GENERAL') return objetivo !== null;
+  if (perfil === 'ADMINISTRADOR' || perfilOriginal === 'DATOS') return objetivo !== null;
   if (normalizar(usuario?.perfil || usuario?.rol) === 'ANALISTA') return objetivo === 'NOVONET';
 
   const empresa = empresaGestionables(usuario?.empresa);

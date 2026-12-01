@@ -153,7 +153,7 @@ export default function WaInbox({ dealId = null, fixedLineName = "", initialConv
   const USER_EMPRESA = (USER_PROFILE.empresa || "").toUpperCase();
   const USER_PERFIL = (USER_PROFILE.perfil || "").toUpperCase();
   // Perfiles gerenciales (ven todos los chats/líneas de su empresa)
-  const CAN_PICK_LINE = ["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENCIA_GENERAL", "ANALISTA"].includes(USER_PERFIL);
+  const CAN_PICK_LINE = ["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "DATOS", "ANALISTA"].includes(USER_PERFIL);
   const IS_ADMIN = USER_PERFIL === "ADMINISTRADOR";
 
   // ── Piloto Llamadas PC: solo usuarios activados en el módulo "Piloto Llamadas" ──

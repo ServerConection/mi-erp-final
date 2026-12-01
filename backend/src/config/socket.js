@@ -95,7 +95,7 @@ const initSocket = (httpServer) => {
 
   // Perfiles que ven todos los chats de su empresa en el inbox de WhatsApp.
   // Debe coincidir con PERFILES_GERENCIALES de wa_conversations.controller.js.
-  const PERFILES_GERENCIALES_WA = ['SUPERVISOR', 'GERENCIA', 'GERENCIA_GENERAL', 'ANALISTA'];
+  const PERFILES_GERENCIALES_WA = ['SUPERVISOR', 'GERENCIA', 'DATOS', 'ANALISTA'];
 
   // Manejo de conexiones
   _io.on('connection', (socket) => {

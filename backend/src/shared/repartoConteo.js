@@ -72,7 +72,7 @@ const bloqueadoPorAtc = ({ permitidos, atc, maxPct = ATC_MAX_PCT }) => {
   return (Number(atc) || 0) >= tope;
 };
 
-const conteoVentasJotHoy = async (empresa) => {
+const conteoVentasJotFecha = async (empresa, fecha = null) => {
   const E = getEmpresa(empresa);
   const origenJot = `JOTFORM_${E.etiqueta}`;
   const { rows } = await db.query(
@@ -89,9 +89,9 @@ const conteoVentasJotHoy = async (empresa) => {
                WHEN e.origen_dato = 'JOTFORM_NOVONET'
                  THEN NULLIF(e.fecha_registro_sistema, '')::timestamp::date
                ELSE (NULLIF(e.fecha_registro_sistema, '')::timestamptz AT TIME ZONE 'America/Guayaquil')::date
-             END) = ${HOY_EC}
+             END) = ${fecha ? '$3::date' : HOY_EC}
       GROUP BY e.codigo_asesor, e.usuario, u.nombres, u.apellidos`,
-    [E.etiqueta, origenJot]
+    fecha ? [E.etiqueta, origenJot, fecha] : [E.etiqueta, origenJot]
   );
 
   let aliases = [];
@@ -123,11 +123,12 @@ const conteoVentasJotHoy = async (empresa) => {
   return ventas;
 };
 
-const conteoGestionablesHoy = async (erpDb, empresa) => {
+const conteoGestionablesFecha = async (erpDb, empresa, fecha = null) => {
   const E = getEmpresa(empresa);
   const asig = await erpDb.query(
     `SELECT asesor_asignado, bitrix_deal_id, creado_en, origen FROM ${E.tablas.asignaciones}
-      WHERE fecha = ${HOY_EC} AND vigente`
+      WHERE fecha = ${fecha ? '$1::date' : HOY_EC} AND vigente`,
+    fecha ? [fecha] : []
   );
   const m = new Map();
   if (!asig.rows.length) return m;
@@ -152,7 +153,7 @@ const conteoGestionablesHoy = async (erpDb, empresa) => {
     return null;
   }
   let ventasJot = null;
-  try { ventasJot = await conteoVentasJotHoy(E.clave); }
+  try { ventasJot = await conteoVentasJotFecha(E.clave, fecha); }
   catch (e) { console.error('[gestionables] No se pudo contar ingresos Jotform de hoy:', e.message); }
   for (const a of asig.rows) {
     const k = normalizarNombre(a.asesor_asignado);
@@ -179,10 +180,13 @@ const conteoGestionablesHoy = async (erpDb, empresa) => {
     if (etapa && esEtapaAtc(etapa)) x.atc += 1;
     // Gestionable con más de 8 h desde la entrega. La meta ya no se valida
     // contra la etapa de este lead, sino contra los ingresos Jotform del día.
-    if (gestionable && a.creado_en && Date.now() - new Date(a.creado_en).getTime() >= plazoVentaHoras(empresa) * 3600 * 1000) x.vencidos += 1;
+    const corte = fecha ? new Date(`${fecha}T23:59:59-05:00`).getTime() : Date.now();
+    if (gestionable && a.creado_en && corte - new Date(a.creado_en).getTime() >= plazoVentaHoras(empresa) * 3600 * 1000) x.vencidos += 1;
     m.set(k, x);
   }
   return m;
 };
 
-module.exports = { conteoGestionablesHoy, esEtapaAtc, bloqueadoPorAtc, topeAtc, esVentaSubida, esEtapaFueraDelTotal, ATC_MAX_PCT, bloqueadoPorEfectividad, metaVentaSubida, topeGestionables, PLAZO_VENTA_HORAS, plazoVentaHoras, PCT_VENTAS_JOT_MIN, PCT_GESTIONABLES_MAX };
+const conteoGestionablesHoy = (erpDb, empresa) => conteoGestionablesFecha(erpDb, empresa, null);
+
+module.exports = { conteoGestionablesHoy, conteoGestionablesFecha, esEtapaAtc, bloqueadoPorAtc, topeAtc, esVentaSubida, esEtapaFueraDelTotal, ATC_MAX_PCT, bloqueadoPorEfectividad, metaVentaSubida, topeGestionables, PLAZO_VENTA_HORAS, plazoVentaHoras, PCT_VENTAS_JOT_MIN, PCT_GESTIONABLES_MAX };

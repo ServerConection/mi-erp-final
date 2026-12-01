@@ -12,7 +12,7 @@ export function perfilAdministracion(valor) {
 // Administración y Horarios: administradores y perfiles gerenciales.
 export const puedeAccederAdministracion = (perfil) => perfilAdministracion(perfil) !== null;
 
-export const esLectorEspecialHorarios = (usuario) => normalizar(usuario) === 'JASIMBANA';
+export const esLectorEspecialHorarios = (usuario) => ['JASIMBANA', 'COORDINADORTH'].includes(normalizar(usuario));
 
 export const puedeAccederHorarios = (perfil, usuario) => {
   const normalizado = normalizar(perfil);

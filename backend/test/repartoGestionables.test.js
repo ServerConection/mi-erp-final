@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { elegirAsesor, normalizarNombre } = require('../src/shared/repartoGestionables');
+const { elegirAsesor, normalizarNombre, obtenerDealParaValidacion } = require('../src/shared/repartoGestionables');
 
 // Simula N leads entrando uno tras otro y devuelve el orden de asignación.
 const simular = (asesores, n) => {
@@ -88,4 +88,17 @@ test('nunca pasa el cupo permitido', () => {
 
 test('normalizarNombre ignora tildes, espacios y mayúsculas', () => {
   assert.equal(normalizarNombre('  Kevin   Chalá '), 'KEVIN CHALA');
+});
+
+test('reutiliza el deal precargado de la Bolsa y conserva consulta como respaldo', async () => {
+  let consultas = 0;
+  const cargar = async (id) => { consultas++; return { ID: String(id), STAGE_ID: 'C19:NEW' }; };
+  const precargado = { ID: '725507', STAGE_ID: 'C19:NEW' };
+
+  assert.equal(await obtenerDealParaValidacion('725507', precargado, cargar), precargado);
+  assert.equal(consultas, 0);
+
+  const respaldo = await obtenerDealParaValidacion('725509', precargado, cargar);
+  assert.equal(respaldo.ID, '725509');
+  assert.equal(consultas, 1);
 });

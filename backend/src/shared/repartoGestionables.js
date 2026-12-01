@@ -65,6 +65,13 @@ const dentroDeHorario = (fecha = new Date(), inicio = '08:00:00', fin = '22:15:5
   return h >= inicio && h <= fin;
 };
 
+// Reutiliza la lectura hecha por Bolsa Leads cuando corresponde al mismo deal.
+// Los webhooks directos conservan el comportamiento anterior mediante cargarDeal.
+const obtenerDealParaValidacion = async (bitrixId, precargado, cargarDeal) => {
+  if (precargado && String(precargado.ID) === String(bitrixId)) return precargado;
+  return cargarDeal(bitrixId);
+};
+
 /**
  * Ritmo de la cola de la estación:
  *  - 0 asesores disponibles  → no se entrega.
@@ -80,4 +87,7 @@ const cupoDeEntregaCola = ({ disponibles, ultimaEntregaCola, ahora = new Date(),
   return 1;
 };
 
-module.exports = { elegirAsesor, ordenarPorTurno, normalizarNombre, horaEcuador, dentroDeHorario, cupoDeEntregaCola };
+module.exports = {
+  elegirAsesor, ordenarPorTurno, normalizarNombre, horaEcuador, dentroDeHorario,
+  cupoDeEntregaCola, obtenerDealParaValidacion,
+};

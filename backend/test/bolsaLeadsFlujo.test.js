@@ -59,7 +59,10 @@ mock('services/bitrix.service.js', {
 });
 const alRepartidor = [];
 mock('controllers/gestionablesWebhook.controller.js', {
-  reparto: (empresa) => ({ recibirGestionable: async (req, res) => { alRepartidor.push([empresa, req.query.id]); res.status(200).send('OK'); } }),
+  reparto: (empresa) => ({ recibirGestionable: async (req, res) => {
+    alRepartidor.push([empresa, req.query.id, req.bitrixDeal]);
+    res.status(200).send('OK');
+  } }),
 });
 let botAtcSim = { aplica: false, estado: 'INACTIVO' };
 mock('services/botAtc.service.js', { prepararDealBolsa: async () => botAtcSim });
@@ -87,7 +90,10 @@ test('20 leads: 12 Novonet / 8 Velsa en el orden del patrón, y pasan al reparti
   assert.equal(deals[2].CATEGORY_ID, '51');
   assert.equal(deals[2].STAGE_ID, 'C51:NEW');
   assert.equal(alRepartidor.length, 20);
-  assert.deepEqual(alRepartidor[1], ['velsa', '2']);
+  assert.deepEqual(alRepartidor[1].slice(0, 2), ['velsa', '2']);
+  assert.equal(alRepartidor[1][2]?.ID, '2');
+  assert.equal(alRepartidor[1][2]?.CATEGORY_ID, '51');
+  assert.equal(alRepartidor[1][2]?.STAGE_ID, 'C51:NEW');
 });
 
 test('el mismo lead no se entrega dos veces ni mueve el ciclo', async () => {

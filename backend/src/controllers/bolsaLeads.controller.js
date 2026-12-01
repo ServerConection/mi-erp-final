@@ -133,7 +133,7 @@ const resolverEtapaOrigen = async (categoria) => {
 };
 
 // ── Pasar el lead al repartidor de asesores de la empresa ───────────────────
-const pasarAlRepartidor = async (empresa, dealId) => {
+const pasarAlRepartidor = async (empresa, dealId, bitrixDeal = null) => {
   const { reparto } = require('./gestionablesWebhook.controller');
   const out = { code: 200, body: '' };
   const res = {
@@ -142,7 +142,12 @@ const pasarAlRepartidor = async (empresa, dealId) => {
     json(b) { out.body = JSON.stringify(b); return this; },
   };
   await reparto(empresa).recibirGestionable(
-    { query: { id: String(dealId), token: process.env.BITRIX_WEBHOOK_TOKEN || '', nombre_asesor: '' } }, res
+    {
+      query: { id: String(dealId), token: process.env.BITRIX_WEBHOOK_TOKEN || '', nombre_asesor: '' },
+      // La Bolsa ya leyó y movió este deal. El repartidor puede reutilizarlo
+      // para validar la etapa sin repetir crm.deal.get.
+      bitrixDeal,
+    }, res
   );
   if (out.code === 400 && /nombre_asesor/i.test(out.body)) return 'Reparto de asesores apagado: queda con su responsable actual';
   return out.code === 200 ? out.body : `Error del repartidor (${out.code}): ${out.body}`;
@@ -316,7 +321,14 @@ const distribuir = async (dealId, { origen = 'webhook', forzar = false } = {}) =
     let resultado;
     if (!r.repartidor) resultado = 'Sin repartidor de asesores: queda con su responsable de Bitrix';
     else {
-      try { resultado = await pasarAlRepartidor(r.empresa, dealId); }
+      try {
+        const destinoReparto = await resolverDestino(r.empresa); // ya está en caché
+        resultado = await pasarAlRepartidor(r.empresa, dealId, {
+          ...deal,
+          CATEGORY_ID: String(destinoReparto.categoria),
+          STAGE_ID: destinoReparto.etapa,
+        });
+      }
       catch (e) { resultado = `Error del repartidor: ${e.message}`; }
     }
     await poolErp.query('UPDATE bolsa_leads_entregas SET reparto_resultado = $2 WHERE id = $1', [r.id, resultado]).catch(() => {});

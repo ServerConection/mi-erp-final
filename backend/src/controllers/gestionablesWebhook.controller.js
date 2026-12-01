@@ -29,7 +29,10 @@
 const poolErp = require('../config/dbErp');
 const { bitrixCallNovonet, bitrixCallCuenta } = require('../services/bitrix.service');
 const { getEmpresa, empresaValida } = require('../shared/repartoEmpresas');
-const { elegirAsesor, ordenarPorTurno, normalizarNombre, dentroDeHorario, cupoDeEntregaCola } = require('../shared/repartoGestionables');
+const {
+  elegirAsesor, ordenarPorTurno, normalizarNombre, dentroDeHorario,
+  cupoDeEntregaCola, obtenerDealParaValidacion,
+} = require('../shared/repartoGestionables');
 const { leerConfig, leerEnLinea } = require('../shared/repartoEstado');
 const { leerAccess, estadoAccess } = require('../shared/repartoAccess');
 const { conteoGestionablesHoy, bloqueadoPorEfectividad, topeGestionables } = require('../shared/repartoConteo');
@@ -661,9 +664,13 @@ const crearReparto = (empresa) => {
 
       // (Opcional) confirmar que el deal sigue en la etapa esperada antes de tocarlo
       if (E.stageId) {
-        const deal = await bx('crm.deal.get', { id: bitrixId });
-        if (deal.result && deal.result.STAGE_ID !== E.stageId) {
-          await registrarLog({ bitrixId, nombreAsesor, encontrado: true, actualizado: false, error: `Etapa actual (${deal.result.STAGE_ID}) ya no es la esperada (${E.stageId})` });
+        const deal = await obtenerDealParaValidacion(
+          bitrixId,
+          req.bitrixDeal,
+          async (id) => (await bx('crm.deal.get', { id })).result
+        );
+        if (deal && deal.STAGE_ID !== E.stageId) {
+          await registrarLog({ bitrixId, nombreAsesor, encontrado: true, actualizado: false, error: `Etapa actual (${deal.STAGE_ID}) ya no es la esperada (${E.stageId})` });
           return res.status(200).send('OK (el deal ya cambió de etapa, no se actualizó)');
         }
       }

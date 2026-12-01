@@ -4,6 +4,7 @@ const {
   useMultiFileAuthState,
   getAggregateVotesInPollMessage,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   downloadMediaMessage,
   getWAUploadToServer,
   normalizeMessageContent,
@@ -186,14 +187,37 @@ class BaileysManager {
   }
 
   _getBaileysVersion() {
-    // Share the in-flight request as well as its result across all lines.
-    if (!this._versionPromise) {
-      this._versionPromise = fetchLatestBaileysVersion().catch(error => {
+    // WhatsApp rechaza (405) versiones viejas. Orden: env WA_VERSION → versión
+    // real de web.whatsapp.com → lista de Baileys. Caché 30 min, compartida.
+    const vigente = this._versionPromise && Date.now() - (this._versionAt || 0) < 30 * 60 * 1000
+    if (!vigente) {
+      this._versionAt = Date.now()
+      this._versionPromise = (async () => {
+        const env = (process.env.WA_VERSION || '').split(/[.,]/).map(Number)
+        if (env.length === 3 && env.every(n => Number.isInteger(n) && n > 0)) {
+          console.log('[BaileysManager] Versión WA desde env:', env.join('.'))
+          return { version: env, isLatest: true }
+        }
+        const web = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(10000) }).catch(e => ({ isLatest: false, error: e }))
+        if (web?.isLatest) {
+          console.log('[BaileysManager] Versión WA (web.whatsapp.com):', web.version.join('.'))
+          return web
+        }
+        const bl = await fetchLatestBaileysVersion().catch(e => ({ isLatest: false, error: e }))
+        console.log('[BaileysManager] Versión WA (Baileys):', bl?.version?.join('.'), 'isLatest:', bl?.isLatest)
+        if (!bl?.version) throw new Error('No se pudo obtener versión de WhatsApp')
+        return bl
+      })().catch(error => {
         this._versionPromise = null
         throw error
       })
     }
     return this._versionPromise
+  }
+
+  _invalidarVersion() {
+    this._versionPromise = null
+    this._versionAt = 0
   }
 
   async _loadLidMapFromDB() {
@@ -721,6 +745,8 @@ class BaileysManager {
         const MAX_RETRIES = 5
         const attempts = this.reconnectAttempts[lineId] || 0
         const shouldReconnect = !fatal
+        // 405 = versión de WhatsApp rechazada → pedir una nueva en el próximo intento
+        if (statusCode === 405) this._invalidarVersion()
         console.log(`[Line ${lineId}] Desconectada. Código: ${statusCode}. Reconectar: ${shouldReconnect} (intento ${attempts}/${MAX_RETRIES})`)
         delete this.instances[lineId]
         if (this.reconnectTimers[lineId]) { clearTimeout(this.reconnectTimers[lineId]); delete this.reconnectTimers[lineId] }

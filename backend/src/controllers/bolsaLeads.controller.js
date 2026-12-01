@@ -206,7 +206,7 @@ const leerHorario = async () => {
 // ── Entregar UN lead ─────────────────────────────────────────────────────────
 // Devuelve { estado: 'entregado'|'omitido'|'error', empresa?, casilla?, detalle }
 const reintentosAtc = new Set();
-const distribuir = async (dealId, { origen = 'webhook', forzar = false } = {}) => {
+const distribuir = async (dealId, { origen = 'webhook', forzar = false, telefono = null } = {}) => {
   const cfg0 = await leerConfig();
   if (cfg0.sin_tabla) return { estado: 'error', detalle: 'Falta correr la migración 20261029_bolsa_leads.sql' };
   if (!cfg0.activo && !forzar) {
@@ -240,7 +240,7 @@ const distribuir = async (dealId, { origen = 'webhook', forzar = false } = {}) =
   // ATC. Una recomendación ATC lo conserva en LECTOR LEAD.
   // Si el bot ATC falla (p. ej. Bitrix saturado), el lead NO se queda trabado: se reparte.
   let atc;
-  try { atc = await require('../services/botAtc.service').prepararDealBolsa(dealId, deal); }
+  try { atc = await require('../services/botAtc.service').prepararDealBolsa(dealId, deal, telefono); }
   catch (e) {
     console.warn(`[bolsaLeads] Deal ${dealId}: bot ATC falló (${e.message}); se reparte igual`);
     atc = { aplica: false };
@@ -252,7 +252,7 @@ const distribuir = async (dealId, { origen = 'webhook', forzar = false } = {}) =
       reintentosAtc.add(String(dealId));
       setTimeout(() => {
         reintentosAtc.delete(String(dealId));
-        distribuir(dealId, { origen }).catch((e) => console.error('[bolsaLeads] reintento tras bot ATC:', e.message));
+        distribuir(dealId, { origen, telefono }).catch((e) => console.error('[bolsaLeads] reintento tras bot ATC:', e.message));
       }, atc.esperaMs).unref?.();
     }
     return { estado: 'en_espera_atc', detalle: `Bot ATC procesando (${atc.estado})` };
@@ -378,7 +378,9 @@ const recibirBolsaLead = async (req, res) => {
   if (tokenEsperado && req.query.token !== tokenEsperado) return res.status(401).send('No autorizado');
   if (!/^\d+$/.test(dealId)) return res.status(400).send('Falta id');
   try {
-    const r = await distribuir(dealId);
+    // Teléfono opcional en la URL del webhook (&phone={{...}}): evita crm.contact.get
+    const telefono = String(req.query.phone || req.body?.phone || '').trim() || null;
+    const r = await distribuir(dealId, { telefono });
     return res.status(200).send(r.estado === 'entregado' ? `OK → ${DESTINOS[r.empresa].etiqueta}` : `OK (${r.detalle})`);
   } catch (err) {
     console.error('[bolsaLeads] webhook error:', err.message);

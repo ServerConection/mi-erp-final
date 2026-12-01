@@ -33,24 +33,41 @@ test('ejemplo de Bryan: ronda por ronda, Kevin sale al llenar su cupo', () => {
   assert.equal(orden[8], null);
 });
 
-test('orden de conexión: el que se conecta tarde recibe 1 y entra a la fila (no iguala)', () => {
+test('prioridad por menos gestionables: el que entra tarde se pone al día', () => {
   const t = (min) => new Date(Date.UTC(2026, 9, 22, 13, min));
-  // 5 asesores con 8 leads cada uno; F se conecta ahora y no tiene leads
   const c = [
-    { nombre: 'A', permitidos: 20, asignados: 8, ultimaAsignacion: t(10) },
-    { nombre: 'B', permitidos: 20, asignados: 8, ultimaAsignacion: t(11) },
-    { nombre: 'C', permitidos: 20, asignados: 8, ultimaAsignacion: t(12) },
-    { nombre: 'D', permitidos: 20, asignados: 8, ultimaAsignacion: t(13) },
-    { nombre: 'E', permitidos: 20, asignados: 8, ultimaAsignacion: t(14) },
+    { nombre: 'A', permitidos: 20, asignados: 2, ultimaAsignacion: t(10) },
+    { nombre: 'B', permitidos: 20, asignados: 2, ultimaAsignacion: t(11) },
     { nombre: 'F', permitidos: 20, asignados: 0, ultimaAsignacion: null, conexion: t(30) },
   ];
   const orden = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 4; i++) {
     const g = elegirAsesor(c, () => 0);
     orden.push(g.nombre); g.asignados += 1; g.ultimaAsignacion = t(40 + i);
   }
-  // F recibe primero, luego la fila sigue A..E y F vuelve a su turno (no recibe 8 seguidos)
-  assert.deepEqual(orden, ['F', 'A', 'B', 'C', 'D', 'E', 'F']);
+  // F recibe hasta igualar (2), luego A y B por antigüedad
+  assert.deepEqual(orden, ['F', 'F', 'A', 'B']);
+});
+
+test('caso pantalla 01-dic: los de 0 gestionables primero y sin repetir aunque su lead sea ATC', () => {
+  const t = (h, m) => new Date(Date.UTC(2026, 11, 1, h + 5, m));
+  const c = [
+    { nombre: 'MELANY', permitidos: 4, asignados: 2, ultimaAsignacion: t(9, 58) },
+    { nombre: 'ROSSANNA', permitidos: 4, asignados: 0, ultimaAsignacion: t(11, 0) },
+    { nombre: 'EMILY', permitidos: 5, asignados: 0, ultimaAsignacion: t(11, 9) },
+    { nombre: 'IVAN', permitidos: 5, asignados: 0, ultimaAsignacion: t(11, 13) },
+    { nombre: 'KATHERINE', permitidos: 4, asignados: 0, ultimaAsignacion: t(11, 16) },
+    { nombre: 'ANDERSON', permitidos: 5, asignados: 1, ultimaAsignacion: t(11, 17) },
+  ];
+  const orden = [];
+  for (let i = 0; i < 6; i++) {
+    const g = elegirAsesor(c, () => 0);
+    orden.push(g.nombre);
+    g.ultimaAsignacion = t(13, i);
+    if (g.nombre !== 'ROSSANNA') g.asignados += 1; // el de Rossanna sale ATC: no suma gestionable
+  }
+  // Rossanna no repite enseguida: primero Emily, Iván, Katherine; luego ella (sigue en 0)
+  assert.deepEqual(orden, ['ROSSANNA', 'EMILY', 'IVAN', 'KATHERINE', 'ROSSANNA', 'ROSSANNA']);
 });
 
 test('entre los que no recibieron, va primero el que se conectó antes', () => {

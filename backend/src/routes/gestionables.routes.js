@@ -100,7 +100,7 @@ router.put('/', (req, res) => guardar(req, res, false));
 const { leerConfig, guardarConfig, leerEnLinea } = require('../shared/repartoEstado');
 const { leerAccess, estadoAccess } = require('../shared/repartoAccess');
 const { normalizarNombre, dentroDeHorario } = require('../shared/repartoGestionables');
-const { conteoGestionablesHoy, bloqueadoPorEfectividad, metaVentaSubida, topeGestionables, plazoVentaHoras, PCT_VENTAS_JOT_MIN, PCT_GESTIONABLES_MAX } = require('../shared/repartoConteo');
+const { conteoGestionablesHoy, conteoGestionablesFecha, bloqueadoPorEfectividad, metaVentaSubida, topeGestionables, plazoVentaHoras, PCT_VENTAS_JOT_MIN, PCT_GESTIONABLES_MAX } = require('../shared/repartoConteo');
 
 const fechaEc = (f) => (fechaValida(f) ? f : null);
 const HOY_EC_SQL = `(NOW() AT TIME ZONE 'America/Guayaquil')::date`;
@@ -244,7 +244,7 @@ router.get('/reparto/reporte', async (req, res) => {
   const fecha = fechaEc(req.query.fecha);
   if (!fecha) return res.status(400).json({ success: false, error: 'Fecha inválida' });
   try {
-    const [detalle, sinRepartir, eventos] = await Promise.all([
+    const [detalle, sinRepartir, eventos, cuotas, gestMap] = await Promise.all([
       erp.query(
         `SELECT bitrix_deal_id, asesor_asignado, asesor_original, ronda, origen, vigente, reasignado_a,
                 EXTRACT(HOUR FROM creado_en AT TIME ZONE 'America/Guayaquil')::int AS hora,
@@ -270,8 +270,43 @@ router.get('/reparto/reporte', async (req, res) => {
           ORDER BY creado_en`,
         [fecha]
       ).catch(() => ({ rows: [] })),
+      erp.query(
+        `SELECT nombre_bitrix_asesor AS nombre, gestionables_permitidos AS permitidos
+           FROM ${T.asesores} WHERE fecha_carga = $1 ORDER BY nombre_bitrix_asesor`,
+        [fecha]
+      ),
+      conteoGestionablesFecha(erp, E.clave, fecha).catch(() => null),
     ]);
-    res.json({ success: true, fecha, detalle: detalle.rows, sin_repartir: sinRepartir.rows, eventos: eventos.rows });
+    const asignaciones = new Map();
+    for (const a of detalle.rows.filter((x) => x.vigente !== false)) {
+      const clave = normalizarNombre(a.asesor_asignado);
+      const x = asignaciones.get(clave) || { nombre: a.asesor_asignado, bot: 0, humano: 0, primero: a.hora_texto, ultimo: a.hora_texto };
+      if (a.origen === 'humano') x.humano += 1; else x.bot += 1;
+      x.ultimo = a.hora_texto;
+      asignaciones.set(clave, x);
+    }
+    const nombres = new Map();
+    cuotas.rows.forEach((r) => nombres.set(normalizarNombre(r.nombre), { nombre: r.nombre, permitidos: Number(r.permitidos || 0) }));
+    asignaciones.forEach((r, k) => { if (!nombres.has(k)) nombres.set(k, { nombre: r.nombre, permitidos: 0 }); });
+    if (gestMap) gestMap.forEach((_r, k) => { if (!nombres.has(k)) nombres.set(k, { nombre: k, permitidos: 0 }); });
+    const cierreAsesores = [...nombres.entries()].map(([clave, base]) => {
+      const a = asignaciones.get(clave) || { bot: 0, humano: 0, primero: null, ultimo: null };
+      const g = gestMap?.get(clave) || {};
+      const exclHumano = Number(g.sin_conteo_humano || 0) + Number(g.dup_reg_rmk_humano || 0);
+      const exclTotal = Number(g.sin_conteo || 0) + Number(g.dup_reg_rmk || 0);
+      const bot = Math.max(0, Number(a.bot || 0) - (exclTotal - exclHumano));
+      const humano = Math.max(0, Number(a.humano || 0) - exclHumano);
+      const gestionables = Number(g.gestionables || 0);
+      const tope = topeGestionables(base.permitidos);
+      return {
+        asesor: base.nombre, permitidos: base.permitidos, total_asignados: Number(g.total ?? (bot + humano)),
+        bot, humano, gestionables, atc: Number(g.atc || 0), vencidos: Number(g.vencidos || 0),
+        ingresos_jot: g.venta == null ? null : Number(g.venta), meta_jot: metaVentaSubida(gestionables),
+        dup_reg_rmk: Number(g.dup_reg_rmk || 0), disponibles: Math.max(0, tope - gestionables),
+        primero: a.primero, ultimo: a.ultimo,
+      };
+    }).sort((a, b) => b.total_asignados - a.total_asignados || a.asesor.localeCompare(b.asesor, 'es'));
+    res.json({ success: true, fecha, detalle: detalle.rows, sin_repartir: sinRepartir.rows, eventos: eventos.rows, cierre_asesores: cierreAsesores, plazo_horas: plazoVentaHoras(E.clave) });
   } catch (e) {
     console.error('[gestionables] reparto/reporte:', e.message);
     res.status(500).json({ success: false, error: 'No se pudo consultar el reporte del reparto' });

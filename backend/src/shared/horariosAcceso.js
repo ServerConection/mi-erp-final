@@ -12,13 +12,13 @@ const esAdminGerencia = (perfil) => {
 };
 
 const esSupervisor = (perfil) => normPerfil(perfil).startsWith('SUPERVISOR');
-const esLectorEspecial = (usuario) => normPerfil(usuario) === 'JASIMBANA';
+const esLectorEspecial = (usuario) => ['JASIMBANA', 'COORDINADORTH'].includes(normPerfil(usuario));
 const puedeAccederHorarios = (perfil, usuario) => esAdminGerencia(perfil) || esSupervisor(perfil) || esLectorEspecial(usuario);
 
 function empresaHorarios(req) {
   const empresaUsuario = String(req.user?.empresa || '').trim().toUpperCase();
   const solicitada = String(req.query?.empresa || req.body?.empresa || empresaUsuario || 'NOVONET').trim().toUpperCase();
-  if (esSupervisor(req.user?.perfil) && solicitada !== empresaUsuario) return null;
+  if (esSupervisor(req.user?.perfil) && !esLectorEspecial(req.user?.usuario) && solicitada !== empresaUsuario) return null;
   return EMPRESAS_HORARIOS.has(solicitada) ? solicitada : null;
 }
 

@@ -31,6 +31,16 @@ const esAdministrador = () => {
     return false;
   }
 };
+const puedeDescargarHorarios = () => {
+  try {
+    const user = JSON.parse(localStorage.getItem("userProfile") || localStorage.getItem("user") || "{}");
+    const perfil = sinTildes(user?.perfil);
+    const usuario = String(user?.usuario || user?.username || "").trim().toLowerCase();
+    return perfil === "ADMINISTRADOR" || usuario === "coordinadorth";
+  } catch {
+    return false;
+  }
+};
 // Admin / Gerencia pueden alternar entre NOVONET y VELSA; el supervisor queda fijo en su empresa.
 const puedeElegirEmpresa = () => {
   try {
@@ -150,6 +160,8 @@ export default function Horarios() {
   const [verCarga, setVerCarga] = useState(false);
   const [verAtrasos, setVerAtrasos] = useState(false);
   const soloAdmin = useMemo(esAdministrador, []);
+  const puedeDescargar = useMemo(puedeDescargarHorarios, []);
+  const [descargando, setDescargando] = useState(false);
 
   const cargarSemanas = useCallback(() => {
     fetch(`${API}/api/horarios/semanas?empresa=${EMPRESA}`, { headers })
@@ -227,6 +239,46 @@ export default function Horarios() {
     finally { setGuardando(false); }
   };
 
+  const descargarExcel = async () => {
+    setDescargando(true); setError(""); setAviso("");
+    try {
+      const empresas = ["NOVONET", "VELSA"];
+      const respuestas = await Promise.all(empresas.map(async (empresa) => {
+        const respuesta = await fetch(`${API}/api/horarios/semana?empresa=${empresa}&lunes=${lunes}`, { headers });
+        const json = await respuesta.json().catch(() => ({}));
+        if (!respuesta.ok || !json.success) throw new Error(json.error || `No se pudieron cargar los horarios de ${empresa}`);
+        return json.data;
+      }));
+
+      const libro = XLSX.utils.book_new();
+      respuestas.forEach((semana, indice) => {
+        const filasExcel = (semana.filas || []).map((fila) => {
+          const registro = { Asesor: fila.asesor, Supervisor: fila.supervisor || "" };
+          semana.dias.forEach((fecha, diaIndice) => {
+            const turno = fila.dias?.[fecha];
+            const encabezado = `${DIAS_CORTOS[diaIndice]} ${fecha}`;
+            registro[encabezado] = textoTurno(turno);
+            registro[`${encabezado} · Modalidad`] = turno?.modalidad || "";
+          });
+          return registro;
+        });
+        const hoja = XLSX.utils.json_to_sheet(filasExcel);
+        hoja["!cols"] = [
+          { wch: 38 }, { wch: 24 },
+          ...semana.dias.flatMap(() => [{ wch: 22 }, { wch: 16 }]),
+        ];
+        XLSX.utils.book_append_sheet(libro, hoja, empresas[indice]);
+      });
+
+      XLSX.writeFile(libro, `Horarios_NOVONET_VELSA_${lunes}_al_${sumarDias(lunes, 6)}.xlsx`);
+      setAviso("✅ Excel de horarios NOVONET y VELSA generado correctamente");
+    } catch (e) {
+      setError(e.message || "No se pudo generar el Excel de horarios");
+    } finally {
+      setDescargando(false);
+    }
+  };
+
   return (
     <div style={{ padding: 16, maxWidth: 1400, margin: "0 auto", fontFamily: "inherit" }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 14 }}>
@@ -237,6 +289,11 @@ export default function Horarios() {
         {datos?.puede_cargar && (
           <button style={btn(verCarga ? "#374151" : O)} onClick={() => setVerCarga((v) => !v)}>
             {verCarga ? "Cerrar carga" : "📤 Cargar Excel"}
+          </button>
+        )}
+        {puedeDescargar && (
+          <button style={btn("#047857")} onClick={descargarExcel} disabled={descargando}>
+            {descargando ? "Generando Excel…" : "⬇ Descargar Excel"}
           </button>
         )}
         {soloAdmin && datos?.ve_todo && (

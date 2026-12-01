@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import * as XLSX from 'xlsx';
 import { repartoRequest, hoyEc } from './api';
 
 const etiquetaHora = (h) => `${String(h).padStart(2, '0')}:00`;
@@ -11,14 +13,26 @@ export default function ReporteReparto({ empresa = 'novonet' }) {
   const [error, setError] = useState('');
   const [hora, setHora] = useState(null);        // hora seleccionada en el gráfico
   const [asesor, setAsesor] = useState('');      // asesor seleccionado en la tabla
+  const [detalleAsesorPopup, setDetalleAsesorPopup] = useState('');
 
   const consultar = useCallback(async () => {
     setBusy(true); setError('');
-    try { setDatos(await repartoRequest(`/reparto/reporte?fecha=${fecha}`, {}, empresa)); setHora(null); setAsesor(''); }
+    try { setDatos(await repartoRequest(`/reparto/reporte?fecha=${fecha}`, {}, empresa)); setHora(null); setAsesor(''); setDetalleAsesorPopup(''); }
     catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }, [fecha, empresa]);
   useEffect(() => { consultar(); }, [consultar]);
+  useEffect(() => {
+    if (!detalleAsesorPopup) return undefined;
+    const cerrarConEscape = (e) => { if (e.key === 'Escape') setDetalleAsesorPopup(''); };
+    const overflowAnterior = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', cerrarConEscape);
+    return () => {
+      document.body.style.overflow = overflowAnterior;
+      window.removeEventListener('keydown', cerrarConEscape);
+    };
+  }, [detalleAsesorPopup]);
 
   const todos = datos?.detalle || [];
   const detalle = todos.filter((d) => d.vigente !== false);          // lo que cuenta en el cupo
@@ -35,7 +49,7 @@ export default function ReporteReparto({ empresa = 'novonet' }) {
     });
   }, [detalle, datos]);
 
-  const porAsesor = useMemo(() => {
+  const porAsesorAsignaciones = useMemo(() => {
     const m = new Map();
     detalle.forEach((d) => {
       const x = m.get(d.asesor_asignado) || { nombre: d.asesor_asignado, total: 0, bot: 0, humano: 0, primero: d.hora_texto, ultimo: d.hora_texto };
@@ -43,10 +57,29 @@ export default function ReporteReparto({ empresa = 'novonet' }) {
     });
     return [...m.values()].sort((a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre, 'es'));
   }, [detalle]);
+  const porAsesor = datos?.cierre_asesores || porAsesorAsignaciones.map((a) => ({ ...a, total_asignados: a.total }));
 
   const filtrados = todos.filter((d) => (hora === null || d.hora === hora) && (!asesor || d.asesor_asignado === asesor));
+  const detallePopup = todos.filter((d) => d.asesor_asignado === detalleAsesorPopup);
   const totalSin = (datos?.sin_repartir || []).reduce((a, r) => a + r.total, 0);
-  const max = porAsesor[0]?.total || 0, min = porAsesor.length ? porAsesor[porAsesor.length - 1].total : 0;
+  const max = porAsesor[0]?.total_asignados || 0, min = porAsesor.length ? porAsesor[porAsesor.length - 1].total_asignados : 0;
+
+  const exportarExcel = () => {
+    const filas = porAsesor.map((a) => ({
+      Fecha: fecha, Asesor: a.asesor || a.nombre, 'Cupo diario': a.permitidos ?? '',
+      'Total asignados': a.total_asignados ?? 0, Bot: a.bot ?? 0, Humano: a.humano ?? 0,
+      Gestionables: a.gestionables ?? 0, ATC: a.atc ?? 0,
+      [`Vencidos +${datos?.plazo_horas ?? 8}h`]: a.vencidos ?? 0,
+      'Ingresos Jot': a.ingresos_jot ?? '', 'Meta Jot': a.meta_jot ?? '',
+      'Dup/Reg/Rmk': a.dup_reg_rmk ?? 0, Disponibles: a.disponibles ?? '',
+      'Primera entrega': a.primero || '', 'Última entrega': a.ultimo || '',
+    }));
+    const hoja = XLSX.utils.json_to_sheet(filas);
+    hoja['!cols'] = Object.keys(filas[0] || { Asesor: '' }).map((k) => ({ wch: k === 'Asesor' ? 38 : Math.max(12, k.length + 2) }));
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, 'Cierre por asesor');
+    XLSX.writeFile(libro, `Cierre_Gestionables_${empresa.toUpperCase()}_${fecha}.xlsx`);
+  };
 
   return (
     <div className="space-y-5">
@@ -69,6 +102,26 @@ export default function ReporteReparto({ empresa = 'novonet' }) {
       {porAsesor.length > 0 && <p className="text-sm text-slate-500">Si el reparto está parejo, la diferencia entre el asesor que más recibió y el que menos recibió es 0 o 1 (salvo cupos distintos o quien entró más tarde).</p>}
 
       <div className="rounded-2xl border bg-white p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-lg font-bold text-slate-800">Cierre del día por asesor</h2><p className="text-sm text-slate-500">Estado final de reparto, gestión y ventas para la fecha seleccionada. Haz clic en un asesor para filtrar el detalle.</p></div>
+          <button onClick={exportarExcel} disabled={!porAsesor.length} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">⬇ Descargar Excel</button>
+        </div>
+        <div className="max-h-[32rem] overflow-auto">
+          <table className="w-full whitespace-nowrap text-sm">
+            <thead><tr className="border-b text-left text-slate-500">
+              {['Asesor','Cupo','Total asignados','Bot','Humano','Gestionables','ATC',`Vencidos +${datos?.plazo_horas ?? 8}h`,'Ingresos Jot','Dup/Reg/Rmk','Disponibles','Primero','Último'].map((h) => <th key={h} className={`p-2 ${h === 'Asesor' ? '' : 'text-center'}`}>{h}</th>)}
+            </tr></thead>
+            <tbody>{porAsesor.map((a) => {
+              const nombre = a.asesor || a.nombre;
+              return <tr key={nombre} onClick={() => { setAsesor(nombre); setHora(null); setDetalleAsesorPopup(nombre); }} className={`cursor-pointer border-b hover:bg-blue-50 ${asesor === nombre ? 'bg-blue-50 font-semibold' : ''}`}>
+                <td className="p-2 font-medium">{nombre}</td><td className="p-2 text-center">{a.permitidos ?? '—'}</td><td className="p-2 text-center font-bold">{a.total_asignados ?? 0}</td><td className="p-2 text-center">{a.bot ?? 0}</td><td className="p-2 text-center text-violet-700">{a.humano ?? 0}</td><td className="p-2 text-center font-semibold text-emerald-700">{a.gestionables ?? '—'}</td><td className="p-2 text-center">{a.atc ?? '—'}</td><td className="p-2 text-center">{a.vencidos ?? '—'}</td><td className="p-2 text-center font-semibold text-blue-700">{a.ingresos_jot ?? '—'}{a.meta_jot != null ? ` / ${a.meta_jot}` : ''}</td><td className="p-2 text-center text-amber-700">{a.dup_reg_rmk ?? '—'}</td><td className="p-2 text-center">{a.disponibles ?? '—'}</td><td className="p-2 text-center">{a.primero || '—'}</td><td className="p-2 text-center">{a.ultimo || '—'}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border bg-white p-5">
         <h2 className="text-lg font-bold text-slate-800">Leads por hora</h2>
         <p className="mb-3 text-sm text-slate-500">Azul: entregados por el bot. Morado: asignados a mano por un humano. Naranja: llegaron y esperaron en la estación. Haz clic en una barra para ver los leads entregados en esa hora.</p>
         {!porHora.length ? <p className="text-slate-500">{busy ? 'Cargando…' : 'No hubo reparto en esta fecha.'}</p> : (
@@ -89,23 +142,7 @@ export default function ReporteReparto({ empresa = 'novonet' }) {
         )}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <div className="rounded-2xl border bg-white p-5">
-          <h2 className="text-lg font-bold text-slate-800">Por asesor</h2>
-          <p className="mb-3 text-sm text-slate-500">Haz clic en un asesor para ver sus leads.</p>
-          <div className="max-h-96 overflow-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="border-b text-left text-slate-500"><th className="p-2">Asesor</th><th className="p-2 text-center">Total</th><th className="p-2 text-center">Bot</th><th className="p-2 text-center">Humano</th><th className="p-2">Primero</th><th className="p-2">Último</th></tr></thead>
-              <tbody>{porAsesor.map((a) => (
-                <tr key={a.nombre} onClick={() => setAsesor(asesor === a.nombre ? '' : a.nombre)} className={`cursor-pointer border-b hover:bg-blue-50 ${asesor === a.nombre ? 'bg-blue-50 font-semibold' : ''}`}>
-                  <td className="p-2">{a.nombre}</td><td className="p-2 text-center tabular-nums font-semibold">{a.total}</td><td className="p-2 text-center tabular-nums">{a.bot}</td><td className={`p-2 text-center tabular-nums ${a.humano ? 'text-violet-700 font-semibold' : ''}`}>{a.humano}</td><td className="p-2 tabular-nums">{a.primero}</td><td className="p-2 tabular-nums">{a.ultimo}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-white p-5">
+      <div className="rounded-2xl border bg-white p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-bold text-slate-800">Detalle de leads</h2>
             {(hora !== null || asesor) && <button onClick={() => { setHora(null); setAsesor(''); }} className="text-sm font-medium text-blue-700">Quitar filtros</button>}
@@ -132,8 +169,32 @@ export default function ReporteReparto({ empresa = 'novonet' }) {
               ))}</tbody>
             </table>
           </div>
-        </div>
       </div>
+
+      {detalleAsesorPopup && createPortal((
+        <div role="dialog" aria-modal="true" aria-label={`Detalle de leads de ${detalleAsesorPopup}`} onClick={() => setDetalleAsesorPopup('')} className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
+          <div onClick={(e) => e.stopPropagation()} className="flex max-h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b px-5 py-4">
+              <div><h2 className="text-xl font-bold text-slate-800">Detalle de leads</h2><p className="text-sm text-slate-500">{detalleAsesorPopup} · {fecha} · {detallePopup.length} asignaciones</p></div>
+              <button onClick={() => setDetalleAsesorPopup('')} aria-label="Cerrar detalle" className="rounded-lg border px-3 py-2 font-bold text-slate-600 hover:bg-slate-50">✕</button>
+            </div>
+            <div className="overflow-auto p-5">
+              {!detallePopup.length ? <p className="text-slate-500">No hay asignaciones para este asesor en la fecha seleccionada.</p> : (
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-white"><tr className="border-b text-left text-slate-500"><th className="p-2">Hora</th><th className="p-2">Lead</th><th className="p-2">Asignado a</th><th className="p-2 text-center">Su lead n.º</th><th className="p-2">Vía</th><th className="p-2">Estado</th></tr></thead>
+                  <tbody>{[...detallePopup].reverse().map((d) => (
+                    <tr key={`${d.bitrix_deal_id}-${d.origen}-${d.hora_texto}`} className={`border-b ${d.vigente === false ? 'text-slate-400' : ''}`}>
+                      <td className="p-2 tabular-nums">{d.hora_texto}</td><td className="p-2 tabular-nums">{d.bitrix_deal_id}</td><td className="p-2">{d.asesor_asignado}</td><td className="p-2 text-center tabular-nums">{d.ronda}</td>
+                      <td className="p-2">{d.origen === 'humano' ? 'Humano' : d.origen === 'cola' ? 'Bot · desde estación' : 'Bot'}</td>
+                      <td className="p-2">{d.vigente === false ? `Reasignado a ${d.reasignado_a || 'otro asesor'}` : 'Vigente'}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      ), document.body)}
 
       {datos?.eventos?.length > 0 && (
         <div className="rounded-2xl border bg-white p-5">

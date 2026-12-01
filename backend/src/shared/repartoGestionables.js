@@ -1,14 +1,15 @@
 /**
  * REPARTO DE GESTIONABLES — ROTACIÓN POR ORDEN (lógica pura).
  *
- * Regla vigente (2026-10-22): NO se iguala por cantidad. Entre los asesores
- * que aún tienen cupo, recibe el que lleva MÁS TIEMPO sin recibir:
- *   1. Quien todavía no recibió hoy va primero (el que recién se conecta
- *      recibe el siguiente lead y luego pasa al final de la fila).
- *   2. Entre los que nunca recibieron, el que se conectó PRIMERO (inicio de
- *      jornada en Bitrix).
- *   3. Si aún empatan, azar.
- * Así quien entra tarde recibe 1 como todos, sin "ponerse al día".
+ * Regla vigente (2026-12-01): primero el que tiene MENOS gestionables.
+ * Entre los asesores que aún tienen cupo:
+ *   1. Va primero el que tiene menos gestionables hoy (si hay 4 con 0 y uno
+ *      con 1, los 4 con 0 tienen prioridad; cuando todos tengan 1, sigue el otro).
+ *   2. Entre los empatados, el que lleva MÁS TIEMPO sin recibir lead: quien
+ *      acaba de recibir pasa al final de su grupo aunque su lead haya sido ATC,
+ *      así nadie recibe dos seguidos mientras otros de su nivel esperan.
+ *   3. Si aún empatan, el que se conectó PRIMERO; luego azar.
+ * Aplica igual a NOVONET y VELSA.
  *
  * candidatos: [{ nombre, permitidos, asignados, ultimaAsignacion: Date|null, conexion: Date|null }]
  * return: el candidato elegido, o null si nadie tiene cupo.
@@ -31,6 +32,7 @@ const ordenarPorTurno = (candidatos, azar = Math.random) => {
   const tc = (d) => (d ? new Date(d).getTime() : Infinity);  // sin hora de conexión = al final
   const conAzar = conCupo.map((c) => ({ c, r: azar() }));
   conAzar.sort((a, b) =>
+    (Number(a.c.asignados) - Number(b.c.asignados)) ||
     (ts(a.c.ultimaAsignacion) - ts(b.c.ultimaAsignacion)) ||
     (tc(a.c.conexion) - tc(b.c.conexion)) ||
     (a.r - b.r)

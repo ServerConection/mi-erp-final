@@ -15,14 +15,31 @@ const TIPIFICACIONES = ['Contrata', 'No contesta', 'Seguimiento', 'No desea', 'A
   'Fuera de Cobertura', 'Zona Peligrosa', 'Innegociable',
   // Agregadas 2026-11-10 (pedido de operación): sin modificar las anteriores.
   'Contrató con competencia', 'Buzón de voz', 'Apagado / fuera de servicio', 'Número errado', 'Cuelga',
-  'No desea - Precio', 'No desea - Cobertura', 'No desea - Ya tiene servicio', 'No desea - Otro']
+  'No desea - Precio', 'No desea - Cobertura', 'No desea - Ya tiene servicio', 'No desea - Otro', 'Descarte']
 
 // Tipificaciones que cierran al cliente: no se le vuelve a llamar ni se reintenta.
 const TIPIFICACIONES_FINALES = ['Contrata', 'No desea', 'Fuera de Cobertura', 'Zona Peligrosa', 'Innegociable',
   'Contrató con competencia', 'Número errado',
-  'No desea - Precio', 'No desea - Cobertura', 'No desea - Ya tiene servicio', 'No desea - Otro']
+  'No desea - Precio', 'No desea - Cobertura', 'No desea - Ya tiene servicio', 'No desea - Otro', 'Descarte']
 // Tipificaciones que valen como "no hubo contacto": se reintenta aunque Bitrix diga contestada (buzón).
 const TIPIFICACIONES_REINTENTO = ['No contesta', 'Buzón de voz', 'Apagado / fuera de servicio']
+// Lo que ve el asesor al colgar: la ETAPA de Bitrix. Por dentro se guarda la
+// tipificación (reportes y reintentos siguen igual) y se mueve el deal a esa etapa.
+const OPCIONES_ETAPA = [
+  { etapa: 'PENDIENTE CIERRE', tipificacion: 'Contrata' },
+  { etapa: 'VOLVER A LLAMAR NO CONTESTA', tipificacion: 'No contesta' },
+  { etapa: 'SEGUIMIENTO NEGOCIACION', tipificacion: 'Seguimiento' },
+  { etapa: 'DESISTE DE COMPRA', tipificacion: 'No desea' },
+  { etapa: 'NO INTERESA COSTO PLAN', tipificacion: 'No desea - Precio' },
+  { etapa: 'FUERA DE COBERTURA', tipificacion: 'Fuera de Cobertura' },
+  { etapa: 'MANTIENE PROVEEDOR', tipificacion: 'No desea - Ya tiene servicio' },
+  { etapa: 'OTRO PROVEEDOR', tipificacion: 'Contrató con competencia' },
+  { etapa: 'ATC', tipificacion: 'ATC' },
+  { etapa: 'ZONA PELIGROSA', tipificacion: 'Zona Peligrosa' },
+  { etapa: 'INNEGOCIABLE', tipificacion: 'Innegociable' },
+  { etapa: 'DESCARTE', tipificacion: 'Descarte' },
+]
+const ETAPA_DE = Object.fromEntries(OPCIONES_ETAPA.map(o => [o.tipificacion, o.etapa]))
 const MAX_INTENTOS = 3          // intentos por número dentro de una campaña
 const HORAS_ENTRE_INTENTOS = 2  // espera mínima entre intentos
 const HORARIO = { desde: 8, hasta: 19 } // horas de inicio permitidas (hora Ecuador)
@@ -76,6 +93,10 @@ CREATE TABLE IF NOT EXISTS automarcador_bx_intentos (
 );
 CREATE INDEX IF NOT EXISTS idx_automarcador_bx_intentos_item ON automarcador_bx_intentos (item_id, id);
 CREATE INDEX IF NOT EXISTS idx_automarcador_bx_intentos_inicio ON automarcador_bx_intentos (inicio);
+ALTER TABLE automarcador_bx_items ADD COLUMN IF NOT EXISTS razon_descarte VARCHAR(250);
+ALTER TABLE automarcador_bx_items ADD COLUMN IF NOT EXISTS etapa_bitrix VARCHAR(80);
+ALTER TABLE automarcador_bx_items ADD COLUMN IF NOT EXISTS etapa_sync VARCHAR(250);
+ALTER TABLE automarcador_bx_items ADD COLUMN IF NOT EXISTS etapa_sync_at TIMESTAMPTZ;
 `
 
 let esquemaListo = null
@@ -315,27 +336,40 @@ async function itemEnLlamada(usuarioId, itemId, db) {
 // El asesor tipifica una llamada suya ya marcada (en curso o terminada).
 // Una tipificación final cancela el reintento; una de "sin contacto" (buzón,
 // apagado) lo programa aunque Bitrix la haya marcado contestada.
-async function tipificar(usuarioId, { item_id, tipificacion }, db) {
+async function tipificar(usuarioId, { item_id, tipificacion, razon_descarte }, db) {
   if (!TIPIFICACIONES.includes(tipificacion)) { const e = new Error('Tipificación inválida'); e.status = 400; throw e }
+  const razon = tipificacion === 'Descarte' ? String(razon_descarte || '').trim().slice(0, 250) : null
+  if (tipificacion === 'Descarte' && !razon) { const e = new Error('Elige la razón de descarte'); e.status = 400; throw e }
   await asegurarEsquema(db)
   const proximo = TIPIFICACIONES_REINTENTO.includes(tipificacion) ? proximoIntento(Date.now(), await tasasPorHora(db)) : null
   const r = await db.query(
     `WITH it AS (
        UPDATE automarcador_bx_items SET tipificacion = $3::text, tipificado_at = NOW(), updated_at = NOW(),
+              razon_descarte = $8, etapa_bitrix = $9, etapa_sync = NULL, etapa_sync_at = NULL,
               proximo_intento = CASE
                 WHEN $3::text = ANY($4::text[]) THEN NULL
                 WHEN $3::text = ANY($5::text[]) AND intentos < $6 THEN COALESCE(proximo_intento, $7::timestamptz)
                 ELSE proximo_intento END
         WHERE id = $1 AND usuario_id = $2 AND estado <> 'pendiente'
-        RETURNING id, proximo_intento),
+        RETURNING id, proximo_intento, deal_id,
+                  (SELECT empresa FROM automarcador_bx_campanas c WHERE c.id = campana_id) AS empresa),
      marca AS (
        UPDATE automarcador_bx_intentos t SET tipificacion = $3::text
          FROM it WHERE t.id = (SELECT MAX(id) FROM automarcador_bx_intentos WHERE item_id = it.id))
-     SELECT id, proximo_intento FROM it`,
-    [parseInt(item_id, 10) || 0, usuarioId, tipificacion, TIPIFICACIONES_FINALES, TIPIFICACIONES_REINTENTO, MAX_INTENTOS, proximo]
+     SELECT id, proximo_intento, deal_id, empresa FROM it`,
+    [parseInt(item_id, 10) || 0, usuarioId, tipificacion, TIPIFICACIONES_FINALES, TIPIFICACIONES_REINTENTO, MAX_INTENTOS, proximo,
+      razon, ETAPA_DE[tipificacion] || null]
   )
   if (!r.rows.length) { const e = new Error('No se encontró la llamada'); e.status = 404; throw e }
-  return { ok: true, reintento: r.rows[0].proximo_intento || null }
+  const f = r.rows[0]
+  return { ok: true, reintento: f.proximo_intento || null, item_id: f.id, deal_id: f.deal_id, empresa: f.empresa,
+    etapa: ETAPA_DE[tipificacion] || null, razon }
+}
+
+// Deja constancia de cómo terminó el movimiento de etapa en Bitrix.
+async function marcarEtapa(itemId, resultado, db) {
+  await db.query(`UPDATE automarcador_bx_items SET etapa_sync = $2, etapa_sync_at = NOW() WHERE id = $1`,
+    [parseInt(itemId, 10) || 0, String(resultado || '').slice(0, 250)])
 }
 
 // Contactabilidad por cliente (deal): cuántas veces se le llamó, cuántas
@@ -540,7 +574,7 @@ async function encolarLlamadaDirecta(usuarioId, empresa, { telefono, nombre, dea
 }
 
 module.exports = {
-  DDL, ESTADOS_CAMPANA, TIPIFICACIONES_FINALES, TIPIFICACIONES_REINTENTO, MAX_INTENTOS, proximoIntento, contactabilidad, ESTADOS_FINALES, TIPIFICACIONES, tipificar, reporte, resumen, control, cambiarEstadoCampana, asegurarEsquema, listarAsesores, crearCampana, listarCampanas, reintentarNoContestados,
+  DDL, OPCIONES_ETAPA, ETAPA_DE, marcarEtapa, ESTADOS_CAMPANA, TIPIFICACIONES_FINALES, TIPIFICACIONES_REINTENTO, MAX_INTENTOS, proximoIntento, contactabilidad, ESTADOS_FINALES, TIPIFICACIONES, tipificar, reporte, resumen, control, cambiarEstadoCampana, asegurarEsquema, listarAsesores, crearCampana, listarCampanas, reintentarNoContestados,
   resumenAsesor, siguiente, registrarResultado, itemEnLlamada, encolarLlamadaDirecta,
   _reset: () => { esquemaListo = null; tasasCache = { exp: 0, valor: {} } },
 }

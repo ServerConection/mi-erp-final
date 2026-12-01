@@ -21,6 +21,7 @@ function crearRouter({
   router.post('/resultado', express.json({ limit: '4kb' }), c.autenticar, c.resultado)
   router.post('/estado', express.json({ limit: '4kb' }), c.autenticar, c.estado)
   router.post('/tipificar', express.json({ limit: '4kb' }), c.autenticar, c.tipificar)
+  router.get('/razones', c.autenticar, c.razones)
   return router
 }
 

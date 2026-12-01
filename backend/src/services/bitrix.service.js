@@ -46,6 +46,14 @@ const bitrixCallBase = async (webhook, method, params = {}, intento = 1) => {
   } catch (err) {
     const reintentable = err.code === 'ECONNRESET' || err.name === 'AbortError' ||
                          err.message.includes('ECONNRESET') || err.message.includes('fetch');
+    // Bitrix saturado (límite de ~2 consultas/seg por portal): esperar y reintentar.
+    const saturado = /QUERY_LIMIT_EXCEEDED|Too many requests/i.test(err.message || '');
+    if (saturado && intento < 6) {
+      const espera = 1500 * intento + Math.floor(Math.random() * 1000);
+      console.log(`   ⟳ Bitrix saturado [${method}] reintento ${intento}/5 (espera ${Math.round(espera/1000)}s)...`);
+      await sleep(espera);
+      return bitrixCallBase(webhook, method, params, intento + 1);
+    }
     if (reintentable && intento < 4) {
       const espera = intento * 2000;
       console.log(`   ⟳ Reintento ${intento}/3 para [${method}] (espera ${espera/1000}s)...`);

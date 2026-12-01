@@ -238,7 +238,13 @@ const distribuir = async (dealId, { origen = 'webhook', forzar = false } = {}) =
   // El clasificador atiende primero al lead en categoría 43. La Bolsa solo lo
   // entrega cuando resulta venta o cuando vence la ventana sin poder detectar
   // ATC. Una recomendación ATC lo conserva en LECTOR LEAD.
-  const atc = await require('../services/botAtc.service').prepararDealBolsa(dealId, deal);
+  // Si el bot ATC falla (p. ej. Bitrix saturado), el lead NO se queda trabado: se reparte.
+  let atc;
+  try { atc = await require('../services/botAtc.service').prepararDealBolsa(dealId, deal); }
+  catch (e) {
+    console.warn(`[bolsaLeads] Deal ${dealId}: bot ATC falló (${e.message}); se reparte igual`);
+    atc = { aplica: false };
+  }
   if (atc.aplica && atc.accion === 'esperar') {
     // Se vuelve a intentar justo cuando el bot ATC termina de clasificar (≈ 90 s + margen),
     // sin esperar al cron de cada minuto.

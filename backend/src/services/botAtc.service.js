@@ -328,6 +328,23 @@ async function telefonoDelDeal(bitrixId) {
   return null;
 }
 
+// El webhook genérico de Bitrix ya guarda el teléfono del lead en PostgreSQL.
+// La Bolsa lo reutiliza para no pedir crm.contact.get por cada lead; si el
+// webhook aún no llegó o la tabla no está disponible, el flujo remoto sigue.
+async function telefonoLocalBolsa(bitrixId, db = poolErp) {
+  try {
+    const { rows } = await db.query(
+      `SELECT phone FROM bitrix_webhook_leads
+        WHERE bitrix_id::text = $1 AND NULLIF(BTRIM(phone), '') IS NOT NULL
+        ORDER BY updated_at DESC NULLS LAST LIMIT 1`,
+      [String(bitrixId)]
+    );
+    return normalizarTelefono(rows[0]?.phone) || null;
+  } catch {
+    return null;
+  }
+}
+
 // Intenta mover el deal de la sesion a su etapa objetivo. Se reintenta desde el timer.
 async function moverEtapa(sesionId) {
   const { rows } = await pool.query('SELECT * FROM public.batc_sesiones WHERE id = $1', [sesionId]);
@@ -782,8 +799,8 @@ async function detectarDeals(cfg) {
 //   esperar (con esperaMs) | retener (es ATC: se mueve a la etapa ATC de Bolsa Leads) | liberar (repartir).
 async function prepararBolsaEscucha(id, dealRecibido, cfg) {
   const deal = dealRecibido || (await bitrixCallNovonet('crm.deal.get', { id })).result;
-  let telefono = null;
-  if (deal?.CONTACT_ID && deal.CONTACT_ID !== '0') {
+  let telefono = await telefonoLocalBolsa(id);
+  if (!telefono && deal?.CONTACT_ID && deal.CONTACT_ID !== '0') {
     const ct = (await bitrixCallNovonet('crm.contact.get', { id: deal.CONTACT_ID })).result;
     telefono = (ct?.PHONE || []).map((p) => normalizarTelefono(p.VALUE)).find(Boolean) || null;
   }
@@ -845,8 +862,8 @@ async function prepararDealBolsa(bitrixId, dealRecibido = null) {
 
   if (!sesion) {
     const deal = dealRecibido || (await bitrixCallNovonet('crm.deal.get', { id })).result;
-    let phone = '';
-    if (deal?.CONTACT_ID && deal.CONTACT_ID !== '0') {
+    let phone = await telefonoLocalBolsa(id) || '';
+    if (!phone && deal?.CONTACT_ID && deal.CONTACT_ID !== '0') {
       const contacto = (await bitrixCallNovonet('crm.contact.get', { id: deal.CONTACT_ID })).result;
       phone = (contacto?.PHONE || []).map((p) => p.VALUE).find((v) => normalizarTelefono(v)) || '';
     }
@@ -945,5 +962,6 @@ module.exports = {
   asegurarTablas, leerConfig, guardarConfig, DEFECTOS, lineaActiva, invalidarLineas, atenderSiAplica,
   iniciar, msEsperaReparto, etapasBitrix, prepararDealBolsa,
   _clasificarRapido: clasificarRapido, _normalizarTelefono: normalizarTelefono,
+  _telefonoLocalBolsa: telefonoLocalBolsa,
   _variacionesSalientes: variacionesSalientes, _mensajeSaliente: mensajeSaliente, // pruebas
 };

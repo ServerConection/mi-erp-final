@@ -887,7 +887,14 @@ async function prepararDealBolsa(bitrixId, dealRecibido = null, telefonoWebhook 
   const estado = sesion?.estado || 'POR_ENVIAR';
   if (estado === 'ATC') return { aplica: true, accion: 'retener', ...sesion };
   if (['VENTAS', 'NO_DETECTADO', 'ERROR'].includes(estado)) return { aplica: true, accion: 'liberar', ...sesion };
-  return { aplica: true, accion: 'esperar', ...sesion };
+  // Tope de espera: si el bot no clasificó a tiempo (línea caída, fuera de horario,
+  // tope de mensajes…), el lead NO se queda trabado en LECTOR LEAD: se reparte.
+  const maxMs = Number(process.env.BOT_ATC_MAX_ESPERA_SEG || 180) * 1000;
+  const inicio = (await pool.query('SELECT inicio FROM public.batc_sesiones WHERE id = $1', [sesion?.id]).catch(() => ({ rows: [] }))).rows[0]?.inicio;
+  if (!inicio || Date.now() - new Date(inicio).getTime() > maxMs) {
+    return { aplica: true, accion: 'liberar', ...sesion, motivo: 'Bot ATC no clasificó a tiempo: se reparte' };
+  }
+  return { aplica: true, accion: 'esperar', ...sesion, esperaMs: Math.max(5000, maxMs - (Date.now() - new Date(inicio).getTime()) + 5000) };
 }
 
 async function salienteTick(cfg) {

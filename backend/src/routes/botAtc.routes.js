@@ -45,7 +45,11 @@ router.put('/config', async (req, res) => {
     for (const k of Object.keys(atc.DEFECTOS)) if (b[k] !== undefined) valores[k] = String(b[k]).slice(0, 4000);
     for (const k of ['pregunta', 'plantilla']) if (valores[k] !== undefined && !valores[k].trim()) return fallo(res, new Error(`El mensaje "${k}" no puede quedar vacío`), 400);
     if (valores.modo !== undefined && !['recomendar', 'aplicar'].includes(valores.modo)) return fallo(res, new Error('Modo inválido'), 400);
-    if (valores.saliente_linea && !/^[0-9a-f-]{36}$/i.test(valores.saliente_linea)) return fallo(res, new Error('Línea inválida'), 400);
+    if (valores.saliente_linea !== undefined) {
+      const ids = valores.saliente_linea.split(',').map((x) => x.trim()).filter(Boolean);
+      if (ids.some((x) => !/^[0-9a-f-]{36}$/i.test(x))) return fallo(res, new Error('Línea inválida'), 400);
+      valores.saliente_linea = [...new Set(ids)].join(',');
+    }
     for (const k of ['saliente_inicio', 'saliente_fin']) {
       if (valores[k] !== undefined && (bot.aMinutos(valores[k]) === null || bot.aMinutos(valores[k]) >= 1440)) return fallo(res, new Error('Hora inválida, usa HH:MM'), 400);
     }

@@ -250,7 +250,7 @@ function PestanaMensajes() {
         <div className="flex items-center justify-between">
           <div>
             <div className="font-bold text-slate-800">Atención a Contacto nuevo (el bot escribe primero)</div>
-            <div className="text-xs text-slate-500">A cada lead nuevo (Bolsa Leads o Contacto nuevo de NOVONET, según elijas) le escribe desde la línea elegida. La IA analiza lo que responde (no solo 1 o 2): si no es intención de compra le envía la plantilla de ATC; si es venta, le confirma que un asesor lo contacta.</div>
+            <div className="text-xs text-slate-500">A cada lead nuevo (Bolsa Leads o Contacto nuevo de NOVONET, según elijas) le escribe alternando entre las líneas elegidas. La IA analiza lo que responde (no solo 1 o 2): si no es intención de compra le envía la plantilla de ATC; si es venta, le confirma que un asesor lo contacta.</div>
           </div>
           <button onClick={() => cambiar("saliente_activo", cfg.saliente_activo === "true" ? "false" : "true")}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${cfg.saliente_activo === "true" ? "bg-amber-600" : "bg-slate-300"}`}>
@@ -264,18 +264,31 @@ function PestanaMensajes() {
               <option value="bolsa">Bolsa Leads (etapa Lector de leads): todos los leads de pauta</option>
               <option value="novonet">Solo Contacto nuevo de NOVONET</option>
             </select></label>
-          <label className="block"><span className="font-semibold text-slate-700">Línea desde la que escribe</span>
-            <select value={cfg.saliente_linea || ""} onChange={(e) => cambiar("saliente_linea", e.target.value)} className="border rounded-lg px-2 py-1.5 w-full">
-              <option value="">Elige una línea…</option>
-              {lineas.map((l) => <option key={l.id} value={l.id}>{l.name} {l.phone_number ? `(${l.phone_number})` : ""} {l.status === "connected" ? "" : `· ${l.status}`}</option>)}
-            </select></label>
+          <div className="block"><span className="font-semibold text-slate-700">Líneas desde las que escribe (se alternan)</span>
+            <div className="border rounded-lg px-2 py-1.5 max-h-40 overflow-y-auto space-y-1">
+              {lineas.length === 0 && <div className="text-xs text-slate-400">No hay líneas en WABOT</div>}
+              {lineas.map((l) => {
+                const sel = String(cfg.saliente_linea || "").split(",").map((x) => x.trim()).filter(Boolean);
+                const marcada = sel.includes(String(l.id));
+                return (
+                  <label key={l.id} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={marcada}
+                      onChange={() => cambiar("saliente_linea", (marcada ? sel.filter((x) => x !== String(l.id)) : [...sel, String(l.id)]).join(","))} />
+                    <span>{l.name} {l.phone_number ? `(${l.phone_number})` : ""}</span>
+                    <span className={l.status === "connected" ? "text-emerald-600 text-xs" : "text-red-500 text-xs"}>{l.status}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="text-xs text-slate-500 mt-1">Cada mensaje sale por la línea conectada que lleva más tiempo sin enviar.</div>
+          </div>
           <label className="block"><span className="font-semibold text-slate-700">Horario</span>
             <div className="flex items-center gap-1">
               <input type="time" value={cfg.saliente_inicio || ""} onChange={(e) => cambiar("saliente_inicio", e.target.value)} className="border rounded-lg px-2 py-1" />
               <span className="text-slate-400">a</span>
               <input type="time" value={cfg.saliente_fin || ""} onChange={(e) => cambiar("saliente_fin", e.target.value)} className="border rounded-lg px-2 py-1" />
             </div></label>
-          <label className="block"><span className="font-semibold text-slate-700">Segundos entre mensajes (cuida la línea)</span>
+          <label className="block"><span className="font-semibold text-slate-700">Segundos entre mensajes por línea</span>
             <input type="number" min={20} max={600} value={cfg.saliente_intervalo || ""} onChange={(e) => cambiar("saliente_intervalo", e.target.value)} className="border rounded-lg px-2 py-1.5 w-full" /></label>
           <label className="block"><span className="font-semibold text-slate-700">Máximo de mensajes por día</span>
             <input type="number" min={1} max={5000} value={cfg.saliente_max || ""} onChange={(e) => cambiar("saliente_max", e.target.value)} className="border rounded-lg px-2 py-1.5 w-full" /></label>

@@ -932,6 +932,18 @@ router.put('/:id', async (req, res) => {
       if (!CAMPOS_EDITABLES.has(clave)) continue; // descarta id y todo lo no permitido
       payload[clave] = valor === '' ? null : valor;
     }
+
+    // La columna conserva el formato histórico permitido por la base:
+    // SÍ, NO o NULL. En el detalle se muestran tres opciones más claras.
+    if (Object.prototype.hasOwnProperty.call(payload, 'aplica_descuento_3ra_edad')) {
+      const terceraEdad = String(payload.aplica_descuento_3ra_edad || '').trim().toUpperCase();
+      if (!['NO APLICA', 'SI', 'SÍ', 'NO'].includes(terceraEdad)) {
+        return res.status(400).json({ success: false, error: 'Valor de tercera edad inválido' });
+      }
+      payload.aplica_descuento_3ra_edad = terceraEdad === 'NO APLICA'
+        ? null
+        : terceraEdad === 'SI' ? 'SÍ' : terceraEdad;
+    }
     // Solo estos campos fueron solicitados por ATC. Las reglas de negocio de
     // abajo agregan valores derivados (fechas, franja, etc.), que se guardan
     // pero no deben aparentar una edición manual en el historial.

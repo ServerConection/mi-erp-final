@@ -2018,7 +2018,7 @@ function opcionesEditorCelda(campo, row) {
     clausulas: OPCIONES_CLAUSULAS,
     lider_comercial: OPCIONES_LIDER_COMERCIAL,
     estado_welcome: ["SIN_NOTIFICAR", "PENDIENTE", "NOTIFICADO"],
-    aplica_descuento_3ra_edad: ["NO", "SI POR TERCERA EDAD"],
+    aplica_descuento_3ra_edad: ["NO APLICA", "SI", "NO"],
     tipo_cliente: ["NATURAL", "JURÍDICO"],
     tipo_documento: ["CÉDULA DE IDENTIDAD", "NÚMERO DE PASAPORTE", "RUC PERSONAL", "RUC EMPRESA"],
     genero_cliente: ["HOMBRE", "MUJER"],
@@ -4016,7 +4016,36 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
                                     ))}
                                   </select>
                                 );
-                              })() : field === "estado_welcome" ? (
+                              })() : field === "aplica_descuento_3ra_edad" ? (
+                                <select
+                                  value={(() => {
+                                    const valor = String(detail?.[field] ?? "").trim().toUpperCase();
+                                    if (valor === "NO") return "NO";
+                                    if (valor.startsWith("SI") || valor.startsWith("SÍ")) return "SI";
+                                    return "NO APLICA";
+                                  })()}
+                                  onChange={(e) =>
+                                    setDetail((prev) => ({ ...prev, [field]: e.target.value }))
+                                  }
+                                  className="bo-campo-color"
+                                  style={{
+                                    width: "100%",
+                                    padding: "10px 12px",
+                                    borderRadius: 8,
+                                    border: "1px solid #dbe4f0",
+                                    fontSize: 12,
+                                    outline: "none",
+                                    color: "#111827",
+                                    background: "#fff",
+                                    cursor: "pointer",
+                                    ...estiloCampoColor(field, detail?.[field]),
+                                  }}
+                                >
+                                  <option value="NO APLICA">NO APLICA</option>
+                                  <option value="SI">SI</option>
+                                  <option value="NO">NO</option>
+                                </select>
+                              ) : field === "estado_welcome" ? (
                                 <select
                                   value={detail?.estado_welcome || "SIN_NOTIFICAR"}
                                   onChange={(e) => setDetail((prev) => ({ ...prev, estado_welcome: e.target.value }))}

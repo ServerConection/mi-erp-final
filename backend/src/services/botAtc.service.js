@@ -192,6 +192,8 @@ async function leerConfig(sinCache = false) {
   cfg.salienteIntervalo = Math.min(600, Math.max(20, parseInt(cfg.saliente_intervalo, 10) || 45));
   cfg.salienteMax = Math.max(1, parseInt(cfg.saliente_max, 10) || 600);
   cfg.reinicioN = Math.min(24 * 30, Math.max(1, parseInt(cfg.reinicio_horas, 10) || 24));
+  // saliente_linea admite varias lineas separadas por coma: el bot alterna entre ellas.
+  cfg.salienteLineas = String(cfg.saliente_linea || '').split(',').map((x) => x.trim()).filter(Boolean);
   cfgCache = cfg; cfgEn = Date.now();
   return cfg;
 }
@@ -431,7 +433,7 @@ async function atenderSiAplica(ctx) {
     const cfg = await leerConfig();
 
     // Respuesta a un mensaje que el bot envio a un deal de Contacto nuevo (linea saliente).
-    if (cfg.saliente_linea && String(cfg.saliente_linea) === String(lineId)) {
+    if (cfg.salienteLineas.includes(String(lineId))) {
       const tel = normalizarTelefono(conv.wa_number);
       const { rows: sal } = await pool.query(
         `SELECT * FROM public.batc_sesiones
@@ -681,7 +683,7 @@ async function revisar() {
   finally { ocupado = false; }
 }
 // ─── Atencion a CONTACTO NUEVO (el bot escribe primero) ──────────────────────
-let ultimaDeteccion = 0; let ultimoEnvio = 0; let ultimoEstadoSal = { msg: '', en: 0 };
+let ultimaDeteccion = 0; const ultimoEnvioLinea = new Map(); let ultimoEstadoSal = { msg: '', en: 0 };
 async function estadoSaliente(msg) {
   if (msg === ultimoEstadoSal.msg && Date.now() - ultimoEstadoSal.en < 5 * 60 * 1000) return;
   ultimoEstadoSal = { msg, en: Date.now() };
@@ -785,7 +787,7 @@ async function detectarDeals(cfg) {
     await pool.query(
       `INSERT INTO public.batc_sesiones (origen, bitrix_id, line_id, telefono, jid, estado, modo, etapa_detalle)
        VALUES ('saliente', $1, $2, $3, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
-      [id, cfg.saliente_linea, telefono, telefono ? 'POR_ENVIAR' : 'ERROR', cfg.aplicar ? 'aplicar' : 'recomendar',
+      [id, cfg.salienteLineas[0], telefono, telefono ? 'POR_ENVIAR' : 'ERROR', cfg.aplicar ? 'aplicar' : 'recomendar',
         telefono ? null : (detalle || `Sin teléfono válido: ${phone || 'vacío'}`)]);
     nuevos++;
   }
@@ -854,7 +856,7 @@ async function prepararDealBolsa(bitrixId, dealRecibido = null, telefonoWebhook 
     if (cfg.escuchaTodas || await hayLineasActivas()) return prepararBolsaEscucha(String(bitrixId), dealRecibido, cfg, telefonoWebhook);
     return { aplica: false, estado: 'INACTIVO', detalle: 'Bot ATC apagado' };
   }
-  if (!cfg.saliente_linea) return { aplica: false, estado: 'SIN_LINEA', detalle: 'Bot ATC sin línea configurada' };
+  if (!cfg.salienteLineas.length) return { aplica: false, estado: 'SIN_LINEA', detalle: 'Bot ATC sin línea configurada' };
 
   const id = String(bitrixId);
   let sesion = (await pool.query(
@@ -877,7 +879,7 @@ async function prepararDealBolsa(bitrixId, dealRecibido = null, telefonoWebhook 
        VALUES ('bolsa', $1, $2, $3, $3, $4, 'recomendar', $5, $6, $7,
                CASE WHEN $4 = 'NO_DETECTADO' THEN NOW() ELSE NULL END, $7)
        ON CONFLICT DO NOTHING RETURNING id, estado, recomendacion, motivo`,
-      [id, cfg.saliente_linea, telefono, estado,
+      [id, cfg.salienteLineas[0], telefono, estado,
         telefono ? null : 'CONTACTO NUEVO', telefono ? null : 'baja', motivo]);
     sesion = ins.rows[0] || (await pool.query(
       `SELECT id, estado, recomendacion, motivo FROM public.batc_sesiones
@@ -900,15 +902,21 @@ async function prepararDealBolsa(bitrixId, dealRecibido = null, telefonoWebhook 
 async function salienteTick(cfg) {
   if (!gestor) return;
   if (!cfg.salienteActivo) return estadoSaliente('Apagado: la atención a Contacto nuevo no está activa.');
-  if (!cfg.saliente_linea) return estadoSaliente('Falta elegir la línea desde la que escribe el bot.');
+  if (!cfg.salienteLineas.length) return estadoSaliente('Falta elegir la línea desde la que escribe el bot.');
   if (!bot.enHorario(cfg.saliente_inicio, cfg.saliente_fin)) return estadoSaliente(`En espera: fuera del horario ${cfg.saliente_inicio} a ${cfg.saliente_fin}.`);
-  if (gestor.getStatus(cfg.saliente_linea) !== 'connected') return estadoSaliente(`La línea elegida no está conectada en WABOT (estado: ${gestor.getStatus(cfg.saliente_linea)}).`);
+  const conectadas = cfg.salienteLineas.filter((l) => gestor.getStatus(l) === 'connected');
+  if (!conectadas.length) return estadoSaliente(`Ninguna de las ${cfg.salienteLineas.length} línea(s) elegidas está conectada en WABOT.`);
   if (Date.now() - ultimaDeteccion > 60 * 1000) {
     ultimaDeteccion = Date.now();
     try { const n = await detectarDeals(cfg); if (n) console.log(`[BOT-ATC] ${n} lead(s) nuevo(s) por escribir`); }
     catch (e) { console.error('[BOT-ATC] deteccion:', e.message); }
   }
-  if (Date.now() - ultimoEnvio < cfg.salienteIntervalo * 1000) return;
+  // Rotacion: usa la linea conectada que lleva mas tiempo sin enviar; cada linea
+  // descansa "segundos entre mensajes" antes de volver a escribir.
+  const linea = conectadas
+    .filter((l) => Date.now() - (ultimoEnvioLinea.get(l) || 0) >= cfg.salienteIntervalo * 1000)
+    .sort((a, b) => (ultimoEnvioLinea.get(a) || 0) - (ultimoEnvioLinea.get(b) || 0))[0];
+  if (!linea) return;
   const hoy = await pool.query(
     `SELECT COUNT(*)::int n FROM public.batc_sesiones WHERE origen = 'saliente' AND enviado_en > date_trunc('day', NOW() AT TIME ZONE 'America/Guayaquil') AT TIME ZONE 'America/Guayaquil'`);
   if (hoy.rows[0].n >= cfg.salienteMax) return estadoSaliente(`Tope alcanzado: ${cfg.salienteMax} mensajes hoy.`);
@@ -918,11 +926,11 @@ async function salienteTick(cfg) {
         ORDER BY inicio LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`);
   const p = rows[0];
   if (!p) return estadoSaliente('Trabajando: sin deals nuevos pendientes por escribir.');
-  ultimoEnvio = Date.now();
+  ultimoEnvioLinea.set(linea, Date.now());
   try {
-    await enviar(gestor, cfg.saliente_linea, p.telefono, await mensajeSaliente(cfg));
-    await pool.query(`UPDATE public.batc_sesiones SET estado = 'PENDIENTE', enviado_en = NOW(), inicio = NOW() WHERE id = $1`, [p.id]);
-    console.log(`[BOT-ATC] mensaje enviado al deal ${p.bitrix_id}`);
+    await enviar(gestor, linea, p.telefono, await mensajeSaliente(cfg));
+    await pool.query(`UPDATE public.batc_sesiones SET estado = 'PENDIENTE', line_id = $2, enviado_en = NOW(), inicio = NOW() WHERE id = $1`, [p.id, linea]);
+    console.log(`[BOT-ATC] mensaje enviado al deal ${p.bitrix_id} por la línea ${linea}`);
     await estadoSaliente(`Trabajando: último mensaje enviado al deal ${p.bitrix_id}.`);
   } catch (e) {
     await pool.query(`UPDATE public.batc_sesiones SET estado = 'ERROR', etapa_detalle = $2 WHERE id = $1`, [p.id, String(e.message).slice(0, 300)]);

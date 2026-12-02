@@ -150,8 +150,17 @@ router.get('/sesiones', async (req, res) => {
 
 router.get('/sesiones/:id/mensajes', async (req, res) => {
   try {
-    const { rows: s } = await pool.query('SELECT conversation_id, inicio FROM public.batc_sesiones WHERE id = $1', [Number(req.params.id) || 0]);
+    const { rows: s } = await pool.query('SELECT conversation_id, line_id, telefono, inicio FROM public.batc_sesiones WHERE id = $1', [Number(req.params.id) || 0]);
     if (!s.length) return fallo(res, new Error('No existe'), 404);
+    if (!s[0].conversation_id && s[0].telefono) {
+      // Bolsa/saliente: el chat se enlaza cuando el cliente responde; antes se busca por linea + telefono.
+      const c = await pool.query(
+        `SELECT id FROM conversations WHERE line_id = $1
+            AND RIGHT(regexp_replace(wa_number, '\\D', '', 'g'), 9) = RIGHT($2, 9)
+          ORDER BY last_msg_at DESC NULLS LAST LIMIT 1`, [s[0].line_id, String(s[0].telefono)]);
+      if (!c.rows.length) return ok(res, []);
+      s[0].conversation_id = c.rows[0].id;
+    }
     const { rows } = await pool.query(
       `SELECT direction, type, content, timestamp, COALESCE(metadata->>'bot_atc', '') = 'true' AS bot_atc,
               COALESCE(metadata->>'bot_vendedor', '') = 'true' AS bot_vendedor

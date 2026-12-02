@@ -578,6 +578,12 @@ async function evaluar(s, cfg) {
   if (saliente) {
     await responderResultado(s, cfg, estado);
     if (mover) await moverEtapa(s.id);
+    if (s.origen === 'bolsa' && estado === 'ATC' && cfg.aplicar && s.bitrix_id) {
+      try {
+        const deal = (await bitrixCallNovonet('crm.deal.get', { id: s.bitrix_id })).result;
+        if (deal) await moverDealAAtc(String(s.bitrix_id), deal, s.id);
+      } catch (e) { console.error(`[BOT-ATC] deal ${s.bitrix_id}: no se pudo mover a ATC:`, e.message); }
+    }
     return;
   }
   if (escucha) {
@@ -833,6 +839,13 @@ async function moverDealAAtc(id, deal, sesionId) {
     const etapas = await etapasBitrix(deal.CATEGORY_ID);
     const destino = etapas.find((e) => /^atc\b/.test(normalizar(e.nombre)));
     if (!destino) throw new Error(`El pipeline ${deal.CATEGORY_ID} no tiene etapa ATC`);
+    const actualNom = normalizar(etapas.find((e) => e.id === deal.STAGE_ID)?.nombre || '');
+    if (deal.STAGE_ID !== destino.id && !/^(lector lead|contacto nuevo)/.test(actualNom)) {
+      // Un asesor ya lo esta trabajando: no se toca.
+      await pool.query(`UPDATE public.batc_sesiones SET bitrix_id = $2, etapa_estado = 'omitido', etapa_detalle = $3 WHERE id = $1`,
+        [sesionId, id, `El deal ya estaba en ${actualNom || deal.STAGE_ID}; no se movió`]);
+      return;
+    }
     if (deal.STAGE_ID !== destino.id) {
       await bitrixCallNovonet('crm.deal.update', { id, fields: { STAGE_ID: destino.id } });
       await bitrixCallNovonet('crm.timeline.comment.add', { fields: { ENTITY_ID: id, ENTITY_TYPE: 'deal',
@@ -840,7 +853,7 @@ async function moverDealAAtc(id, deal, sesionId) {
     }
     const anterior = etapas.find((e) => e.id === deal.STAGE_ID)?.nombre || deal.STAGE_ID;
     await pool.query(`UPDATE public.batc_sesiones SET bitrix_id = $2, etapa_anterior = $3, etapa_objetivo = $4, etapa_estado = 'hecho', etapa_detalle = $5 WHERE id = $1`,
-      [sesionId, id, anterior, destino.nombre, `Movido a ${destino.nombre} (Bolsa Leads)`]);
+      [sesionId, id, anterior, destino.nombre, `Movido a ${destino.nombre}`]);
     console.log(`[BOT-ATC] deal ${id} -> ${destino.nombre} (Bolsa Leads)`);
   } catch (e) {
     console.error(`[BOT-ATC] no se pudo mover el deal ${id} a ATC:`, e.message);
@@ -887,7 +900,13 @@ async function prepararDealBolsa(bitrixId, dealRecibido = null, telefonoWebhook 
   }
 
   const estado = sesion?.estado || 'POR_ENVIAR';
-  if (estado === 'ATC') return { aplica: true, accion: 'retener', ...sesion };
+  if (estado === 'ATC') {
+    if (cfg.aplicar) {
+      const deal = dealRecibido || (await bitrixCallNovonet('crm.deal.get', { id })).result;
+      if (deal) await moverDealAAtc(id, deal, sesion.id);
+    }
+    return { aplica: true, accion: 'retener', ...sesion };
+  }
   if (['VENTAS', 'NO_DETECTADO', 'ERROR'].includes(estado)) return { aplica: true, accion: 'liberar', ...sesion };
   // Tope de espera: si el bot no clasificó a tiempo (línea caída, fuera de horario,
   // tope de mensajes…), el lead NO se queda trabado en LECTOR LEAD: se reparte.

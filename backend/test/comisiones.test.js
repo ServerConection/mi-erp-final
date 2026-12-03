@@ -155,3 +155,14 @@ assert.equal(det2.items.filter((x) => !x.regularizada).length, 3);
 assert.ok(det2.items.find((x) => !x.regularizada).concepto.startsWith('Por regularizar'));
 assert.ok(_test.detalleAsesor(casos[0], 'b').items.some((x) => x.concepto.startsWith('Asegurado (venta 35 de 35)')));
 console.log('OK comisiones: detalle venta por venta');
+
+// ── Login repetido: el 2do en el mes no se paga; ya activado antes solo se marca ──
+const rep = _test.marcarLoginsRepetidos([
+  { usuario: 'x', login: 'md-a', reg: 'REGULARIZADO', login_veces_mes: 2, login_previas_mes: 0, login_empresas: 'NOVONET' },
+  { usuario: 'y', login: 'MD-A', reg: 'REGULARIZADO', login_veces_mes: 2, login_previas_mes: 1, login_empresas: 'NOVONET' },
+  { usuario: 'x', login: 'md-b', reg: 'REGULARIZADO', login_veces_mes: 1, login_previas_mes: 0, login_activado_antes: '2026-10-07' },
+  { usuario: 'x', login: 'md-c', reg: 'REGULARIZADO', login_veces_mes: 1, login_previas_mes: 0 },
+]);
+assert.deepEqual(rep.map((v) => [v.reg, Boolean(v.revisar), v.login_duplicado]),
+  [['REGULARIZADO', true, false], ['LOGIN REPETIDO', true, true], ['REGULARIZADO', true, false], ['REGULARIZADO', false, false]]);
+console.log('OK comisiones: login repetido');

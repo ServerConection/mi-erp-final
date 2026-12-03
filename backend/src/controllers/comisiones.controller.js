@@ -218,6 +218,8 @@ function calcularAsesores(ventas, reglas = REGLAS) {
       valor_disponible: r2(disp.valor),
       sin_valor: vs.filter((v) => v.t1 === null || v.t1 === undefined).length,
       no_vender: vs.filter((v) => v.categoria === 'NO_VENDER').length,
+      logins_revisar: vs.filter((v) => v.revisar).length,
+      logins_duplicados: vs.filter((v) => v.login_duplicado).length,
     });
   }
   filas.sort((a, b) => b.activas_regularizadas - a.activas_regularizadas
@@ -297,6 +299,21 @@ async function reglasDelPeriodo(query) {
   return { ...REGLAS, topeTerceraEdad: aplica ? REGLAS.topeTerceraEdad : 1, te_pct_global: r2(pct), te_tope_aplica: aplica };
 }
 
+/** Login repetido = REVISAR. Si el mismo login se activó 2+ veces en el mes (en cualquier empresa),
+ *  solo se paga la primera (por ingreso Jotform); las demás quedan en $0. Si ya se activó en un mes
+ *  anterior, solo se marca para revisar (no se quita el pago). */
+function marcarLoginsRepetidos(ventas) {
+  for (const v of ventas) {
+    const avisos = [];
+    if (Number(v.login_veces_mes) > 1) avisos.push(`login repetido ${v.login_veces_mes} veces en el mes (${v.login_empresas || ''})`);
+    if (v.login_activado_antes) avisos.push(`login ya activado el ${v.login_activado_antes}`);
+    v.revisar = avisos.length ? avisos.join(' · ') : null;
+    v.login_duplicado = Number(v.login_previas_mes) > 0;
+    if (v.login_duplicado) { v.reg_original = v.reg; v.reg = 'LOGIN REPETIDO'; }
+  }
+  return ventas;
+}
+
 /** Cálculo de comisiones por asesor (lo usan Comisiones, Billetera y Rol de Pagos). */
 async function calcularComisiones(query) {
     const empresa = String(query.empresa || '').trim().toUpperCase();
@@ -342,6 +359,8 @@ async function calcularComisiones(query) {
           ${VELOCIDAD_VENTA} AS velocidad,
           NULLIF(BTRIM(e.id_bitrix::text), '') AS id_bitrix,
           NULLIF(BTRIM(e.netlife_login::text), '') AS login,
+          LOWER(NULLIF(BTRIM(e.netlife_login::text), '')) AS login_norm, e.id AS id_envio,
+          public.parse_fecha_flex(e.fecha_registro_sistema::text)::date AS jot_fecha,
           COALESCE(NULLIF(BTRIM(e.plan_contratado_final), ''), e.plan_contratado) AS plan,
           e.servicios_digitales AS servicios,
           e.estatus_regularizacion AS estado_reg,
@@ -365,15 +384,35 @@ async function calcularComisiones(query) {
           AND NOT (${NO_ES_PLAN})
           AND ${filtrosFecha.join('\n          AND ')}
           ${filtroGlobal}
+      ), hist AS (
+        -- Todas las activaciones (NOVONET y VELSA) de los logins de este cálculo: detecta logins repetidos.
+        SELECT LOWER(BTRIM(h.netlife_login::text)) AS login_norm, h.id,
+               public.parse_fecha_flex(h.fecha_activacion_netlife::text)::date AS act,
+               COALESCE(public.parse_fecha_flex(h.fecha_registro_sistema::text)::date, DATE '9999-12-31') AS jot,
+               UPPER(BTRIM(COALESCE(h.distribuidor_autorizado, ''))) AS empresa
+          FROM public.envios_ventas h
+         WHERE LOWER(BTRIM(h.netlife_login::text)) IN (SELECT login_norm FROM ventas WHERE login_norm IS NOT NULL)
+           AND h.estatus_envio IS DISTINCT FROM 'BORRADOR'
+           AND ${ESTADO_ACTIVO.replace(/\be\./g, 'h.')}
+           AND NOT (${NO_ES_PLAN.replace(/\be\./g, 'h.')})
       ), cat AS (${catalogo})
       SELECT v.codigo, v.usuario, v.nombre_asesor, v.tipo, to_char(v.fecha_telcos, 'YYYY-MM-DD') AS fecha_telcos,
              to_char(v.fecha_activacion, 'YYYY-MM-DD') AS fecha_activacion, v.fecha_orden, v.reg,
              c.t1::float AS t1, c.t2::float AS t2, c.categoria,
-             v.velocidad, v.id_bitrix, v.login, v.plan, v.servicios, v.estado_reg, v.cliente
+             v.velocidad, v.id_bitrix, v.login, v.plan, v.servicios, v.estado_reg, v.cliente,
+             (SELECT COUNT(*) FROM hist h WHERE h.login_norm = v.login_norm
+                 AND date_trunc('month', h.act) = date_trunc('month', v.fecha_activacion))::int AS login_veces_mes,
+             (SELECT COUNT(*) FROM hist h WHERE h.login_norm = v.login_norm
+                 AND date_trunc('month', h.act) = date_trunc('month', v.fecha_activacion)
+                 AND (h.jot, h.id) < (COALESCE(v.jot_fecha, DATE '9999-12-31'), v.id_envio))::int AS login_previas_mes,
+             (SELECT to_char(MIN(h.act), 'YYYY-MM-DD') FROM hist h WHERE h.login_norm = v.login_norm
+                 AND h.act < date_trunc('month', v.fecha_activacion)) AS login_activado_antes,
+             (SELECT STRING_AGG(DISTINCT h.empresa, ', ') FROM hist h WHERE h.login_norm = v.login_norm) AS login_empresas
       FROM ventas v
       LEFT JOIN cat c ON c.tipo = v.tipo AND c.velocidad = v.velocidad
     `, values);
 
+    marcarLoginsRepetidos(ventas);
     if (query.__soloVentas === true && query.__sinReglas === true) return { empresa, ventas, mes_catalogo: mes };
     const reglas = await reglasDelPeriodo(query);
     if (query.__soloVentas === true) return { empresa, ventas, mes_catalogo: mes, reglas };
@@ -391,6 +430,8 @@ async function calcularComisiones(query) {
       con_asegurado: rows.filter((r) => r.asegurado_aplicado).length,
       bono_volumen: suma('bono_volumen'),
       te_excedentes: suma('te_excedentes'),
+      logins_revisar: suma('logins_revisar'),
+      logins_duplicados: suma('logins_duplicados'),
     };
     // Alerta global: % de tercera edad sobre las ventas regularizadas que cuentan (sin "No vender")
     totales.te_pct = r2(pctTerceraEdad(ventas));
@@ -626,9 +667,11 @@ function detalleAsesor(vs, usuario, reglas = REGLAS) {
       fecha_activacion: v.fecha_activacion, fecha_ingreso_jot: v.fecha_orden || null, fecha_telcos: v.fecha_telcos,
       estado_regularizacion: v.estado_reg || 'SIN ESTADO',
       regularizada: v.reg === 'REGULARIZADO',
-      concepto: pagada ? c.concepto : 'Por regularizar (no se paga todavía)',
+      login_duplicado: Boolean(v.login_duplicado),
+      concepto: pagada ? c.concepto : (v.login_duplicado ? 'Login repetido: ya se paga en otra venta (no se paga)' : 'Por regularizar (no se paga todavía)'),
+      revisar: v.revisar || null,
       valor_pagado: pagada ? r2(c.valor) : 0,
-      valor_si_regulariza: pagada ? r2(c.valor) : r2(v.t1 ?? 0),
+      valor_si_regulariza: pagada ? r2(c.valor) : (v.login_duplicado ? 0 : r2(v.t1 ?? 0)),
       tarifa_hasta_41: v.t1, tarifa_desde_42: v.t2,
     };
   }).sort((a, b) => Number(b.regularizada) - Number(a.regularizada)
@@ -656,5 +699,5 @@ async function detalle(req, res) {
 module.exports = {
   listar, detalle, catalogoResumen, catalogoCargar, rolListar, rolAjuste,
   _test: { detalleAsesor, fechaIso, validarRangoOpcional, construirFiltrosFechas, contarServicios, normalizarFilaCatalogo, mesValido,
-    categoriaDesdeTexto, calcularValor, calcularAsesores, REGLAS, armarRol, ROL_CONCEPTOS, ROL_EMPRESA },
+    categoriaDesdeTexto, calcularValor, calcularAsesores, REGLAS, armarRol, ROL_CONCEPTOS, ROL_EMPRESA, marcarLoginsRepetidos },
 };

@@ -99,7 +99,7 @@ const FILTROS = [
   { id: 'asegurado', txt: 'Con asegurado', fn: (r) => r.asegurado_aplicado },
   { id: 'cerca', txt: 'Cerca del asegurado', fn: (r, m) => !r.asegurado_aplicado && Number(r.ventas_tabla || 0) >= m - 5 },
   { id: 'pendientes', txt: 'Con por regularizar', fn: (r) => Number(r.activas_por_regularizar) > 0 },
-  { id: 'alertas', txt: 'Con alertas', fn: (r) => Number(r.sin_valor) > 0 || Number(r.te_excedentes) > 0 || Number(r.no_vender) > 0 },
+  { id: 'alertas', txt: 'Con alertas', fn: (r) => Number(r.sin_valor) > 0 || Number(r.te_excedentes) > 0 || Number(r.no_vender) > 0 || Number(r.logins_revisar) > 0 },
 ];
 const COLUMNAS = [
   { k: 'usuario', txt: 'Asesor' },
@@ -127,7 +127,7 @@ function VentasAsesor({ r, empresa, mes, filtros }) {
     const filas = (det?.items || []).map((x) => ({
       'ID Bitrix': x.id_bitrix, Login: x.login, Cliente: x.cliente, Plan: x.plan, Servicios: x.servicios, Tipo: x.tipo, 'Velocidad (Mbps)': x.velocidad,
       'Fecha ingreso Jot': x.fecha_ingreso_jot, 'Fecha activación': x.fecha_activacion, 'Ingreso Telcos': x.fecha_telcos, 'Estado regularización': x.estado_regularizacion,
-      'Cómo se paga': x.concepto, 'Valor a pagar': x.valor_pagado, 'Valor si regulariza': x.valor_si_regulariza,
+      'Cómo se paga': x.concepto, 'Valor a pagar': x.valor_pagado, 'Valor si regulariza': x.valor_si_regulariza, Revisar: x.revisar || '',
     }));
     filas.push({ 'Cómo se paga': 'TOTAL A PAGAR (solo regularizadas)', 'Valor a pagar': det?.total_pagado });
     const libro = XLSX.utils.book_new();
@@ -146,7 +146,7 @@ function VentasAsesor({ r, empresa, mes, filtros }) {
           <td className="px-2 py-2"><div className="font-bold text-slate-800">{x.login || 'Sin login'}</div><div className="text-slate-400">{x.id_bitrix || '—'}</div></td>
           <td className="px-2 py-2"><div className="font-semibold text-slate-700">{x.plan || '—'}</div><div className="text-slate-400">{x.tipo} {x.velocidad ? `· ${x.velocidad} Mbps` : ''}</div></td>
           <td className="whitespace-nowrap px-2 py-2 text-slate-600"><div className="font-semibold">{x.fecha_ingreso_jot ? formatearFechaTelcos(String(x.fecha_ingreso_jot).slice(0, 10)) : '—'}</div><div className="text-slate-400">{formatearFechaTelcos(x.fecha_activacion)}</div></td>
-          <td className={`px-2 py-2 ${x.regularizada ? 'text-slate-600' : 'font-semibold text-amber-700'}`}>{x.concepto}{!x.regularizada && <div className="font-normal text-amber-600">{x.estado_regularizacion}</div>}</td>
+          <td className={`px-2 py-2 ${x.regularizada ? 'text-slate-600' : 'font-semibold text-amber-700'}`}>{x.concepto}{!x.regularizada && <div className="font-normal text-amber-600">{x.estado_regularizacion}</div>}{x.revisar && <div className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-800">Revisar: {x.revisar}</div>}</td>
           <td className="whitespace-nowrap px-2 py-2 text-right font-black">{x.regularizada ? <span className="text-emerald-700">{dinero(x.valor_pagado)}</span> : <span className="text-slate-400" title="Lo que cobraría si se regulariza">({dinero(x.valor_si_regulariza)})</span>}</td>
         </tr>)}</tbody>
         <tfoot className="sticky bottom-0 bg-emerald-50"><tr><td colSpan={4} className="px-2 py-2 text-xs font-black text-emerald-800">Total a pagar · {det?.items?.filter((x) => x.regularizada).length || 0} regularizadas</td><td className="px-2 py-2 text-right text-xs font-black text-emerald-800">{dinero(det?.total_pagado)}</td></tr></tfoot>
@@ -177,7 +177,8 @@ function Detalle({ r, reglas, empresa, mes, filtros, onCerrar }) {
         {fila('Bono al volumen (aparte, va en el rol)', d.bono, `${r.ventas_volumen ?? r.activas_regularizadas} ventas que cuentan`, 'text-violet-700')}
         {Number(r.valor_total) > Number(r.valor_disponible) && <p className="mt-1 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Si regulariza sus {r.activas_por_regularizar} pendientes llegaría a <b>{dinero(r.valor_total)}</b>.</p>}
       </div>
-      {(Number(r.sin_valor) > 0 || Number(r.te_excedentes) > 0 || Number(r.no_vender) > 0) && <div className="mt-4 space-y-1.5">
+      {(Number(r.sin_valor) > 0 || Number(r.te_excedentes) > 0 || Number(r.no_vender) > 0 || Number(r.logins_revisar) > 0) && <div className="mt-4 space-y-1.5">
+        {Number(r.logins_revisar) > 0 && <p className="rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-800">REVISAR: {r.logins_revisar} ventas con login repetido o ya activado antes{Number(r.logins_duplicados) > 0 ? ` · ${r.logins_duplicados} no se pagan porque ese login ya se paga en otra venta` : ''}.</p>}
         {Number(r.sin_valor) > 0 && <p className="rounded-lg bg-red-50 p-2 text-xs font-semibold text-red-700">{r.sin_valor} ventas sin valor en el catálogo (plan no encontrado).</p>}
         {Number(r.te_excedentes) > 0 && <p className="rounded-lg bg-red-50 p-2 text-xs font-semibold text-red-700">{r.te_excedentes} de tercera edad pasan su 15% y no se pagan.</p>}
         {Number(r.no_vender) > 0 && <p className="rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-800">{r.no_vender} planes “No vender”: se pagan como comisión pero no cuentan como venta.</p>}
@@ -256,7 +257,7 @@ export default function Comisiones() {
       'Por regularizar': r.activas_por_regularizar, Regularizadas: r.activas_regularizadas, 'Activas totales': r.activas_totales,
       'Ventas a tabla': r.ventas_tabla, 'Total para tramo (con PYME)': r.ventas_total_tramo ?? r.ventas_tabla, Tramo: r.tramo, Asegurado: d.asegurado, 'Asegurado por venta (ref.)': r.asegurado_por_venta || 0, 'Comisión tabla': Number(d.tabla.toFixed(2)),
       'Planes comisión': d.directa, 'PYME bono': d.pyme, Disponible: r.valor_disponible, 'Bono volumen': d.bono, 'Valor total': r.valor_total,
-      'Sin valor': r.sin_valor, '3ra edad sobre 15%': r.te_excedentes, 'No vender': r.no_vender,
+      'Sin valor': r.sin_valor, '3ra edad sobre 15%': r.te_excedentes, 'No vender': r.no_vender, 'Logins a revisar': r.logins_revisar || 0, 'Logins repetidos (no se pagan)': r.logins_duplicados || 0,
     }; });
     const libro = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filasXls), 'Comisiones');
@@ -282,6 +283,7 @@ export default function Comisiones() {
     </form>}
 
     {error && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</div>}
+    {Number(t.logins_revisar) > 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">REVISAR: {t.logins_revisar} ventas de {empresa} con login repetido o ya activado en otro mes{Number(t.logins_duplicados) > 0 ? `; ${t.logins_duplicados} no se pagan para no pagar dos veces el mismo login` : ''}. Filtra “Con alertas” para verlas.</div>}
     {t.te_alerta && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">Alerta: tercera edad es el {t.te_pct_global}% global (NOVONET + VELSA; {empresa}: {t.te_pct}%). Supera el 15%: a cada asesor no se le pagan las de 3ra edad que pasan su 15%.</div>}
 
     {loading && !data.filas?.length ? <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((x) => <div key={x} className="h-[110px] animate-pulse rounded-2xl bg-slate-200" />)}</div> : <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -323,7 +325,7 @@ export default function Comisiones() {
             <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatearFechaTelcos(r.ultima_fecha_activacion)}</td>
             <td className="px-4 py-3 text-center font-bold text-amber-600">{r.activas_por_regularizar}</td>
             <td className="px-4 py-3 text-center font-bold text-emerald-600">{r.activas_regularizadas}</td>
-            <td className="px-4 py-3"><div className="flex flex-col items-center gap-1"><BarraMeta n={r.ventas_tabla} meta={meta} /><div className="flex flex-wrap justify-center gap-1">{r.asegurado_aplicado && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-700">ASEGURADO</span>}{Number(r.bono_volumen) > 0 && <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-black text-violet-700">BONO {dinero(r.bono_volumen)}</span>}{(Number(r.sin_valor) > 0 || Number(r.te_excedentes) > 0) && <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-black text-red-700">REVISAR</span>}</div></div></td>
+            <td className="px-4 py-3"><div className="flex flex-col items-center gap-1"><BarraMeta n={r.ventas_tabla} meta={meta} /><div className="flex flex-wrap justify-center gap-1">{r.asegurado_aplicado && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-700">ASEGURADO</span>}{Number(r.bono_volumen) > 0 && <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-black text-violet-700">BONO {dinero(r.bono_volumen)}</span>}{(Number(r.sin_valor) > 0 || Number(r.te_excedentes) > 0 || Number(r.logins_revisar) > 0) && <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-black text-red-700">REVISAR</span>}</div></div></td>
             <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-600">{dinero(r.valor_total)}</td>
             <td className="whitespace-nowrap px-4 py-3 text-right"><span className="rounded-lg bg-emerald-50 px-2 py-1 font-black text-emerald-700">{dinero(r.valor_disponible)}</span></td>
           </tr>)}

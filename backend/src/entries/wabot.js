@@ -28,6 +28,9 @@ const app = buildBaseApp({ serviceName: 'wabot' });
 // Estáticos de medios de WhatsApp (en Render: disco persistente)
 const waUploadsPath = process.env.WA_UPLOADS_DIR || path.resolve(__dirname, '..', '..', 'wa_uploads');
 app.use('/wa-uploads', express.static(waUploadsPath, { maxAge: '7d' }));
+// Si el archivo ya se archivó en el servidor local, se trae de allá.
+const waArchivador = require('../services/waArchivador');
+app.use('/wa-uploads', waArchivador.servir);
 
 app.use('/api/wa',                    require('../routes/whatsapp.routes'));
 app.use('/api/bitrix-connector',       require('../routes/bitrixConnector.routes'));
@@ -41,6 +44,8 @@ startHttp(app, {
   serviceName: 'wabot',
   withSocket: true,          // emite QR, mensajes y estados (vía adaptador Postgres)
   onReady: async () => {
+    // Libera el disco de Render moviendo medios de chat antiguos al servidor local.
+    waArchivador.iniciar();
     if (!WABOT_ACTIVO) {
       console.warn('[wabot] WABOT_ACTIVO no es "true": WhatsApp NO se inicia (modo espera).');
       return;
@@ -50,6 +55,7 @@ startHttp(app, {
     await iniciarWhatsApp(app);
   },
   onShutdown: async () => {
+    waArchivador.detener();
     // Cerrar sesiones de WhatsApp limpio evita 401/428 al reiniciar
     try {
       const wa = require('../services/whatsapp.service');

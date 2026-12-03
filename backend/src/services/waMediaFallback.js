@@ -17,6 +17,7 @@ const path = require('path')
 const WA_DIR = process.env.WA_UPLOADS_DIR || path.join(__dirname, '../../wa_uploads')
 const UP_DIR = path.join(__dirname, '../../uploads')
 const enCurso = new Map()
+const waArchivador = require('./waArchivador')
 
 function rutaPublica(filePath) {
   const abs = path.resolve(filePath)
@@ -29,7 +30,7 @@ function rutaPublica(filePath) {
   return null
 }
 
-async function descargar(filePath) {
+async function descargarDelErp(filePath) {
   const base = (process.env.WA_MEDIA_FALLBACK_URL || '').replace(/\/+$/, '')
   const publica = rutaPublica(filePath)
   if (!base || !publica) return false
@@ -46,6 +47,25 @@ async function descargar(filePath) {
     return true
   } catch (e) {
     console.warn(`[waMedia] error recuperando ${publica}:`, e.message)
+    return false
+  }
+}
+
+// Primero el ERP (medios antiguos); si no, el servidor local donde
+// waArchivador deja los archivos de chat que ya salieron del disco de Render.
+async function descargar(filePath) {
+  if (await descargarDelErp(filePath)) return true
+  const nombre = path.basename(filePath)
+  if (path.resolve(path.dirname(filePath)) !== path.resolve(WA_DIR)) return false
+  const archivo = await waArchivador.traer(nombre)
+  if (!archivo) return false
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true })
+    fs.writeFileSync(filePath, archivo.buffer)
+    console.log(`[waMedia] recuperado del servidor local: ${nombre} (${archivo.buffer.length} bytes)`)
+    return true
+  } catch (e) {
+    console.warn(`[waMedia] no se pudo guardar ${nombre}:`, e.message)
     return false
   }
 }

@@ -137,16 +137,49 @@ async function crearCampana(user, { nombre, filtros, asesorIds, items }, db) {
   if (ids.length !== asesores.length) { const e = new Error('Hay asesores inactivos o de otra empresa'); e.status = 400; throw e }
 
   return db.transaction(async (client) => {
+    const empresa = empresaDe(user)
+    // Serializa las cargas por empresa y excluye negociaciones ya cargadas en
+    // las últimas 24 horas, aunque la campaña anterior haya sido finalizada.
+    await client.query(
+      `SELECT pg_advisory_xact_lock(hashtext('automarcador-base-24h'), hashtext($1))`,
+      [empresa]
+    )
+    const unicos = []
+    const vistos = new Set()
+    for (const item of items) {
+      const dealId = item.variables?.bitrix_id ? String(item.variables.bitrix_id).slice(0, 30) : ''
+      const clave = dealId || `tel:${String(item.wa_number || '').replace(/\D/g, '')}`
+      if (!clave || vistos.has(clave)) continue
+      vistos.add(clave)
+      unicos.push(item)
+    }
+    const dealIds = unicos.map(it => it.variables?.bitrix_id ? String(it.variables.bitrix_id).slice(0, 30) : '').filter(Boolean)
+    const recientes = dealIds.length ? await client.query(
+      `SELECT DISTINCT i.deal_id
+         FROM automarcador_bx_items i
+         JOIN automarcador_bx_campanas c ON c.id = i.campana_id
+        WHERE c.empresa = $1 AND c.created_at >= NOW() - INTERVAL '24 hours'
+          AND i.deal_id = ANY($2::text[])`,
+      [empresa, dealIds]
+    ) : { rows: [] }
+    const bloqueados = new Set(recientes.rows.map(r => String(r.deal_id)))
+    const disponibles = unicos.filter(it => !bloqueados.has(String(it.variables?.bitrix_id || '')))
+    const omitidos24h = items.length - disponibles.length
+    if (!disponibles.length) {
+      const e = new Error('Todos los registros ya fueron cargados en el automarcador durante las últimas 24 horas')
+      e.status = 409
+      throw e
+    }
     const c = await client.query(
       `INSERT INTO automarcador_bx_campanas (nombre, empresa, creado_por, filtros)
        VALUES ($1, $2, $3, $4) RETURNING id`,
       [String(nombre || '').trim().slice(0, 160) || `Bitrix ${new Date().toISOString().slice(0, 10)}`,
-        empresaDe(user), user?.id || null, JSON.stringify(filtros || {})]
+        empresa, user?.id || null, JSON.stringify(filtros || {})]
     )
     const campanaId = c.rows[0].id
     const porAsesor = {}
-    for (let i = 0; i < items.length; i += 500) {
-      const lote = items.slice(i, i + 500)
+    for (let i = 0; i < disponibles.length; i += 500) {
+      const lote = disponibles.slice(i, i + 500)
       const valores = []
       const params = []
       lote.forEach((it, j) => {
@@ -162,7 +195,7 @@ async function crearCampana(user, { nombre, filtros, asesorIds, items }, db) {
         `INSERT INTO automarcador_bx_items (campana_id, usuario_id, telefono, nombre_cliente, deal_id)
          VALUES ${valores.join(',')}`, params)
     }
-    return { campana_id: campanaId, total: items.length, por_asesor: porAsesor }
+    return { campana_id: campanaId, total: disponibles.length, omitidos_24h: omitidos24h, por_asesor: porAsesor }
   })
 }
 

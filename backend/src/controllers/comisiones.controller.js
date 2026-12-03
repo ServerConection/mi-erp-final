@@ -251,6 +251,8 @@ async function mesCatalogo(query) {
   return rows[0]?.mes || null;
 }
 
+// Las ventas "SOLO SERVICIO ADICIONAL" no son planes: no se pagan ni cuentan (asegurado, tramo, impulso).
+const NO_ES_PLAN = `UPPER(COALESCE(e.plan_contratado, '') || ' ' || COALESCE(e.plan_contratado_final, '')) LIKE '%SOLO SERVICIO ADICIONAL%'`;
 const ESTADO_ACTIVO = `REGEXP_REPLACE(TRANSLATE(UPPER(COALESCE(e.netlife_estatus_real, '')), 'ÁÉÍÓÚÜÑ', 'AEIOUUN'), '[^A-Z]', '', 'g') = 'ACTIVO'`;
 const REG_LIMPIO = `REGEXP_REPLACE(TRANSLATE(UPPER(COALESCE(e.estatus_regularizacion, '')), 'ÁÉÍÓÚÜÑ', 'AEIOUUN'), '[^A-Z]', '', 'g')`;
 // VELSA trae "INGRESO REGULARIZADO" (a veces como ["INGRESO REGULARIZADO"]): también se paga.
@@ -360,6 +362,7 @@ async function calcularComisiones(query) {
           AND e.origen_dato IN ($2, 'ERP')
           AND e.estatus_envio IS DISTINCT FROM 'BORRADOR'
           AND ${ESTADO_ACTIVO}
+          AND NOT (${NO_ES_PLAN})
           AND ${filtrosFecha.join('\n          AND ')}
           ${filtroGlobal}
       ), cat AS (${catalogo})

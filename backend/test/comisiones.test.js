@@ -19,6 +19,7 @@ assert.doesNotMatch(fuente, /ORDER BY ultima_fecha_ingreso_telcos DESC/);
 assert.equal(puedeAccederAdministracion('ADMINISTRADOR'), true);
 assert.equal(puedeAccederAdministracion('administrador'), true);
 for (const p of ['gerencia', 'GERENTE', 'GERENCIA COMERCIAL', 'GERENTE GENERAL', 'GERENCIA_FINANCIERA', 'SUPERVISOR','ATC','ANALISTA','USUARIO','ASESOR','']) assert.equal(puedeAccederAdministracion(p), false, p);
+assert.match(fuente, /AND NOT \(\$\{NO_ES_PLAN\}\)/); // SOLO SERVICIO ADICIONAL no se paga
 console.log('OK comisiones: envios_ventas, fechas independientes y acceso');
 
 // ── Catálogo y cálculo de valores ──

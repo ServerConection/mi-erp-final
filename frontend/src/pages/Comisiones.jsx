@@ -54,11 +54,12 @@ function CargaCatalogo({ onCargado }) {
     try {
       const libro = XLSX.read(await archivo.arrayBuffer(), { type: 'array' });
       const leido = filasDesdeLibro(XLSX, libro);
-      if (!leido) throw new Error('No encontré la pestaña CATALOGOS DE PLANES ni una hoja con TIPO y COM MENOR A 35.');
+      if (!leido) throw new Error('No encontré el catálogo: ni la pestaña CATALOGOS DE PLANES ni la tabla mensual (TIPO, hasta las 40, A partir de la venta 41, Consideración).');
       const r = await fetch(`${API}/api/comisiones/catalogo`, { method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify({ mes, filas: leido.filas }) });
       const b = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
-      setEstado({ tipo: 'ok', texto: `Catálogo ${b.data.mes} cargado: ${b.data.cargadas} planes con valor (${b.data.omitidas} filas sin valor omitidas).` });
+      const avisos = leido.avisos?.length ? ` Reglas aplicadas: ${leido.avisos.join(' · ')}.` : '';
+      setEstado({ tipo: 'ok', texto: `Catálogo ${b.data.mes} cargado: ${b.data.cargadas} planes con valor (${b.data.omitidas} filas sin valor omitidas).${avisos}` });
       leerMeses(); onCargado?.();
     } catch (e) { setEstado({ tipo: 'error', texto: e.message }); }
     finally { setCargando(false); }
@@ -70,7 +71,7 @@ function CargaCatalogo({ onCargado }) {
       <label className="flex-1 text-xs font-bold text-slate-600">Excel del catálogo<input type="file" accept=".xlsx,.xls" onChange={(e) => setArchivo(e.target.files?.[0] || null)} className="mt-1 block w-full rounded-lg border px-3 py-1.5 text-sm font-normal" /></label>
       <button type="button" disabled={cargando} onClick={subir} className="rounded-lg bg-amber-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-amber-600 disabled:opacity-50">{cargando ? 'Cargando…' : 'Cargar catálogo'}</button>
     </div>
-    <p className="mt-2 text-[11px] text-slate-500">Sube el Excel con la pestaña CATALOGOS DE PLANES. Volver a cargar el mismo mes reemplaza el anterior (queda guardado como inactivo).</p>
+    <p className="mt-2 text-[11px] text-slate-500">Sube el Excel del mes (pestaña CATALOGOS DE PLANES o la tabla mensual de comisiones). Volver a cargar el mismo mes reemplaza el anterior (queda guardado como inactivo).</p>
     {estado.texto && <div className={`mt-3 rounded-lg p-2 text-sm font-semibold ${estado.tipo === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>{estado.texto}</div>}
   </details>;
 }

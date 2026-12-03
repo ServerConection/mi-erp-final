@@ -3,16 +3,17 @@ const assert = require('node:assert/strict')
 const { crearMovedorEtapas } = require('../src/services/automarcadorEtapas.service')
 const svc = require('../src/services/automarcadorBitrix.service')
 
-function bitrixFalso({ stage = 'C5:NEW', campoTipo = 'enumeration' } = {}) {
+function bitrixFalso({ stage = 'C5:NEW', campoTipo = 'enumeration', categoria = '5' } = {}) {
   const llamadas = []
   const fn = async (metodo, params) => {
     llamadas.push({ metodo, params })
-    if (metodo === 'crm.deal.get') return { result: { ID: params.id, CATEGORY_ID: '5', STAGE_ID: stage } }
+    if (metodo === 'crm.deal.get') return { result: { ID: params.id, CATEGORY_ID: categoria, STAGE_ID: stage } }
     if (metodo === 'crm.dealcategory.stage.list') return { result: [
       { STATUS_ID: 'C5:NEW', NAME: 'CONTACTO NUEVO' },
       { STATUS_ID: 'C5:LOSE', NAME: 'DESCARTE' },
       { STATUS_ID: 'C5:UC_PEND', NAME: 'PENDIENTE CIERRE' },
       { STATUS_ID: 'C5:UC_NC', NAME: 'VOLVER A LLAMAR NO CONTESTA' },
+      { STATUS_ID: 'C51:UC_PEND', NAME: 'GESTION DIARIA/ PENDIENTE CIERRE' },
     ] }
     if (metodo === 'crm.deal.fields') return { result: {
       TITLE: { type: 'string', title: 'Nombre' },
@@ -112,10 +113,20 @@ test('si Bitrix falla, la tipificación queda y el asesor ve el motivo', async (
   assert.match(r.data.etapa_msg, /no existe en el embudo/)
 })
 
-test('Velsa: tipifica pero no mueve etapa', async () => {
-  let llamado = false
+test('Velsa: tipifica y mueve etapa', async () => {
+  const movidos = []
   const r = await tipificarComo({ item_id: 5, tipificacion: 'Contrata' },
-    { db: dbTip('VELSA'), movedor: { mover: async () => { llamado = true } } })
-  assert.equal(llamado, false)
-  assert.equal(r.data.etapa_ok, null)
+    { db: dbTip('VELSA'), movedor: { mover: async (a) => { movidos.push(a); return { etapa: 'GESTION DIARIA/ PENDIENTE CIERRE' } } } })
+  assert.deepEqual(movidos, [{ dealId: '718509', etapa: 'PENDIENTE CIERRE', razon: null }])
+  assert.equal(r.data.etapa_ok, true)
+})
+
+test('Velsa categoría 51: usa pendiente cierre propio y envía rechazos a DESCARTE', async () => {
+  const pendiente = bitrixFalso({ categoria: '51' })
+  await crearMovedorEtapas({ bitrix: pendiente.fn }).mover({ dealId: '7', etapa: 'PENDIENTE CIERRE' })
+  assert.equal(pendiente.llamadas.find(l => l.metodo === 'crm.deal.update').params.fields.STAGE_ID, 'C51:UC_PEND')
+
+  const rechazo = bitrixFalso({ categoria: '51' })
+  await crearMovedorEtapas({ bitrix: rechazo.fn }).mover({ dealId: '8', etapa: 'OTRO PROVEEDOR' })
+  assert.equal(rechazo.llamadas.find(l => l.metodo === 'crm.deal.update').params.fields.STAGE_ID, 'C5:LOSE')
 })

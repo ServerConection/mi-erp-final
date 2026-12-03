@@ -9,6 +9,13 @@
  * IDs fijos en el código: si cambian en Bitrix, el ERP los toma solo.
  */
 const CACHE_MS = 10 * 60 * 1000
+const MAPEO_VELSA_51 = {
+  'pendiente cierre': 'GESTION DIARIA/ PENDIENTE CIERRE',
+  'desiste de compra': 'DESCARTE',
+  'no interesa costo plan': 'DESCARTE',
+  'mantiene proveedor': 'DESCARTE',
+  'otro proveedor': 'DESCARTE',
+}
 
 const normalizar = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/[^a-z0-9ñ\s]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -54,12 +61,13 @@ function crearMovedorEtapas({ bitrix = (...a) => require('./bitrix.service').bit
     if (!/^\d+$/.test(id)) throw new Error('La llamada no tiene negociación de Bitrix')
     const deal = (await bitrix('crm.deal.get', { id }))?.result
     if (!deal) throw new Error(`No existe la negociación #${id} en Bitrix`)
-    const destino = (await etapas(deal.CATEGORY_ID)).find(e => normalizar(e.nombre) === normalizar(etapa))
+    const etapaDestino = String(deal.CATEGORY_ID) === '51' ? (MAPEO_VELSA_51[normalizar(etapa)] || etapa) : etapa
+    const destino = (await etapas(deal.CATEGORY_ID)).find(e => normalizar(e.nombre) === normalizar(etapaDestino))
     if (!destino) throw new Error(`La etapa "${etapa}" no existe en el embudo de esta negociación`)
 
     const fields = {}
     if (deal.STAGE_ID !== destino.id) fields.STAGE_ID = destino.id
-    if (normalizar(etapa) === 'descarte' && razon) {
+    if (normalizar(etapaDestino) === 'descarte' && razon) {
       const c = await campoRazonDescarte()
       if (!c.codigo) throw new Error('No se encontró el campo "Razón Descarte" en Bitrix')
       if (c.tipo === 'enumeration') {

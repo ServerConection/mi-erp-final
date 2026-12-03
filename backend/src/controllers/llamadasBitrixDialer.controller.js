@@ -93,7 +93,7 @@ function crearDialerController({ bitrixApp, db, portalUrl, now = () => Date.now(
     tipificar: responder(async (req) => {
       const r = await svc.tipificar(req.asesor.usuarioId, req.body || {}, db)
       if (!r.etapa) return r
-      if (String(r.empresa || '').toUpperCase() !== 'NOVONET') return { ...r, etapa_ok: null, etapa_msg: 'Tipificado (el cambio de etapa aplica solo en Novonet)' }
+      if (!['NOVONET', 'VELSA'].includes(String(r.empresa || '').toUpperCase())) return { ...r, etapa_ok: null, etapa_msg: 'Tipificado (el cambio de etapa no aplica para esta empresa)' }
       if (!r.deal_id) return { ...r, etapa_ok: null, etapa_msg: 'Tipificado (la llamada no tiene negociación)' }
       try {
         const m = await movedor.mover({ dealId: r.deal_id, etapa: r.etapa, razon: r.razon })

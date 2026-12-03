@@ -112,12 +112,78 @@ export function filasDesdeCatalogoPlanes(matriz) {
     }));
 }
 
+// Formato mensual (desde nov-2026): bloques por tipo con columnas
+// "hasta las 40" o "COMISION <MES>" (t1), "A partir de la venta 41" (t2), Bono TC y Consideración.
+// Tercera edad viene como "ADULTO MAYOR" y trae un solo valor (t2 = t1).
+const TIPO_MES = (v) => { const t = norm(v); return t === 'ADULTO MAYOR' ? 'TERCERA EDAD' : t; };
+const esColT1 = (x) => x.startsWith('HASTA LAS') || (x.startsWith('COMISION') && x !== 'COMISION');
+
+// Reglas fijas del pie del Excel ("REGLAS"): mandan sobre la columna Consideración.
+//  - HOME 150 y 600: comisión (no juegan en el asegurado).
+//  - PRO 250: comisión.
+//  - Tercera edad 750/900/1000/1200: comisión; 150/200/400/600: no vender.
+const REGLA_FIJA = {
+  'HOME|150': 'Comision', 'HOME|600': 'Comision', 'PRO|250': 'Comision',
+  'TERCERA EDAD|750': 'Comision', 'TERCERA EDAD|900': 'Comision', 'TERCERA EDAD|1000': 'Comision', 'TERCERA EDAD|1200': 'Comision',
+  'TERCERA EDAD|150': 'No vender', 'TERCERA EDAD|200': 'No vender', 'TERCERA EDAD|400': 'No vender', 'TERCERA EDAD|600': 'No vender',
+};
+
+export function filasDesdeTablaMensual(matriz) {
+  let cab = null;
+  const grupos = new Map();
+  for (const fila of matriz) {
+    const h = (fila || []).map(norm);
+    if (h.includes('CONSIDERACION') && h.some(esColT1) && !h.includes('CONDICION')) {
+      const iTipo = h.findIndex((x) => x.startsWith('TIPO'));
+      cab = {
+        tipo: iTipo,
+        plan: h.findIndex((x, i) => i > iTipo && (x === 'PLAN' || x === 'PLANES CASA')),
+        t1: h.findIndex(esColT1),
+        t2: h.findIndex((x) => x.startsWith('A PARTIR DE')),
+        bono: h.indexOf('BONO TC'),
+        cons: h.indexOf('CONSIDERACION'),
+      };
+      continue;
+    }
+    if (!cab || cab.tipo < 0 || cab.plan < 0 || cab.t1 < 0) continue;
+    const tipo = TIPO_MES(fila?.[cab.tipo]);
+    const velocidad = velocidadDesdeTexto(fila?.[cab.plan]);
+    const t1 = numero(fila?.[cab.t1]);
+    if (!TIPOS.has(tipo) || !velocidad || t1 === null) continue;
+    const t2 = cab.t2 >= 0 ? numero(fila?.[cab.t2]) : null;
+    const k = `${tipo}|${velocidad}`;
+    if (!grupos.has(k)) grupos.set(k, { tipo, velocidad, t1, t2: t2 ?? t1, bono: null, cons: {} });
+    const g = grupos.get(k);
+    const bono = cab.bono >= 0 ? numero(fila?.[cab.bono]) : null;
+    if (bono !== null) g.bono = Math.max(g.bono ?? 0, bono);
+    const cons = cab.cons >= 0 ? String(fila?.[cab.cons] ?? '').trim() : '';
+    if (cons) g.cons[cons] = (g.cons[cons] || 0) + 1;
+  }
+  if (!grupos.size) return null;
+  const avisos = [];
+  const filas = [...grupos.values()].map((g) => {
+    const delExcel = Object.entries(g.cons).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    const k = `${g.tipo}|${g.velocidad}`;
+    const categoria = REGLA_FIJA[k] || delExcel;
+    if (REGLA_FIJA[k] && norm(delExcel) !== norm(REGLA_FIJA[k])) avisos.push(`${g.tipo} ${g.velocidad}: el Excel dice "${delExcel || '—'}", se aplica la regla "${REGLA_FIJA[k]}"`);
+    return {
+      tipo: g.tipo, velocidad: g.velocidad, plan: `${g.tipo} ${g.velocidad} Mbps`, servicios: '',
+      com_t1: g.t1, com_t2: g.t2, com_t3: null, bono_tc: g.bono, categoria,
+    };
+  });
+  return { filas, avisos };
+}
+
 export function filasDesdeLibro(XLSX, libro) {
   const matrices = libro.SheetNames.map((nombre) => [nombre,
     XLSX.utils.sheet_to_json(libro.Sheets[nombre], { header: 1, defval: null, raw: true })]);
   for (const [nombre, matriz] of matrices) {
     const filas = filasDesdeCatalogoPlanes(matriz);
     if (filas?.length) return { hoja: nombre, filas, formato: 'CATALOGOS DE PLANES' };
+  }
+  for (const [nombre, matriz] of matrices) {
+    const r = filasDesdeTablaMensual(matriz);
+    if (r?.filas?.length) return { hoja: nombre, filas: r.filas, avisos: r.avisos, formato: 'MENSUAL' };
   }
   for (const [nombre, matriz] of matrices) {
     const filas = filasDesdeMatriz(matriz);

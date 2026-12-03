@@ -264,6 +264,68 @@ app.get('/archivo/:carpeta/:archivo', verificarApiKey, (req, res) => {
     .pipe(res);
 });
 
+// ─── Medios de chat de WhatsApp (archivados desde erp-wabot) ────────────────
+// El backend sube aquí las fotos/audios/documentos de chat viejos para liberar
+// el disco de Render. Se guardan con el MISMO nombre que tenían allá
+// (in-<ms>-<n>.<ext> / out-…) en storage/wa_uploads, para poder pedirlos luego.
+const WA_DIR = path.join(STORAGE_DIR, 'wa_uploads');
+const NOMBRE_WA = /^(in|out)-\d+-\d+\.[a-z0-9]{1,8}$/i;
+const MAX_WA_BYTES = 100 * 1024 * 1024;
+const MIME_WA = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.pdf': 'application/pdf', '.ogg': 'audio/ogg', '.opus': 'audio/ogg',
+  '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime', '.3gp': 'video/3gpp',
+};
+
+function rutaWa(nombre) {
+  if (!NOMBRE_WA.test(nombre || '')) return null;
+  const ruta = path.join(WA_DIR, nombre);
+  return dentroDelAlmacen(ruta) ? ruta : null;
+}
+
+app.put('/wa/:archivo', verificarApiKey,
+  express.raw({ type: '*/*', limit: MAX_WA_BYTES }),
+  (req, res) => {
+    const ruta = rutaWa(req.params.archivo);
+    if (!ruta) return res.status(400).json({ success: false, error: 'Nombre de archivo inválido' });
+    const buf = req.body;
+    if (!Buffer.isBuffer(buf) || buf.length === 0) {
+      return res.status(400).json({ success: false, error: 'Archivo vacío' });
+    }
+    try {
+      fs.mkdirSync(WA_DIR, { recursive: true });
+      try {
+        fs.writeFileSync(ruta, buf, { flag: 'wx', mode: 0o600 });
+      } catch (e) {
+        // Ya existía (reintento): se acepta solo si es el mismo tamaño.
+        if (e.code !== 'EEXIST') throw e;
+        const previo = fs.statSync(ruta).size;
+        if (previo !== buf.length) {
+          return res.status(409).json({ success: false, error: 'Ya existe con otro tamaño' });
+        }
+      }
+      res.json({ success: true, archivo: req.params.archivo, bytes: fs.statSync(ruta).size });
+    } catch (e) {
+      console.error('[STORAGE] wa upload:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudo guardar el archivo' });
+    }
+  });
+
+app.get('/wa/:archivo', verificarApiKey, (req, res) => {
+  const ruta = rutaWa(req.params.archivo);
+  if (!ruta) return res.status(400).json({ success: false, error: 'Nombre de archivo inválido' });
+  let st;
+  try { st = fs.lstatSync(ruta); } catch { return res.status(404).json({ success: false, error: 'Archivo no encontrado' }); }
+  if (!st.isFile()) return res.status(404).json({ success: false, error: 'Archivo no encontrado' });
+  const ext = path.extname(ruta).toLowerCase();
+  res.set('Content-Type', MIME_WA[ext] || 'application/octet-stream');
+  res.set('Content-Length', String(st.size));
+  fs.createReadStream(ruta)
+    .on('error', () => { if (!res.headersSent) res.status(500).end(); })
+    .pipe(res);
+});
+
 // 404 explícito para cualquier otra ruta
 app.use((req, res) => res.status(404).json({ success: false, error: 'Endpoint no encontrado' }));
 

@@ -3719,13 +3719,25 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
                                     value={detail?.plan_contratado_final || ""}
                                     disabled={!segmentoPlanDetalle}
                                     onChange={(e) => {
-                                      const seleccion = opcionesPlanDetalle.find((plan) => plan.valor === e.target.value);
+                                      const nuevoPlan = e.target.value;
+                                      const seleccion = opcionesPlanDetalle.find((plan) => plan.valor === nuevoPlan);
+                                      const empaquetados = catalogoPlanes
+                                        .filter((item) => {
+                                          const tipo = String(item?.tipo_plan || "").trim();
+                                          const plan = String(item?.plan_base || "").trim();
+                                          return `${tipo} — ${plan}` === nuevoPlan;
+                                        })
+                                        .map((item) => String(item?.empaquetado || "").trim())
+                                        .filter(Boolean);
+                                      const empaquetadosUnicos = [...new Map(
+                                        empaquetados.map((valor) => [valor.toUpperCase(), valor])
+                                      ).values()];
                                       setDetail((prev) => ({
                                         ...prev,
-                                        plan_contratado_final: e.target.value,
+                                        plan_contratado_final: nuevoPlan,
                                         plan_contratado: segmentoPlanDetalle || "",
                                         velocidad_plan: seleccion?.velocidad || "",
-                                        servicios_digitales: "",
+                                        servicios_digitales: empaquetadosUnicos.length === 1 ? empaquetadosUnicos[0] : "",
                                       }));
                                     }}
                                     style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #dbe4f0", fontSize: 12, background: "#fff", cursor: segmentoPlanDetalle ? "pointer" : "not-allowed" }}
@@ -3738,9 +3750,10 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
                                 </div>
                               ) : field === "servicios_digitales" ? (
                                 (() => {
-                                  const empaquetadoActual = String(
-                                    detail?.servicios_digitales || detailOriginal?.servicios_digitales || ""
-                                  ).trim();
+                                  // El select debe reflejar el estado editable real. Usar el
+                                  // original como fallback mostraba un valor que ya estaba vacío
+                                  // en `detail`, por lo que al guardar se eliminaba silenciosamente.
+                                  const empaquetadoActual = String(detail?.servicios_digitales || "").trim();
                                   const opcionesVisibles = opcionesEmpaquetadoDetalle.some(
                                     // El navegador compara el value del option
                                     // exactamente (incluida la capitalización).

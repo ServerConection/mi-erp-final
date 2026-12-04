@@ -16,6 +16,7 @@ const fechaHora = (v) => (v ? new Date(v).toLocaleString("es-EC", { timeZone: "A
 // ─── Hook de alertas (lo usa Registros) ─────────────────────────────────────
 export function useAlertasInformeNetlife() {
   const [alertas, setAlertas] = useState({});
+  const [biometrico, setBiometrico] = useState({});
   const [carga, setCarga] = useState(null);
   const recargar = useCallback(async () => {
     try {
@@ -23,13 +24,14 @@ export function useAlertasInformeNetlife() {
       const json = await res.json();
       if (!json.success) return;
       setAlertas(json.data?.alertas || {});
+      setBiometrico(json.data?.biometrico || {});
       setCarga(json.data?.carga || null);
     } catch {
       // Sin informe o sin red: la tabla funciona igual, solo sin alertas.
     }
   }, []);
   useEffect(() => { recargar(); }, [recargar]);
-  return { alertas, carga, recargar };
+  return { alertas, biometrico, carga, recargar };
 }
 
 // ─── Modal con el detalle de lo que no cuadra ───────────────────────────────

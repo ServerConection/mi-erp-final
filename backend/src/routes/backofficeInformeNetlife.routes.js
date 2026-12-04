@@ -158,12 +158,13 @@ router.get('/alertas', async (_req, res) => {
     const c = await ultimaCarga();
     if (!c) return res.json({ success: true, data: { carga: null, alertas: {}, logins_sin_erp: [] } });
     const registros = await registrosErpPorLogins(loginsDelInforme(c));
-    const { alertasPorId, logsSinErp } = svc.calcularAlertas(c, registros);
+    const { alertasPorId, biometricoPorId, logsSinErp } = svc.calcularAlertas(c, registros);
     res.json({
       success: true,
       data: {
         carga: { id: c.id, fecha_corte: c.fecha_corte, cargado_en: c.cargado_en, archivo: c.archivo },
         alertas: alertasPorId,
+        biometrico: biometricoPorId,
         logins_sin_erp: logsSinErp,
       },
     });

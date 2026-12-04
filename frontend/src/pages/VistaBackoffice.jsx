@@ -7,6 +7,7 @@ import { colorDeValor } from "../utils/coloresBackoffice";
 import { filtrarRegistrosBackoffice } from "../utils/filtrosBackoffice";
 import { getSocketCompartido } from "../utils/socketCompartido";
 import WaInbox from "./WaInbox";
+import ModuloInformeNetlife, { useAlertasInformeNetlife, ModalAlertaRegistro } from "./BackofficeInformeNetlife";
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -2032,7 +2033,7 @@ function opcionesEditorCelda(campo, row) {
 
 const OPCIONES_TAMANO_PAGINA = [50, 100, 200, 500];
 
-const TablaRegistros = memo(function TablaRegistros({ loading, rows, headers, onGuardarCelda, onVerDetalle, puedeEditar = false, fondoFila = null }) {
+const TablaRegistros = memo(function TablaRegistros({ loading, rows, headers, onGuardarCelda, onVerDetalle, puedeEditar = false, fondoFila = null, alertasPorId = null, onVerAlerta = null }) {
   // Paginación en el navegador: solo se pintan las filas de la página actual.
   // Con más de 10.000 registros, pintar todo bloqueaba la pantalla.
   const [pagina, setPagina] = useState(1);
@@ -2263,7 +2264,9 @@ const TablaRegistros = memo(function TablaRegistros({ loading, rows, headers, on
             <tbody>
               {filasPagina.map((row) => {
                 const filaSeleccionada = seleccionadas.has(String(row.id));
-                const fondoBase = fondoFila?.(row) || "#fff";
+                const alertasFila = alertasPorId?.[row.id] || alertasPorId?.[String(row.id)] || null;
+                // Amarillo discreto cuando el informe Netlife no cuadra con el registro.
+                const fondoBase = fondoFila?.(row) || (alertasFila?.length ? "#fefce8" : "#fff");
                 return (
                   <tr key={row.id} style={{ background: filaSeleccionada ? "#ecfdf5" : fondoBase, boxShadow: filaSeleccionada ? "inset 0 0 0 1px #bbf7d0" : "none" }}>
                     {headers.map((h) => {
@@ -2305,6 +2308,33 @@ const TablaRegistros = memo(function TablaRegistros({ loading, rows, headers, on
                               <span aria-hidden="true">👁</span>
                               Ver
                             </button>
+                            {alertasFila?.length > 0 && onVerAlerta && (
+                              <button
+                                type="button"
+                                title={`${alertasFila.length} alerta(s) del informe Netlife`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onVerAlerta(row, alertasFila);
+                                }}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 4,
+                                  marginLeft: 6,
+                                  background: "#fef3c7",
+                                  color: "#b45309",
+                                  border: "1px solid #fcd34d",
+                                  borderRadius: 8,
+                                  padding: "6px 8px",
+                                  fontSize: 11,
+                                  fontWeight: 800,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <span aria-hidden="true">⚠</span>
+                                Ver alerta ({alertasFila.length})
+                              </button>
+                            )}
                           </td>
                         );
                       }
@@ -2474,7 +2504,9 @@ const TablaRegistros = memo(function TablaRegistros({ loading, rows, headers, on
   anterior.puedeEditar === siguiente.puedeEditar &&
   anterior.onGuardarCelda === siguiente.onGuardarCelda &&
   anterior.onVerDetalle === siguiente.onVerDetalle &&
-  anterior.fondoFila === siguiente.fondoFila
+  anterior.fondoFila === siguiente.fondoFila &&
+  anterior.alertasPorId === siguiente.alertasPorId &&
+  anterior.onVerAlerta === siguiente.onVerAlerta
 );
 
 // ── Estado inicial de los filtros (las claves son los query params del API) ──
@@ -2719,6 +2751,11 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
   const [detailOriginal, setDetailOriginal] = useState({});
   const [reafirmarEstadoNetlife, setReafirmarEstadoNetlife] = useState(false);
   const [paginaTabla, setPaginaTabla] = useState(1);
+  // Alertas del informe diario Netlife (cruce por login).
+  const { alertas: alertasInforme, carga: cargaInforme } = useAlertasInformeNetlife();
+  const [filtroAlertas, setFiltroAlertas] = useState("");
+  const [alertaAbierta, setAlertaAbierta] = useState(null);
+  const verAlerta = useCallback((row, lista) => setAlertaAbierta({ row, lista }), []);
   const solicitudDetalleRef = useRef(0);
   const campoDetallePendienteRef = useRef(null);
   const FILAS_POR_PAGINA = 200;
@@ -3433,11 +3470,16 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
   // Todos los registros permanecen disponibles para exportar y actualizar,
   // pero React solo construye 200 filas a la vez. Esto evita montar decenas
   // de miles de nodos DOM y mantiene fluido el scroll y la ediciÃ³n.
-  const totalPaginasTabla = Math.max(1, Math.ceil(rows.length / FILAS_POR_PAGINA));
+  const rowsVista = useMemo(() => {
+    if (!filtroAlertas) return rows;
+    const conAlerta = (r) => (alertasInforme[r.id] || alertasInforme[String(r.id)] || []).length > 0;
+    return rows.filter((r) => (filtroAlertas === "SI" ? conAlerta(r) : !conAlerta(r)));
+  }, [rows, filtroAlertas, alertasInforme]);
+  const totalPaginasTabla = Math.max(1, Math.ceil(rowsVista.length / FILAS_POR_PAGINA));
   const rowsPagina = useMemo(() => {
     const inicio = (paginaTabla - 1) * FILAS_POR_PAGINA;
-    return rows.slice(inicio, inicio + FILAS_POR_PAGINA);
-  }, [rows, paginaTabla]);
+    return rowsVista.slice(inicio, inicio + FILAS_POR_PAGINA);
+  }, [rowsVista, paginaTabla]);
 
   useEffect(() => {
     setPaginaTabla((pagina) => Math.min(pagina, totalPaginasTabla));
@@ -3535,6 +3577,12 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
                       onChange={(v) => setFiltro("terceraEdad", v)}
                       opciones={opciones.terceraEdad}
                     />
+                    <CampoSelect
+                      label={`Alertas${cargaInforme ? ` (informe ${cargaInforme.fecha_corte})` : ""}`}
+                      valor={filtroAlertas}
+                      onChange={(v) => { setFiltroAlertas(v); setPaginaTabla(1); }}
+                      opciones={["SI", "NO"]}
+                    />
                   </div>
 
                   <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -3564,7 +3612,7 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
 
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", background: "#fff", borderBottom: "1px solid #e5e7eb" }}>
                   <span style={{ fontSize: 12, color: "#64748b", fontWeight: 600 }}>
-                    {tableHeaders.length} columnas · {rows.length} registros
+                    {tableHeaders.length} columnas · {rowsVista.length} registros
                     <span style={{ color: "#94a3b8" }}> · desplázate horizontalmente para ver el resto</span>
                   </span>
                 </div>
@@ -3582,8 +3630,18 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
                   onGuardarCelda={guardarCelda}
                   onVerDetalle={fetchDetail}
                   puedeEditar={puedeEditar}
+                  alertasPorId={alertasInforme}
+                  onVerAlerta={verAlerta}
                 />
-                {!loading && rows.length > FILAS_POR_PAGINA && (
+                {alertaAbierta && (
+                  <ModalAlertaRegistro
+                    row={alertaAbierta.row}
+                    alertas={alertaAbierta.lista}
+                    carga={cargaInforme}
+                    onCerrar={() => setAlertaAbierta(null)}
+                  />
+                )}
+                {!loading && rowsVista.length > FILAS_POR_PAGINA && (
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, padding: 12, borderTop: "1px solid #e5e7eb", background: "#f8fafc" }}>
                     <button type="button" disabled={paginaTabla <= 1} onClick={() => setPaginaTabla((p) => Math.max(1, p - 1))} style={{ padding: "7px 12px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: paginaTabla <= 1 ? "not-allowed" : "pointer" }}>
                       Anterior
@@ -4244,6 +4302,15 @@ const SUBMODULOS = [
     descripcion: "Seguimiento operativo de casos técnicos previos a la instalación.",
     color: "#0891b2",
     fondo: "#cffafe",
+    listo: true,
+  },
+  {
+    id: "informe-netlife",
+    nombre: "Informe Netlife",
+    icono: "📥",
+    descripcion: "Carga diaria del informe de ventas Netlife: alertas por login y reporte de cartera en mora.",
+    color: "#d97706",
+    fondo: "#fef3c7",
     listo: true,
   },
   {
@@ -8973,6 +9040,10 @@ export default function VistaBackoffice() {
         empresa={empresa} onCambiarEmpresa={setEmpresa}
       />
     );
+  }
+
+  if (sub.id === "informe-netlife") {
+    return <ModuloInformeNetlife onVolver={volver} />;
   }
 
   if (sub.id === "reporte-gestion") {

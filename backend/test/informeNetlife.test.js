@@ -1,0 +1,48 @@
+// node --test test/informeNetlife.test.js
+const test = require('node:test');
+const assert = require('node:assert');
+const svc = require('../src/services/informeNetlife.service');
+
+const informe = {
+  bruta: [
+    { login: 'md-a1', estado: 'Activo', plan: 'PRO GI INITIAL 550MBPS NA.NA', tipo_plan: 'PRO', forma_pago: 'EFECTIVO' },
+    { login: 'md-b1', estado: 'Rechazada', plan: 'GI 500MBPS', tipo_plan: 'HOME', forma_pago: 'EFECTIVO' },
+    { login: 'md-b1', estado: 'Activo', plan: 'GI ENTRY 750MBPS', tipo_plan: 'HOME', forma_pago: 'DEBITO CTA AHORRO' },
+    { login: 'md-c1', estado: 'Rechazada', plan: 'X 900MBPS', tipo_plan: 'HOME', forma_pago: 'TARJETA' },
+    { login: 'md-c1', estado: 'Anulado', plan: 'X 900MBPS', tipo_plan: 'HOME', forma_pago: 'TARJETA' },
+  ],
+  adc: [{ login: 'md-a1', fecha_activa: '2026-11-26' }, { login: 'md-b1', fecha_activa: '2026-11-19' }],
+  incorte: [{ login: 'md-d1', saldo_fac: 30, saldo_total: 30, facturas_saldo: 2, fecha_incorte: '2026-11-30' }],
+};
+
+test('registro que cuadra no tiene alertas', () => {
+  const { alertasPorId } = svc.calcularAlertas(informe, [
+    { id: 1, netlife_login: 'MD-A1 ', netlife_estatus_real: 'ACTIVO', plan_contratado: 'PRO', velocidad_plan: '550 MBPS', forma_pago: 'EFECTIVO', fecha_activacion: '2026-11-26' },
+  ]);
+  assert.deepStrictEqual(alertasPorId, {});
+});
+
+test('login duplicado: se ignora la fila rechazada y se valida la activa', () => {
+  const { alertasPorId } = svc.calcularAlertas(informe, [
+    { id: 2, netlife_login: 'md-b1', netlife_estatus_real: 'ACTIVO', plan_contratado: 'HOGAR', velocidad_plan: '750 MBPS', forma_pago: 'CUENTA AHORROS', fecha_activacion: '2026-11-18' },
+  ]);
+  assert.deepStrictEqual(alertasPorId[2].map((a) => a.campo), ['FECHA ACTIVACIÓN']);
+});
+
+test('duplicado todo caído acepta RECHAZADO o ANULADO', () => {
+  const { alertasPorId } = svc.calcularAlertas(informe, [{ id: 3, netlife_login: 'md-c1', netlife_estatus_real: 'ANULADO' }]);
+  assert.strictEqual(alertasPorId[3], undefined);
+});
+
+test('incorte genera alerta', () => {
+  const { alertasPorId } = svc.calcularAlertas(informe, [{ id: 4, netlife_login: 'md-d1', netlife_estatus_real: 'ACTIVO' }]);
+  assert.strictEqual(alertasPorId[4][0].tipo, 'INCORTE');
+});
+
+test('reporte de cartera por tramos', () => {
+  const r = svc.reporteCartera(informe.incorte, ['2026-01-01', '2026-11-01'], '2026-12-03');
+  assert.strictEqual(r.tramos[0].clientes, 1); // 2 facturas = 60 días
+  assert.strictEqual(r.tramos[0].ventas_activas, 1);
+  assert.strictEqual(r.tramos[1].clientes, 0);
+  assert.strictEqual(r.resumen.saldo_facturado, 30);
+});

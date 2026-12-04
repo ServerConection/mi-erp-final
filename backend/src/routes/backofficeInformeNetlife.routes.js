@@ -72,7 +72,7 @@ async function registrosErpPorLogins(logins) {
   if (!logins.length) return [];
   const { rows } = await pool.query(`
     SELECT id, distribuidor_autorizado AS empresa, netlife_login, netlife_estatus_real, plan_contratado,
-           plan_contratado_final, velocidad_plan, forma_pago,
+           plan_contratado_final, velocidad_plan, forma_pago, beneficios_de_ley, aplica_descuento_3ra_edad,
            public.parse_fecha_flex(fecha_activacion_netlife::text)::text AS fecha_activacion
       FROM envios_ventas
      WHERE LOWER(TRIM(netlife_login)) = ANY($1::text[])`, [logins]);

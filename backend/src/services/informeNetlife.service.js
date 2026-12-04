@@ -59,6 +59,16 @@ function aFechaISO(v) {
   return null;
 }
 
+// AÑO / MES ('NOV') / DÍA → 'YYYY-MM-DD' (para ordenar duplicados por fecha)
+const MESES = { ENE: 1, JAN: 1, FEB: 2, MAR: 3, ABR: 4, APR: 4, MAY: 5, JUN: 6, JUL: 7, AGO: 8, AUG: 8, SEP: 9, SET: 9, OCT: 10, NOV: 11, DIC: 12, DEC: 12 };
+function fechaBruta(anio, mes, dia) {
+  const m = MESES[norm(mes).slice(0, 3)] || Number(mes) || 0;
+  const a = Number(anio) || 0;
+  const d = Number(dia) || 0;
+  if (!a || !m || !d) return '';
+  return `${a}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
 // ─── lectura del Excel ──────────────────────────────────────────────────────
 // Las hojas traen la fila 1 vacía y los encabezados en la fila 2.
 function leerHoja(wb, nombre) {
@@ -88,7 +98,8 @@ function leerInforme(buffer) {
     .filter((r) => txt(r.LOGIN))
     .map((r) => ({
       login: normLogin(r.LOGIN),
-      fecha: `${txt(r['AÑO'])}-${txt(r.MES)}-${txt(r['DÍA'])}`,
+      fecha: fechaBruta(r['AÑO'], r.MES, r['DÍA']),
+      tipo_descuento: txt(r['Tipo Descuento Venta']),
       plan: txt(r.PLAN),
       estado: txt(r.ESTADO_INFO_SERVICIO),
       tipo_plan: txt(r.TIPO_PLAN_NEGOCIO_1),
@@ -128,16 +139,20 @@ function leerInforme(buffer) {
   return { bruta, adc, incorte };
 }
 
-// Regla de duplicados: si un login sale varias veces, se descartan las filas
-// Rechazada/Anulado. Si todas son Rechazada/Anulado, se conserva la última.
-const ESTADOS_DESCARTABLES = new Set(['RECHAZADA', 'RECHAZADO', 'ANULADO', 'ANULADA']);
-const ESTADOS_CAIDOS = new Set([...ESTADOS_DESCARTABLES, 'ELIMINADO', 'ELIMINADA']);
+// Regla de duplicados (dic 2026): si un login sale varias veces se toma la
+// fila MÁS RECIENTE por fecha (AÑO/MES/DÍA), descartando antes las filas
+// Rechazada / Anulado / Eliminado cuando existe otra fila con otro estado.
+// Si todas están caídas, vale la más reciente (y se acepta cualquiera de sus estados).
+const ESTADOS_DESCARTABLES = new Set(['RECHAZADA', 'RECHAZADO', 'ANULADO', 'ANULADA', 'ELIMINADO', 'ELIMINADA']);
+const ESTADOS_CAIDOS = ESTADOS_DESCARTABLES;
 function depurarBruta(bruta) {
   const porLogin = new Map();
-  bruta.forEach((r) => {
+  bruta.forEach((r, i) => {
     if (!porLogin.has(r.login)) porLogin.set(r.login, []);
-    porLogin.get(r.login).push(r);
+    porLogin.get(r.login).push({ ...r, _orden: i });
   });
+  const masReciente = (filas) => filas.slice().sort((a, b) =>
+    String(a.fecha || '').localeCompare(String(b.fecha || '')) || a._orden - b._orden).pop();
   const resultado = new Map();
   let duplicados = 0;
   porLogin.forEach((filas, login) => {
@@ -145,11 +160,9 @@ function depurarBruta(bruta) {
     duplicados += 1;
     const validas = filas.filter((f) => !ESTADOS_DESCARTABLES.has(norm(f.estado)));
     if (validas.length) {
-      resultado.set(login, validas[validas.length - 1]);
+      resultado.set(login, masReciente(validas));
     } else {
-      // Todas caídas: vale cualquiera de los estados reportados.
-      const ultima = filas[filas.length - 1];
-      resultado.set(login, { ...ultima, estados_alternos: [...new Set(filas.map((f) => f.estado))] });
+      resultado.set(login, { ...masReciente(filas), estados_alternos: [...new Set(filas.map((f) => f.estado))] });
     }
   });
   return { porLogin: resultado, duplicados };
@@ -179,6 +192,9 @@ function estadosEsperados(estadoNetlife) {
   const n = norm(estadoNetlife);
   return EQUIV_ESTADO[n] || EQUIV_ESTADO[n.replace(/ /g, '')] || [n];
 }
+
+const esSi = (v) => ['SI', 'S', 'TRUE', '1'].includes(norm(v));
+const esTerceraEdadTexto = (v) => /(3 ?R?E?RA|TERCERA) EDAD|ADULTO MAYOR/.test(norm(v));
 
 function formaPagoCanonica(v) {
   const n = norm(v);
@@ -296,6 +312,22 @@ function calcularAlertas(informe, registros) {
           tipo: 'VENTA BRUTA', campo: 'FORMA DE PAGO',
           informe: b.forma_pago, erp: reg.forma_pago || '(vacío)',
           mensaje: `Forma de pago distinta: Netlife "${b.forma_pago}" vs ERP "${reg.forma_pago || 'vacío'}".`,
+        });
+      }
+
+      // Tercera edad: Netlife "Tipo Descuento Venta" = 3era edad resolución 07-2021
+      // vs ERP beneficios_de_ley = SI / aplica_descuento_3ra_edad = SI / plan de tercera edad.
+      const terceraInf = esTerceraEdadTexto(b.tipo_descuento);
+      const terceraErp = esSi(reg.beneficios_de_ley) || esSi(reg.aplica_descuento_3ra_edad)
+        || esTerceraEdadTexto(reg.plan_contratado_final) || esTerceraEdadTexto(reg.plan_contratado);
+      if (terceraInf !== terceraErp) {
+        agregar(reg.id, {
+          tipo: 'VENTA BRUTA', campo: 'TERCERA EDAD',
+          informe: b.tipo_descuento || '(sin descuento)',
+          erp: `Beneficios de ley: ${reg.beneficios_de_ley || 'vacío'} · 3ra edad: ${reg.aplica_descuento_3ra_edad || 'vacío'}`,
+          mensaje: terceraInf
+            ? 'Netlife registra descuento de 3era edad y el ERP no lo tiene como tercera edad.'
+            : 'El ERP marca tercera edad / beneficios de ley y Netlife no registra el descuento de 3era edad.',
         });
       }
       }

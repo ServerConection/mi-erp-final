@@ -1,5 +1,5 @@
 const { query } = require('../config/db')
-const { esMandoWabot, empresaVisibleWabot } = require('../shared/waAccesoEmpresa')
+const { esMandoWabot, empresaVisibleWabot, empresasVisiblesWabot } = require('../shared/waAccesoEmpresa')
 
 // Helpers de perfil
 // Perfiles "gerenciales" ven todas las líneas/chats de SU empresa (no de otras).
@@ -116,6 +116,34 @@ async function getOne(req, res) {
   }
 }
 
+// Usuarios a los que un administrador/supervisor puede asignar una línea al
+// crearla. El administrador ve todas las empresas; los mandos solo las suyas.
+async function owners(req, res) {
+  try {
+    if (!isAdmin(req) && !isSupervisor(req)) {
+      return res.status(403).json({ success: false, error: 'No autorizado para asignar líneas a otros usuarios' })
+    }
+    const params = []
+    let empresa = ''
+    if (!isAdmin(req)) {
+      params.push(empresasVisiblesWabot(req.user))
+      empresa = ` AND UPPER(BTRIM(COALESCE(empresa, ''))) = ANY($1::text[])`
+    }
+    const result = await query(
+      `SELECT id, usuario, TRIM(CONCAT(nombres, ' ', apellidos)) AS nombre_completo,
+              UPPER(BTRIM(COALESCE(empresa, ''))) AS empresa
+         FROM usuarios
+        WHERE UPPER(BTRIM(COALESCE(activo, ''))) = 'SI'
+          AND UPPER(BTRIM(COALESCE(perfil, ''))) IN ('ASESOR', 'USUARIO')${empresa}
+        ORDER BY empresa, nombre_completo, usuario`,
+      params
+    )
+    res.json({ success: true, data: result.rows })
+  } catch (err) {
+    res.status(500).json({ success: false, error: (process.env.NODE_ENV === 'production' ? 'Error interno del servidor' : err.message) })
+  }
+}
+
 // Cupo de líneas por usuario (1 línea = 1 número por asesor).
 // AJUSTE 2026-08-13 (a pedido de gerencia): los perfiles gerenciales
 // (SUPERVISOR, GERENCIA, ANALISTA) ya NO están limitados a 1 línea — pueden
@@ -163,15 +191,48 @@ function lineaLlevaProxy(nombre) {
 // ADMINISTRADOR: sin límite · Resto: solo si no tiene ninguna línea propia.
 async function create(req, res) {
   try {
-    if (!isAdmin(req) && !isSupervisor(req)) {
+    const solicitado = req.body?.owner_user_id
+    let propietarioId = req.user.id
+    let propietario = { id: req.user.id, perfil: req.user.perfil, empresa: req.user.empresa }
+    if (solicitado !== undefined && solicitado !== null && solicitado !== '') {
+      const idSolicitado = Number(solicitado)
+      if (!Number.isInteger(idSolicitado) || idSolicitado < 1) {
+        return res.status(400).json({ success: false, error: 'Asesor inválido' })
+      }
+      if (idSolicitado !== Number(req.user.id) && !isAdmin(req) && !isSupervisor(req)) {
+        return res.status(403).json({ success: false, error: 'No autorizado para asignar líneas a otro usuario' })
+      }
+      const params = [idSolicitado]
+      let empresa = ''
+      if (!isAdmin(req)) {
+        params.push(empresasVisiblesWabot(req.user))
+        empresa = ` AND UPPER(BTRIM(COALESCE(empresa, ''))) = ANY($2::text[])`
+      }
+      const destino = await query(
+        `SELECT id, perfil, empresa FROM usuarios
+          WHERE id = $1 AND UPPER(BTRIM(COALESCE(activo, ''))) = 'SI'
+            AND UPPER(BTRIM(COALESCE(perfil, ''))) IN ('ASESOR', 'USUARIO')${empresa}`,
+        params
+      )
+      if (!destino.rows.length) {
+        return res.status(403).json({ success: false, error: 'El asesor no existe, está inactivo o pertenece a otra empresa' })
+      }
+      propietario = destino.rows[0]
+      propietarioId = Number(propietario.id)
+    }
+
+    const perfilPropietario = String(propietario.perfil || '').trim().toUpperCase()
+    if (['ASESOR', 'USUARIO'].includes(perfilPropietario) || (!isAdmin(req) && !isSupervisor(req))) {
       const propias = await query(
         'SELECT COUNT(*)::int AS total FROM lines WHERE created_by = $1 AND deleted_at IS NULL',
-        [req.user.id]
+        [propietarioId]
       )
       if ((propias.rows[0]?.total || 0) >= MAX_LINEAS_POR_USUARIO) {
         return res.status(403).json({
           success: false,
-          error: 'Ya tienes una línea asignada. Si necesitas otra, solicítala a un administrador.'
+          error: propietarioId === Number(req.user.id)
+            ? 'Ya tienes una línea asignada. Si necesitas otra, solicítala a un administrador.'
+            : 'El asesor seleccionado ya tiene una línea asignada.'
         })
       }
     }
@@ -276,14 +337,14 @@ async function create(req, res) {
            created_by = $4,
            updated_at = NOW()
          WHERE id = $5 RETURNING *`,
-        [bot_id || previa.rows[0].bot_id || null, usaProxy, JSON.stringify(cfgProxy || {}), req.user.id, previa.rows[0].id]
+        [bot_id || previa.rows[0].bot_id || null, usaProxy, JSON.stringify(cfgProxy || {}), propietarioId, previa.rows[0].id]
       )
-      console.log(`[wa_lines] Línea "${nombre}" reactivada (id ${previa.rows[0].id}) por usuario ${req.user.id} — campañas e historial intactos`)
+      console.log(`[wa_lines] Línea "${nombre}" reactivada (id ${previa.rows[0].id}) para usuario ${propietarioId} por ${req.user.id} — campañas e historial intactos`)
     } else {
       result = await query(
         `INSERT INTO lines (name, bot_id, proxy_enabled, proxy_config, created_by)
          VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-        [nombre, bot_id || null, usaProxy, JSON.stringify(cfgProxy || {}), req.user.id]
+        [nombre, bot_id || null, usaProxy, JSON.stringify(cfgProxy || {}), propietarioId]
       )
     }
     res.status(201).json({ success: true, data: sanitizarLinea(result.rows[0]) })
@@ -566,4 +627,4 @@ async function dashboard(req, res) {
   }
 }
 
-module.exports = { getAll, getOne, create, update, remove, connect, disconnect, getQR, dashboard, resetAll, lineaLlevaProxy }
+module.exports = { getAll, getOne, owners, create, update, remove, connect, disconnect, getQR, dashboard, resetAll, lineaLlevaProxy }

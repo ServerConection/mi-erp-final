@@ -105,6 +105,8 @@ export default function WaLineas() {
   const [loading, setLoading]   = useState(true);
   const [qrModal, setQrModal]   = useState(null); // { lineId, qr }
   const [newName, setNewName]   = useState("");
+  const [owners, setOwners]     = useState([]);
+  const [ownerUserId, setOwnerUserId] = useState("");
   const [saving, setSaving]     = useState(false);
   const [error, setError]       = useState("");
   const [proxyPool, setProxyPool] = useState(null); // { credenciales, total, en_uso, quemados, libres }
@@ -113,6 +115,15 @@ export default function WaLineas() {
   const [canales, setCanales] = useState({ NOVONET: [], VELSA: [] });
   const [asignando, setAsignando] = useState(null); // lineId en curso
   const puedeAsignarCanal = IS_ADMIN || IS_SUPERVISOR;
+  const puedeAsignarPropietario = IS_ADMIN || IS_SUPERVISOR;
+
+  useEffect(() => {
+    if (!puedeAsignarPropietario) return;
+    fetch(`${API}/lines/owners`, { headers: authH(false) })
+      .then(r => r.json())
+      .then(d => { if (d.success) setOwners(Array.isArray(d.data) ? d.data : []); })
+      .catch(() => {});
+  }, [puedeAsignarPropietario]);
 
   useEffect(() => {
     if (!puedeAsignarCanal) return;
@@ -214,10 +225,10 @@ export default function WaLineas() {
       const r = await fetch(`${API}/lines`, {
         method: "POST",
         headers: authH(),
-        body: JSON.stringify({ name: newName.trim() }),
+        body: JSON.stringify({ name: newName.trim(), ...(ownerUserId ? { owner_user_id: Number(ownerUserId) } : {}) }),
       });
       const d = await r.json();
-      if (d.success) { setNewName(""); load(); }
+      if (d.success) { setNewName(""); setOwnerUserId(""); load(); }
       else setError(d.error || "No se pudo crear la línea");
     } catch { setError("No se pudo crear la línea"); }
     finally { setSaving(false); }
@@ -448,7 +459,7 @@ export default function WaLineas() {
 
       {/* Agregar línea — admin sin límite; asesor solo si aún no tiene línea propia */}
       {canCreate && (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 mb-6 flex gap-3">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 mb-6 flex flex-col sm:flex-row gap-3">
           <input
             type="text"
             placeholder="Nombre de la línea (ej. Ventas Principal)"
@@ -457,6 +468,21 @@ export default function WaLineas() {
             onKeyDown={e => e.key === "Enter" && create()}
             className="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-green-400"
           />
+          {puedeAsignarPropietario && (
+            <select
+              value={ownerUserId}
+              onChange={e => setOwnerUserId(e.target.value)}
+              className="min-w-[260px] border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-green-400 bg-white"
+              title="Usuario que será propietario de la línea y verá sus conversaciones"
+            >
+              <option value="">Asignar a mi usuario</option>
+              {owners.map(owner => (
+                <option key={owner.id} value={owner.id}>
+                  {owner.nombre_completo || owner.usuario || `Usuario #${owner.id}`} · {owner.empresa}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             onClick={create}
             disabled={saving || !newName.trim()}

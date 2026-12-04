@@ -100,6 +100,7 @@ function leerInforme(buffer) {
       login: normLogin(r.LOGIN),
       fecha: fechaBruta(r['AÑO'], r.MES, r['DÍA']),
       tipo_descuento: txt(r['Tipo Descuento Venta']),
+      biometrico: txt(r.BIOMETRICO) || '-',
       plan: txt(r.PLAN),
       estado: txt(r.ESTADO_INFO_SERVICIO),
       tipo_plan: txt(r.TIPO_PLAN_NEGOCIO_1),
@@ -252,6 +253,7 @@ function calcularAlertas(informe, registros) {
   });
 
   const alertasPorId = {};
+  const biometricoPorId = {};
   const agregar = (id, a) => { (alertasPorId[id] = alertasPorId[id] || []).push(a); };
 
   registros.forEach((reg) => {
@@ -275,6 +277,19 @@ function calcularAlertas(informe, registros) {
     if (b) {
       const esperados = [...new Set((b.estados_alternos || [b.estado]).flatMap(estadosEsperados))];
       const ventaCaida = ESTADOS_CAIDOS.has(norm(b.estado));
+
+      // Biométrico (columna BIOMETRICO: SI / NO / -)
+      const bio = norm(b.biometrico) === 'SI' ? 'SI' : norm(b.biometrico) === 'NO' ? 'NO' : '-';
+      biometricoPorId[reg.id] = bio;
+      if (bio !== 'SI' && !ventaCaida) {
+        agregar(reg.id, {
+          tipo: 'VENTA BRUTA', campo: 'BIOMÉTRICO',
+          informe: bio, erp: '—',
+          mensaje: bio === 'NO'
+            ? 'Netlife reporta la venta SIN validación biométrica.'
+            : 'Netlife no registra dato de biométrico (-) para esta venta.',
+        });
+      }
       if (!esperados.includes(estadoErp)) {
         agregar(reg.id, {
           tipo: 'VENTA BRUTA', campo: 'ESTADO',
@@ -373,7 +388,7 @@ function calcularAlertas(informe, registros) {
     .filter((b) => !registrosPorLogin.has(b.login) && !ESTADOS_DESCARTABLES.has(norm(b.estado)))
     .map((b) => ({ login: b.login, estado: b.estado, plan: b.plan, fecha: b.fecha }));
 
-  return { alertasPorId, logsSinErp };
+  return { alertasPorId, biometricoPorId, logsSinErp };
 }
 
 // ─── reporte de cartera en mora ─────────────────────────────────────────────

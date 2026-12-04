@@ -115,7 +115,7 @@ export default function WaLineas() {
   const [canales, setCanales] = useState({ NOVONET: [], VELSA: [] });
   const [asignando, setAsignando] = useState(null); // lineId en curso
   const puedeAsignarCanal = IS_ADMIN || IS_SUPERVISOR;
-  const puedeAsignarPropietario = IS_ADMIN || IS_SUPERVISOR;
+  const puedeAsignarPropietario = IS_ADMIN;
 
   useEffect(() => {
     if (!puedeAsignarPropietario) return;

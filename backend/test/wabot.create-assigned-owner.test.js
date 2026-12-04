@@ -6,7 +6,7 @@ const controllerPath = path.resolve(__dirname, '../src/controllers/wa_lines.cont
 const proxyPoolPath = path.resolve(__dirname, '../src/services/proxyPool.service.js')
 const dbPath = path.resolve(__dirname, '../src/config/db.js')
 
-test('un supervisor crea una línea directamente a nombre del asesor elegido', async () => {
+test('un administrador crea una línea directamente a nombre del asesor elegido', async () => {
   const consultas = []
   const query = async (sql, params = []) => {
     consultas.push({ sql, params })
@@ -39,7 +39,7 @@ test('un supervisor crea una línea directamente a nombre del asesor elegido', a
   let statusCode = null
   let payload = null
   await controller.create({
-    user: { id: 10, usuario: 'supervisor', perfil: 'SUPERVISOR', empresa: 'VELSA' },
+    user: { id: 10, usuario: 'admin', perfil: 'ADMINISTRADOR', empresa: 'NOVONET' },
     body: { name: 'LINEA ASESOR 55', owner_user_id: 55, proxy_enabled: false },
   }, {
     status(code) { statusCode = code; return this },
@@ -52,5 +52,17 @@ test('un supervisor crea una línea directamente a nombre del asesor elegido', a
   const insercion = consultas.find(({ sql }) => sql.includes('INSERT INTO lines'))
   assert.equal(insercion.params[4], 55)
   const validacion = consultas.find(({ sql }) => sql.includes('SELECT id, perfil, empresa FROM usuarios'))
-  assert.deepEqual(validacion.params, [55, ['VELSA']])
+  assert.deepEqual(validacion.params, [55])
+
+  let deniedStatus = null
+  let deniedPayload = null
+  await controller.create({
+    user: { id: 20, usuario: 'supervisor', perfil: 'SUPERVISOR', empresa: 'VELSA' },
+    body: { name: 'NO AUTORIZADA', owner_user_id: 55, proxy_enabled: false },
+  }, {
+    status(code) { deniedStatus = code; return this },
+    json(data) { deniedPayload = data; return this },
+  })
+  assert.equal(deniedStatus, 403)
+  assert.match(deniedPayload.error, /No autorizado/)
 })

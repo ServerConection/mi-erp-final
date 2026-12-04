@@ -116,27 +116,20 @@ async function getOne(req, res) {
   }
 }
 
-// Usuarios a los que un administrador/supervisor puede asignar una línea al
-// crearla. El administrador ve todas las empresas; los mandos solo las suyas.
+// Usuarios a los que un ADMINISTRADOR puede asignar una línea al crearla.
 async function owners(req, res) {
   try {
-    if (!isAdmin(req) && !isSupervisor(req)) {
-      return res.status(403).json({ success: false, error: 'No autorizado para asignar líneas a otros usuarios' })
-    }
-    const params = []
-    let empresa = ''
     if (!isAdmin(req)) {
-      params.push(empresasVisiblesWabot(req.user))
-      empresa = ` AND UPPER(BTRIM(COALESCE(empresa, ''))) = ANY($1::text[])`
+      return res.status(403).json({ success: false, error: 'No autorizado para asignar líneas a otros usuarios' })
     }
     const result = await query(
       `SELECT id, usuario, TRIM(CONCAT(nombres, ' ', apellidos)) AS nombre_completo,
               UPPER(BTRIM(COALESCE(empresa, ''))) AS empresa
          FROM usuarios
         WHERE UPPER(BTRIM(COALESCE(activo, ''))) = 'SI'
-          AND UPPER(BTRIM(COALESCE(perfil, ''))) IN ('ASESOR', 'USUARIO')${empresa}
+          AND UPPER(BTRIM(COALESCE(perfil, ''))) IN ('ASESOR', 'USUARIO')
         ORDER BY empresa, nombre_completo, usuario`,
-      params
+      []
     )
     res.json({ success: true, data: result.rows })
   } catch (err) {
@@ -199,19 +192,14 @@ async function create(req, res) {
       if (!Number.isInteger(idSolicitado) || idSolicitado < 1) {
         return res.status(400).json({ success: false, error: 'Asesor inválido' })
       }
-      if (idSolicitado !== Number(req.user.id) && !isAdmin(req) && !isSupervisor(req)) {
+      if (idSolicitado !== Number(req.user.id) && !isAdmin(req)) {
         return res.status(403).json({ success: false, error: 'No autorizado para asignar líneas a otro usuario' })
       }
       const params = [idSolicitado]
-      let empresa = ''
-      if (!isAdmin(req)) {
-        params.push(empresasVisiblesWabot(req.user))
-        empresa = ` AND UPPER(BTRIM(COALESCE(empresa, ''))) = ANY($2::text[])`
-      }
       const destino = await query(
         `SELECT id, perfil, empresa FROM usuarios
           WHERE id = $1 AND UPPER(BTRIM(COALESCE(activo, ''))) = 'SI'
-            AND UPPER(BTRIM(COALESCE(perfil, ''))) IN ('ASESOR', 'USUARIO')${empresa}`,
+            AND UPPER(BTRIM(COALESCE(perfil, ''))) IN ('ASESOR', 'USUARIO')`,
         params
       )
       if (!destino.rows.length) {

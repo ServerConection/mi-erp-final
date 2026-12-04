@@ -71,7 +71,7 @@ async function ultimaCarga() {
 async function registrosErpPorLogins(logins) {
   if (!logins.length) return [];
   const { rows } = await pool.query(`
-    SELECT id, empresa, netlife_login, netlife_estatus_real, plan_contratado,
+    SELECT id, distribuidor_autorizado AS empresa, netlife_login, netlife_estatus_real, plan_contratado,
            plan_contratado_final, velocidad_plan, forma_pago,
            public.parse_fecha_flex(fecha_activacion_netlife::text)::text AS fecha_activacion
       FROM envios_ventas
@@ -183,7 +183,7 @@ router.get('/cartera', async (_req, res) => {
     const { rows } = await pool.query(`
       SELECT public.parse_fecha_flex(fecha_activacion_netlife::text)::text AS f
         FROM envios_ventas
-       WHERE UPPER(TRIM(COALESCE(empresa, ''))) = 'NOVONET'
+       WHERE UPPER(TRIM(COALESCE(distribuidor_autorizado, ''))) = 'NOVONET'
          AND UPPER(TRIM(COALESCE(netlife_estatus_real, ''))) IN ('ACTIVO', 'INCORTE')`);
     const activas = rows.map((r) => r.f).filter(Boolean);
     res.json({ success: true, data: svc.reporteCartera(c.incorte, activas, c.fecha_corte) });

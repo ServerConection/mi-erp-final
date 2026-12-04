@@ -226,6 +226,7 @@ app.use('/api/forecast',          forecastRoutes);
 app.use('/api/envios-ventas',     enviosVentasRoutes);
 app.use('/api/planes-catalogo',   planesCatalogoRoutes);
 app.use('/api/backoffice',        backofficeRoutes);
+app.use('/api/backoffice-informe-netlife', require('./routes/backofficeInformeNetlife.routes'));
 app.use('/api/consultor',         consultorRoutes);
 app.use('/api/consultor-velsa',   consultorVelsaRoutes);
 

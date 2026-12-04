@@ -45,6 +45,7 @@ app.use('/api/control-asistencia', require('../routes/controlAsistencia.routes')
 app.use('/api/piloto-llamadas',   require('../routes/pilotoLlamadas.routes'));
 app.use('/api/comisiones',        require('../routes/comisiones.routes'));
 app.use('/api/backoffice',        require('../routes/backoffice.routes'));
+app.use('/api/backoffice-informe-netlife', require('../routes/backofficeInformeNetlife.routes'));
 app.use('/api/backoffice-jotform',require('../routes/backofficeJotform.routes'));
 app.use('/api/salud',require('../routes/salud.routes'));
 app.use('/api/reporte-gerencial',require('../routes/reporteGerencial.routes'));

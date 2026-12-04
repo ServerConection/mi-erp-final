@@ -46,6 +46,7 @@ router.post('/uso/accion',  usoCtrl.registrarAccion);
 // OJO: /lines/dashboard va ANTES de /lines/:id, si no Express lo captura como id
 router.get   ('/lines/dashboard', linesCtrl.dashboard);
 router.post  ('/lines/reset-all', linesCtrl.resetAll);
+router.get   ('/lines/owners',    linesCtrl.owners);
 router.get   ('/lines',           linesCtrl.getAll);
 router.get   ('/lines/:id',       linesCtrl.getOne);
 router.post  ('/lines',           linesCtrl.create);

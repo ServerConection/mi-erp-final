@@ -3765,8 +3765,33 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
                                   <select
                                     value={segmentoPlanDetalle}
                                     onChange={(e) => {
-                                      setSegmentoPlanDetalle(e.target.value);
-                                      setDetail((prev) => ({ ...prev, plan_contratado_final: "", plan_contratado: "", velocidad_plan: "", servicios_digitales: "" }));
+                                      const nuevoSegmento = e.target.value;
+                                      // Nunca vaciar el bloque por elegir el placeholder.
+                                      if (!nuevoSegmento) return;
+
+                                      const primerPlan = catalogoPlanes.find((item) => (
+                                        String(item?.tipo_plan || "").trim().toUpperCase() === nuevoSegmento.toUpperCase()
+                                        && String(item?.plan_base || "").trim()
+                                      ));
+                                      if (!primerPlan) return;
+
+                                      const planBase = String(primerPlan.plan_base || "").trim();
+                                      const valorPlan = `${nuevoSegmento} — ${planBase}`;
+                                      const matchVelocidad = planBase.match(/(\d+(?:[.,]\d+)?)\s*(MBPS?|MEGAS?|GBPS?)/i);
+                                      const velocidadCatalogo = String(primerPlan.velocidad || "").trim();
+                                      const velocidad = matchVelocidad
+                                        ? `${matchVelocidad[1]} ${matchVelocidad[2]}`
+                                        : (/\d/.test(velocidadCatalogo) ? velocidadCatalogo : "");
+                                      const primerEmpaquetado = String(primerPlan.empaquetado || "").trim();
+
+                                      setSegmentoPlanDetalle(nuevoSegmento);
+                                      setDetail((prev) => ({
+                                        ...prev,
+                                        plan_contratado_final: valorPlan,
+                                        plan_contratado: nuevoSegmento,
+                                        velocidad_plan: velocidad,
+                                        servicios_digitales: primerEmpaquetado,
+                                      }));
                                     }}
                                     style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #dbe4f0", fontSize: 12, background: "#fff" }}
                                   >
@@ -3778,6 +3803,9 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
                                     disabled={!segmentoPlanDetalle}
                                     onChange={(e) => {
                                       const nuevoPlan = e.target.value;
+                                      // El placeholder es solo informativo; no debe borrar una
+                                      // selección que ya está completa.
+                                      if (!nuevoPlan) return;
                                       const seleccion = opcionesPlanDetalle.find((plan) => plan.valor === nuevoPlan);
                                       const empaquetados = catalogoPlanes
                                         .filter((item) => {
@@ -3795,7 +3823,10 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
                                         plan_contratado_final: nuevoPlan,
                                         plan_contratado: segmentoPlanDetalle || "",
                                         velocidad_plan: seleccion?.velocidad || "",
-                                        servicios_digitales: empaquetadosUnicos.length === 1 ? empaquetadosUnicos[0] : "",
+                                        // Al cambiar de plan dejamos el bloque completo. Si hay
+                                        // varias alternativas se carga la primera y el usuario
+                                        // puede cambiarla inmediatamente en EMPAQUETADO.
+                                        servicios_digitales: empaquetadosUnicos[0] || prev.servicios_digitales || "",
                                       }));
                                     }}
                                     style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #dbe4f0", fontSize: 12, background: "#fff", cursor: segmentoPlanDetalle ? "pointer" : "not-allowed" }}

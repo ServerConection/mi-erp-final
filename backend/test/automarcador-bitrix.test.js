@@ -8,7 +8,7 @@ function dbFalsa(usuariosValidos) {
   const client = {
     query: async (sql, params) => {
       if (/pg_advisory_xact_lock/.test(sql)) return { rows: [] }
-      if (/SELECT DISTINCT i\.deal_id/.test(sql)) return { rows: [] }
+      if (/FROM messages m/.test(sql)) return { rows: [] }
       if (/INSERT INTO automarcador_bx_campanas/.test(sql)) return { rows: [{ id: 7 }] }
       if (/INSERT INTO automarcador_bx_items/.test(sql)) { for (let i = 0; i < params.length; i += 5) insertados.push(params.slice(i, i + 5)); return { rows: [] } }
       throw new Error('SQL inesperado: ' + sql)
@@ -42,14 +42,14 @@ test('exige asesores válidos y teléfonos', async () => {
   await assert.rejects(svc.crearCampana({ empresa: 'NOVONET' }, { asesorIds: [1, 2], items: [{ wa_number: '1' }] }, dbFalsa([1])), /inactivos/)
 })
 
-test('omite negociaciones cargadas durante las últimas 24 horas', async () => {
+test('omite teléfonos con mensajes enviados durante las últimas 24 horas', async () => {
   svc._reset()
   const db = dbFalsa([10])
   const transactionOriginal = db.transaction
   db.transaction = async (fn) => transactionOriginal(async (client) => {
     const queryOriginal = client.query
     client.query = async (sql, params) => {
-      if (/SELECT DISTINCT i\.deal_id/.test(sql)) return { rows: [{ deal_id: '2' }] }
+      if (/FROM messages m/.test(sql)) return { rows: [{ telefono: '990000002' }] }
       return queryOriginal(sql, params)
     }
     return fn(client)
@@ -61,12 +61,40 @@ test('omite negociaciones cargadas durante las últimas 24 horas', async () => {
   assert.deepEqual(db.insertados.map(f => f[4]), ['1', '3'])
 })
 
+test('el bloqueo usa Conversaciones, estados exitosos y fecha del mensaje', async () => {
+  svc._reset()
+  const db = dbFalsa([10])
+  let consultaRecientes = ''
+  const transactionOriginal = db.transaction
+  db.transaction = async (fn) => transactionOriginal(async (client) => {
+    const queryOriginal = client.query
+    client.query = async (sql, params) => {
+      if (/FROM messages m/.test(sql)) consultaRecientes = sql
+      return queryOriginal(sql, params)
+    }
+    return fn(client)
+  })
+  await svc.crearCampana({ empresa: 'VELSA' }, {
+    asesorIds: [10],
+    items: [{ wa_number: '593990000001', variables: { bitrix_id: '77' } }],
+  }, db)
+  assert.match(consultaRecientes, /m\.direction = 'out'/)
+  assert.match(consultaRecientes, /m\.status IN \('sent', 'delivered', 'read'\)/)
+  assert.match(consultaRecientes, /m\.timestamp >= NOW\(\) - INTERVAL '24 hours'/)
+  assert.match(consultaRecientes, /UPPER\(BTRIM\(COALESCE\(u\.empresa, ''\)\)\) = \$1/)
+  assert.doesNotMatch(consultaRecientes, /enviado_at|c\.created_at/)
+})
+
 test('resultado solo acepta estados finales', async () => {
   await assert.rejects(svc.registrarResultado(1, { item_id: 1, estado: 'pendiente' }, { query: async () => ({ rows: [] }) }), /Estado inválido/)
 })
 
-test('tipificación: solo acepta las 8 opciones del equipo', async () => {
-  assert.deepEqual(svc.TIPIFICACIONES, ['Contrata', 'No contesta', 'Seguimiento', 'No desea', 'ATC', 'Fuera de Cobertura', 'Zona Peligrosa', 'Innegociable'])
+test('tipificación: acepta las opciones vigentes del equipo', async () => {
+  assert.deepEqual(svc.TIPIFICACIONES, [
+    'Contrata', 'No contesta', 'Seguimiento', 'No desea', 'ATC', 'Fuera de Cobertura', 'Zona Peligrosa', 'Innegociable',
+    'Contrató con competencia', 'Buzón de voz', 'Apagado / fuera de servicio', 'Número errado', 'Cuelga',
+    'No desea - Precio', 'No desea - Cobertura', 'No desea - Ya tiene servicio', 'No desea - Otro', 'Descarte',
+  ])
   await assert.rejects(svc.tipificar(1, { item_id: 1, tipificacion: 'Otra' }, { query: async () => ({ rows: [] }) }), /Tipificación inválida/)
 })
 

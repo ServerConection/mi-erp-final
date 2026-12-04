@@ -138,8 +138,9 @@ async function crearCampana(user, { nombre, filtros, asesorIds, items }, db) {
 
   return db.transaction(async (client) => {
     const empresa = empresaDe(user)
-    // Serializa las cargas por empresa y excluye negociaciones ya cargadas en
-    // las últimas 24 horas, aunque la campaña anterior haya sido finalizada.
+    // Serializa las cargas por empresa y excluye teléfonos que ya tengan un
+    // mensaje saliente enviado, entregado o leído en Conversaciones durante
+    // las últimas 24 horas.
     await client.query(
       `SELECT pg_advisory_xact_lock(hashtext('automarcador-base-24h'), hashtext($1))`,
       [empresa]
@@ -147,23 +148,27 @@ async function crearCampana(user, { nombre, filtros, asesorIds, items }, db) {
     const unicos = []
     const vistos = new Set()
     for (const item of items) {
-      const dealId = item.variables?.bitrix_id ? String(item.variables.bitrix_id).slice(0, 30) : ''
-      const clave = dealId || `tel:${String(item.wa_number || '').replace(/\D/g, '')}`
-      if (!clave || vistos.has(clave)) continue
-      vistos.add(clave)
-      unicos.push(item)
+      const telefono = String(item.wa_number || '').replace(/\D/g, '').slice(-9)
+      if (!telefono || vistos.has(telefono)) continue
+      vistos.add(telefono)
+      unicos.push({ item, telefono })
     }
-    const dealIds = unicos.map(it => it.variables?.bitrix_id ? String(it.variables.bitrix_id).slice(0, 30) : '').filter(Boolean)
-    const recientes = dealIds.length ? await client.query(
-      `SELECT DISTINCT i.deal_id
-         FROM automarcador_bx_items i
-         JOIN automarcador_bx_campanas c ON c.id = i.campana_id
-        WHERE c.empresa = $1 AND c.created_at >= NOW() - INTERVAL '24 hours'
-          AND i.deal_id = ANY($2::text[])`,
-      [empresa, dealIds]
+    const telefonos = unicos.map(r => r.telefono)
+    const recientes = telefonos.length ? await client.query(
+      `SELECT DISTINCT RIGHT(regexp_replace(COALESCE(NULLIF(ct.metadata->>'real_phone',''), m.wa_number), '[^0-9]', '', 'g'), 9) AS telefono
+         FROM messages m
+         JOIN lines l ON l.id = m.line_id
+         JOIN usuarios u ON u.id = l.created_by
+         LEFT JOIN contacts ct ON ct.line_id = m.line_id AND ct.wa_number = m.wa_number
+        WHERE UPPER(BTRIM(COALESCE(u.empresa, ''))) = $1
+          AND m.direction = 'out'
+          AND m.status IN ('sent', 'delivered', 'read')
+          AND m.timestamp >= NOW() - INTERVAL '24 hours'
+          AND RIGHT(regexp_replace(COALESCE(NULLIF(ct.metadata->>'real_phone',''), m.wa_number), '[^0-9]', '', 'g'), 9) = ANY($2::text[])`,
+      [empresa, telefonos]
     ) : { rows: [] }
-    const bloqueados = new Set(recientes.rows.map(r => String(r.deal_id)))
-    const disponibles = unicos.filter(it => !bloqueados.has(String(it.variables?.bitrix_id || '')))
+    const bloqueados = new Set(recientes.rows.map(r => String(r.telefono)))
+    const disponibles = unicos.filter(r => !bloqueados.has(r.telefono)).map(r => r.item)
     const omitidos24h = items.length - disponibles.length
     if (!disponibles.length) {
       const e = new Error('Todos los registros ya fueron cargados en el automarcador durante las últimas 24 horas')

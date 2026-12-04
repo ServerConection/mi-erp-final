@@ -1687,36 +1687,29 @@ exports.checkCoverage = async (req, res) => {
       }
     }
 
-    if (chat && !negociacionId) {
-      return res.status(400).json({ status: 'error', message: 'El chat requiere una negociacion asociada.' });
-    }
     if (negociacionId && !/^\d+$/.test(negociacionId)) {
       return res.status(400).json({ status: 'error', message: 'Selecciona una negociacion valida antes de consultar cobertura.' });
     }
 
     if (negociacionId) {
-      // No confiar en el titulo enviado por el navegador: confirma que el ID
-      // exista en Bitrix y conserva el titulo oficial de la negociacion.
+      // Bitrix solo enriquece la auditoría con el título oficial. Una caída,
+      // falta de permisos o negocio de otro portal no debe bloquear la consulta
+      // geográfica de cobertura.
       try {
       const empresa = String(req.user?.empresa || '').trim().toUpperCase();
       const llamarBitrix = empresa === 'VELSA' ? bitrixCall : bitrixCallNovonet;
       const bitrix = await llamarBitrix('crm.deal.get', { id: negociacionId });
-      if (!bitrix.result) {
-        return res.status(404).json({ status: 'error', message: 'La negociacion indicada no existe en Bitrix.' });
+      if (bitrix.result) {
+        negociacionTitulo = String(bitrix.result.TITLE || negociacionTitulo).trim().slice(0, 300);
       }
-      // Cualquier usuario autenticado puede consultar cobertura para una
-      // negociacion valida, aunque no sea su responsable actual en Bitrix.
-      negociacionTitulo = String(bitrix.result.TITLE || negociacionTitulo).trim().slice(0, 300);
       } catch (bitrixError) {
-        console.error('[Coverage] No se pudo validar la negociacion:', bitrixError.message);
-        return res.status(502).json({ status: 'error', message: 'No se pudo validar la negociacion en Bitrix. Intenta nuevamente.' });
+        console.warn('[Coverage] No se pudo enriquecer la negociacion; se continua con cobertura:', bitrixError.message);
       }
 
       try {
         chat = await completarChatCobertura(chat, negociacionId);
       } catch (chatError) {
         console.error('[Coverage] No se pudo capturar la conversacion:', chatError.message);
-        return res.status(500).json({ status: 'error', message: 'No se pudo guardar la conversacion asociada. Intenta nuevamente.' });
       }
     }
 

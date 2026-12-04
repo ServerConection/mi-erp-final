@@ -152,6 +152,10 @@ export default function WaInbox({ dealId = null, fixedLineName = "", initialConv
   })();
   const USER_EMPRESA = (USER_PROFILE.empresa || "").toUpperCase();
   const USER_PERFIL = (USER_PROFILE.perfil || "").toUpperCase();
+  const USER_ID = String(USER_PROFILE.id || "");
+  const esDuenoConversacion = (conv) => Boolean(
+    conv?.line_created_by && String(conv.line_created_by) === USER_ID
+  );
   // Perfiles gerenciales (ven todos los chats/líneas de su empresa)
   const CAN_PICK_LINE = ["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "DATOS", "ANALISTA"].includes(USER_PERFIL);
   const IS_ADMIN = USER_PERFIL === "ADMINISTRADOR";
@@ -324,7 +328,12 @@ export default function WaInbox({ dealId = null, fixedLineName = "", initialConv
           incluye(c, msg.conversation_id)
             ? {
               ...c, last_msg_at: msg.timestamp, last_message: msg.content || msg.text,
-              unread_count: (c.unread_count || 0) + (msg.direction === "in" && selectedRef.current?.id !== c.id ? 1 : 0)
+              unread_count: (c.unread_count || 0) + (
+                msg.direction === "in"
+                && (selectedRef.current?.id !== c.id || !esDuenoConversacion(c))
+                  ? 1
+                  : 0
+              )
             }
             : c
         );
@@ -385,7 +394,11 @@ export default function WaInbox({ dealId = null, fixedLineName = "", initialConv
   const selectConv = (conv) => {
     if (selectedRef.current?.id !== conv.id) clearInternalImage();
     setSelected(conv);
-    setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, unread_count: 0 } : c));
+    // Observar una conversación ajena no consume la notificación. Solo el
+    // propietario de la línea puede poner su contador en cero.
+    if (esDuenoConversacion(conv)) {
+      setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, unread_count: 0 } : c));
+    }
   };
 
   // ── Enlace directo por URL ──────────────────────────────────────────────
@@ -856,15 +869,18 @@ export default function WaInbox({ dealId = null, fixedLineName = "", initialConv
 
   const consultarCobertura = async () => {
     const negociacion = String(selected?.bitrix_deal_id || dealId || "");
-    if (!negociacion) return setCoverageError("Este chat no tiene una negociacion Bitrix asociada.");
     setCoverageBusy(true); setCoverageError(""); setCoverageResult(null);
     try {
       const coords = coverageCoords;
       if (!coords) throw new Error("Primero extrae las coordenadas.");
       const qs = new URLSearchParams({
-        lat: String(coords.lat), lon: String(coords.lon), negociacion_id: negociacion,
+        lat: String(coords.lat), lon: String(coords.lon),
         negociacion_titulo: selected?.contact_name || "", chat: contextoCobertura(),
       });
+      // La negociación sirve para auditoría, pero no es requisito para
+      // comprobar un punto geográfico. Así los chats todavía no vinculados
+      // también pueden consultar cobertura.
+      if (negociacion) qs.set("negociacion_id", negociacion);
       const response = await fetch(`${COVERAGE_API}/check?${qs}`, { headers: authH(false) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "No se pudo consultar cobertura.");
@@ -1336,7 +1352,7 @@ export default function WaInbox({ dealId = null, fixedLineName = "", initialConv
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4">
           <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white shadow-2xl">
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
-              <div><h3 className="font-extrabold text-slate-800">Consultar cobertura</h3><p className="text-xs text-slate-500">Negociacion #{selected?.bitrix_deal_id || dealId}</p></div>
+              <div><h3 className="font-extrabold text-slate-800">Consultar cobertura</h3><p className="text-xs text-slate-500">{selected?.bitrix_deal_id || dealId ? `Negociacion #${selected?.bitrix_deal_id || dealId}` : "Consulta por ubicacion"}</p></div>
               <button onClick={cerrarCobertura} className="text-2xl leading-none text-slate-400 hover:text-slate-700">×</button>
             </div>
             <div className="space-y-4 p-5">

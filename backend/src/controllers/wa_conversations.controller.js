@@ -254,6 +254,7 @@ async function getAll(req, res) {
              ct.is_blocked,
              l.name AS line_name,
              l.phone_number AS line_phone,
+             l.created_by AS line_created_by,
              top.conversation_ids,
              ultimo.content AS last_message,
              ultimo.direction AS last_direction,
@@ -293,7 +294,11 @@ async function getAll(req, res) {
          AND m.direction = 'in'
          AND m.timestamp > NOW() - INTERVAL '30 days'
         LEFT JOIN conversation_reads cr
-          ON cr.conversation_id = ids.id AND cr.user_id = $${pUser}
+          ON cr.conversation_id = ids.id
+         AND cr.user_id = $${pUser}
+         -- Los accesos de supervisión/gerencia se conservan en el historial,
+         -- pero solo la lectura del dueño de la línea apaga su notificación.
+         AND l.created_by = $${pUser}
         WHERE m.timestamp > COALESCE(cr.last_read_at, TIMESTAMPTZ 'epoch')
       ) no_leidos ON TRUE
       ORDER BY top.last_msg_at DESC NULLS LAST
@@ -350,9 +355,9 @@ async function getMessages(req, res) {
        ORDER BY m.timestamp ASC`,
       [id]
     )
-    // Marcar como leída SOLO para este usuario. Si un asesor abre el chat, el
-    // supervisor y la gerencia conservan su propio aviso de no leído.
-    // (todas las conversaciones del chat unificado, para que no queden no leídos colgados)
+    // Registrar SIEMPRE quién abrió el chat mantiene intacto el historial de
+    // visualizaciones, incluso para supervisión, gerencia y administración.
+    // El listado de Inbox decide por separado si esa visita apaga el contador.
     const convIds = [...new Set([id, ...result.rows.map(r => r.conversation_id)])]
     await query(
       `INSERT INTO conversation_reads (conversation_id, user_id, last_read_at)
@@ -362,17 +367,18 @@ async function getMessages(req, res) {
       [convIds, req.user.id]
     )
 
-    // Y recién AQUÍ avisar a WhatsApp que fueron leídas (doble check azul).
-    // Antes el acuse salía al recibir el mensaje, así que el cliente veía
-    // "leído" aunque nadie lo hubiera abierto. Ahora refleja la realidad:
-    // un asesor abrió la conversación. No bloquea la respuesta si falla.
-    try {
-      const bm = req.app.get('baileysManager')
-      if (bm && owned.line_id && owned.wa_number) {
-        await bm.markAsRead(owned.line_id, owned.wa_number)
+    const esDueno = String(owned.line_created_by || '') === String(req.user.id || '')
+    if (esDueno) {
+      // El acuse de lectura hacia WhatsApp también representa la lectura del
+      // dueño, no la inspección de un usuario con acceso gerencial.
+      try {
+        const bm = req.app.get('baileysManager')
+        if (bm && owned.line_id && owned.wa_number) {
+          await bm.markAsRead(owned.line_id, owned.wa_number)
+        }
+      } catch (e) {
+        console.warn('[wa_conversations.getMessages] acuse de lectura:', e.message)
       }
-    } catch (e) {
-      console.warn('[wa_conversations.getMessages] acuse de lectura:', e.message)
     }
 
     res.json({ success: true, data: result.rows })

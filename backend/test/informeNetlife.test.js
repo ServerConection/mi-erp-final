@@ -46,3 +46,21 @@ test('reporte de cartera por tramos', () => {
   assert.strictEqual(r.tramos[1].clientes, 0);
   assert.strictEqual(r.resumen.saldo_facturado, 30);
 });
+
+test('duplicado: gana la fila más reciente por fecha y se ignora Eliminado', () => {
+  const { porLogin } = svc.depurarBruta([
+    { login: 'md-x', estado: 'AsignadoTarea', fecha: '2026-11-20' },
+    { login: 'md-x', estado: 'Activo', fecha: '2026-11-24' },
+    { login: 'md-x', estado: 'Eliminado', fecha: '2026-11-28' },
+    { login: 'md-x', estado: 'Detenido', fecha: '2026-11-02' },
+  ]);
+  assert.strictEqual(porLogin.get('md-x').estado, 'Activo');
+});
+
+test('tercera edad: Netlife con descuento y ERP sin beneficios de ley genera alerta', () => {
+  const inf = { bruta: [{ login: 'md-t', estado: 'Activo', plan: '', tipo_plan: '', forma_pago: '', tipo_descuento: '3era edad resolución 07-2021' }], adc: [], incorte: [] };
+  const sinLey = svc.calcularAlertas(inf, [{ id: 9, netlife_login: 'md-t', netlife_estatus_real: 'ACTIVO', beneficios_de_ley: 'NO' }]);
+  assert.deepStrictEqual(sinLey.alertasPorId[9].map((a) => a.campo), ['TERCERA EDAD']);
+  const conLey = svc.calcularAlertas(inf, [{ id: 9, netlife_login: 'md-t', netlife_estatus_real: 'ACTIVO', beneficios_de_ley: 'SI' }]);
+  assert.strictEqual(conLey.alertasPorId[9], undefined);
+});

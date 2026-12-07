@@ -991,7 +991,8 @@ const getIndicadoresDashboard = async (req, res) => {
                 e.supervisor AS "SUPERVISOR_ASIGNADO",
                 TO_CHAR(mb.b_modificado_el_fecha, 'YYYY-MM-DD') AS "FECHA_MODIFICACION",
                 mb.b_modificado_el_hora AS "HORA_MODIFICACION",
-                mb.b_origen AS "ORIGEN"
+                mb.b_origen AS "ORIGEN",
+                mb.b_razon_descarte AS "RAZON_DESCARTE"
             FROM public.vw_bitrix_novonet_v2 mb
             ${joinEmpleadosDedup}
             WHERE mb.b_creado_el_fecha BETWEEN $1::date AND $2::date ${filtersJoin}

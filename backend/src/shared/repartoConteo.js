@@ -25,7 +25,14 @@ const HOY_EC = `(NOW() AT TIME ZONE 'America/Guayaquil')::date`;
 // registrados HOY en envios_ventas equivalgan al 50% de los gestionables de
 // hoy. La venta puede pertenecer a un lead recibido en cualquier fecha.
 const PLAZO_VENTA_HORAS = Number(process.env.GESTIONABLES_PLAZO_VENTA_HORAS) || 3;
-const plazoVentaHoras = (empresa) => getEmpresa(empresa).plazoVentaHoras || PLAZO_VENTA_HORAS;
+// Excepción temporal (a pedido, 2026-12-07): SOLO ese día el plazo sube a 15 h
+// para todas las empresas. Desde el 2026-12-08 vuelve solo al valor normal.
+const PLAZO_EXCEPCION = { fecha: '2026-12-07', horas: 15 };
+const fechaHoyEcuador = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Guayaquil' });
+const plazoVentaHoras = (empresa) => {
+  if (fechaHoyEcuador() === PLAZO_EXCEPCION.fecha) return PLAZO_EXCEPCION.horas;
+  return getEmpresa(empresa).plazoVentaHoras || PLAZO_VENTA_HORAS;
+};
 const PCT_VENTAS_JOT_MIN = 50;
 const PCT_GESTIONABLES_MAX = 45;
 const normEtapa = (etapa) => String(etapa || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')

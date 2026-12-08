@@ -19,6 +19,7 @@ const {
 const { verificarToken, noAsesor } = require('../middleware/auth');
 const { forceSyncInversionNovonet } = require('../controllers/redesWintracker.controller');
 const { getMapaVentas } = require('../controllers/redesMapa.controller');
+const { getAgenciaWintracker, getAgenciaWintrackerDetalle, upsertObjetivosAgencia } = require('../controllers/redesAgenciaWintracker.controller');
 
 // ─── AUTENTICACIÓN OBLIGATORIA PARA TODO EL MÓDULO ──────────────────────────
 // Hasta ahora las 7 rutas de monitoreo eran públicas: cualquiera con la URL
@@ -47,5 +48,10 @@ router.get('/inversion',         getInversionAgencias);
 router.post('/inversion',        noAsesor, upsertInversionAgencias);
 router.get('/resumen-agencias',  getResumenPorAgencia);
 router.post('/sync-inversion',   noAsesor, forceSyncInversionNovonet);
+
+// Redes Agencia — Resumen estilo WinTracker (una agencia por consulta).
+router.get('/agencia-wintracker',            getAgenciaWintracker);
+router.get('/agencia-wintracker/detalle',    getAgenciaWintrackerDetalle);
+router.post('/agencia-wintracker/objetivos', noAsesor, upsertObjetivosAgencia);
 
 module.exports = router;

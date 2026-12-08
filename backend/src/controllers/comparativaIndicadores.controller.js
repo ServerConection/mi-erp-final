@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { esPagoTarjetaSql } = require('../shared/formaPago');
 
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -140,7 +141,7 @@ const getComparativaSupervisores = async (req, res) => {
         ) AS activas_tercera_edad,
         COUNT(DISTINCT mb.j_id_bitrix) FILTER (
           WHERE mb.j_fecha_registro_sistema::date BETWEEN $1::date AND $2::date
-          AND mb.j_forma_pago = 'TARJETA DE CREDITO.'
+          AND ${esPagoTarjetaSql('mb.j_forma_pago')}
         ) AS pagos_tarjeta,
         COUNT(DISTINCT mb.j_id_bitrix) FILTER (
           WHERE mb.j_fecha_registro_sistema::date BETWEEN $1::date AND $2::date

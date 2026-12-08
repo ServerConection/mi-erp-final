@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { esPagoTarjeta, esPagoTarjetaSql } = require('../shared/formaPago');
 
 // Ejecutar muchos scans grandes a la vez hace que compitan por I/O y que cada
 // uno alcance el query_timeout de 90 s. Este ejecutor conserva el orden de los
@@ -32,7 +33,7 @@ function calcularMetasGlobalesDesdeDetalle(filas = []) {
     let totalTerceraEdad = 0;
     let totalTarjeta = 0;
     for (const fila of filas) {
-        if (String(fila.FORMA_PAGO || '').trim().toUpperCase() === 'TARJETA DE CREDITO.') totalTarjeta += 1;
+        if (esPagoTarjeta(fila.FORMA_PAGO)) totalTarjeta += 1;
         const activo = String(fila.ESTADO_NETLIFE || '').trim().toUpperCase() === 'ACTIVO';
         const conPlan = String(fila.TIPO_PLAN || '').trim() !== '';
         if (activo && conPlan && String(fila.APLICA_DESCUENTO || '').trim().toUpperCase() === 'SI POR TERCERA EDAD') {
@@ -766,7 +767,7 @@ const getIndicadoresDashboard = async (req, res) => {
                 ) AS total_activas_calculada,
                 0 AS crec_vs_ma,
                 COUNT(*) FILTER (
-                    WHERE j_forma_pago = 'TARJETA DE CREDITO.'
+                    WHERE ${esPagoTarjetaSql('j_forma_pago')}
                     AND _jf_date BETWEEN $1::date AND $2::date
                 ) AS tarjeta_credito,
                 COUNT(*) FILTER (
@@ -1657,7 +1658,7 @@ LEFT JOIN LATERAL (
                 ROUND(COALESCE(
                     COUNT(DISTINCT mb.b_id) FILTER (
                         WHERE public.parse_fecha_flex(mb.j_fecha_registro_sistema::text) BETWEEN $1::date AND $2::date
-                        AND mb.j_forma_pago = 'TARJETA DE CREDITO.'
+                        AND ${esPagoTarjetaSql('mb.j_forma_pago')}
                         AND ${ACTIVACION_CON_PLAN}
                     )::numeric
                     / NULLIF(COUNT(DISTINCT mb.b_id) FILTER (
@@ -1707,7 +1708,7 @@ LEFT JOIN LATERAL (
                 COUNT(*) FILTER (WHERE ${ACTIVACION_CON_PLAN})::int AS activos_jot_hoy,
                 COUNT(*) FILTER (WHERE ${VENTA_SERVICIO_VAN})::int AS venta_servicio_jot_hoy,
                 ROUND(COALESCE(
-                    COUNT(*) FILTER (WHERE mb.j_forma_pago = 'TARJETA DE CREDITO.')::numeric
+                    COUNT(*) FILTER (WHERE ${esPagoTarjetaSql('mb.j_forma_pago')})::numeric
                     / NULLIF(COUNT(*), 0)
                 , 0) * 100, 2) AS real_efectividad
             FROM public.vw_mestra_novonet_live mb

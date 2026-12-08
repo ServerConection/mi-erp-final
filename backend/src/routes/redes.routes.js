@@ -3,6 +3,7 @@ const router  = express.Router();
 
 const {
   getMonitoreoRedes,
+  getLeadsAgencia,
   getMonitoreoCiudad,
   getMonitoreoHora,
   getMonitoreoAtc,
@@ -28,6 +29,7 @@ const { getMapaVentas } = require('../controllers/redesMapa.controller');
 router.use(verificarToken);
 
 router.get('/monitoreo-redes',   getMonitoreoRedes);
+router.get('/leads',             getLeadsAgencia);
 router.get('/monitoreo-ciudad',  getMonitoreoCiudad);
 router.get('/monitoreo-hora',    getMonitoreoHora);
 router.get('/monitoreo-atc',     getMonitoreoAtc);

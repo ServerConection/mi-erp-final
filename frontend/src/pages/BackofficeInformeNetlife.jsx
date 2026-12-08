@@ -1,9 +1,10 @@
 // Backoffice · Informe diario Netlife
-// - Submódulo para cargar el Excel INF_VENTAS_DIARIA_DISTRIBUIDORES (cada carga
-//   reemplaza a la anterior) y ver el reporte de cartera en mora.
+// - Submódulo para cargar el Excel INF_VENTAS_DIARIA_DISTRIBUIDORES, conservar
+//   un corte por día y ver el reporte actual e histórico de cartera en mora.
 // - Hook + modal de alertas que usa la tabla de Registros.
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 const API = import.meta.env.VITE_API_URL;
 const BASE = `${API}/api/backoffice-informe-netlife`;
@@ -112,8 +113,10 @@ function TablaGrupo({ titulo, filas, total }) {
 }
 
 export default function ModuloInformeNetlife({ onVolver }) {
+  const [vista, setVista] = useState("actual");
   const [resumen, setResumen] = useState(null);
   const [cartera, setCartera] = useState(null);
+  const [historico, setHistorico] = useState([]);
   const [sinErp, setSinErp] = useState([]);
   const [totalAlertas, setTotalAlertas] = useState(0);
   const [cargando, setCargando] = useState(true);
@@ -125,16 +128,18 @@ export default function ModuloInformeNetlife({ onVolver }) {
   const cargar = useCallback(async () => {
     setCargando(true);
     try {
-      const [r1, r2, r3] = await Promise.all([
+      const [r1, r2, r3, r4] = await Promise.all([
         fetch(`${BASE}/resumen`, { headers: auth() }).then((r) => r.json()),
         fetch(`${BASE}/cartera`, { headers: auth() }).then((r) => r.json()),
         fetch(`${BASE}/alertas`, { headers: auth() }).then((r) => r.json()),
+        fetch(`${BASE}/cartera-historica`, { headers: auth() }).then((r) => r.json()),
       ]);
       if (!r1.success) throw new Error(r1.error);
       setResumen(r1.data);
       setCartera(r2.success ? r2.data : null);
       setSinErp(r3.success ? r3.data?.logins_sin_erp || [] : []);
       setTotalAlertas(r3.success ? Object.keys(r3.data?.alertas || {}).length : 0);
+      setHistorico(r4.success && Array.isArray(r4.data) ? r4.data : []);
     } catch (e) {
       setMensaje({ tipo: "error", texto: e.message || "No se pudo cargar el informe." });
     } finally {
@@ -145,7 +150,7 @@ export default function ModuloInformeNetlife({ onVolver }) {
 
   const subir = async (archivo) => {
     if (!archivo) return;
-    if (resumen && !window.confirm(`Se reemplazará el informe del ${resumen.fecha_corte} por este archivo. ¿Continuar?`)) return;
+    if (resumen?.fecha_corte === fechaCorte && !window.confirm(`Ya existe un informe del ${fechaCorte}. Se reemplazará solamente ese corte. ¿Continuar?`)) return;
     setSubiendo(true);
     setMensaje(null);
     try {
@@ -168,7 +173,7 @@ export default function ModuloInformeNetlife({ onVolver }) {
   const exportarCartera = () => {
     if (!cartera) return;
     const wb = XLSX.utils.book_new();
-    const t = cartera.tramos.map((x) => ({ Tramo: `${x.nombre} o más`, "Clientes incorte": x.clientes, "Ventas activas ERP": x.ventas_activas, "Ratio %": x.ratio, "Saldo facturado": x.saldo_fac, "Saldo total": x.saldo_total }));
+    const t = cartera.tramos.map((x) => ({ Tramo: x.nombre, "Clientes incorte": x.clientes, "Ventas activas ERP": x.ventas_activas, "Ratio %": x.ratio, "Saldo facturado": x.saldo_fac, "Saldo total": x.saldo_total }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(t), "Ratios");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cartera.por_facturas), "Por facturas");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cartera.por_forma_pago), "Por forma de pago");
@@ -176,6 +181,39 @@ export default function ModuloInformeNetlife({ onVolver }) {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cartera.por_vendedor), "Por vendedor");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sinErp), "Logins sin ERP");
     XLSX.writeFile(wb, `Cartera_Mora_${cartera.fecha_corte}.xlsx`);
+  };
+
+  const exportarHistorico = () => {
+    if (!historico.length) return;
+    const wb = XLSX.utils.book_new();
+    const resumenDiario = historico.map((corte) => {
+      const fila = {
+        "Fecha de corte": corte.fecha_corte,
+        "Clientes en mora": corte.resumen?.clientes_incorte || 0,
+        "Ratio general %": corte.resumen?.ratio_general,
+        "Saldo facturado": corte.resumen?.saldo_facturado || 0,
+        "Saldo total": corte.resumen?.saldo_total || 0,
+      };
+      (corte.rangos || []).forEach((rango) => {
+        fila[`${rango.nombre} - clientes`] = rango.clientes;
+        fila[`${rango.nombre} - ratio %`] = rango.ratio;
+      });
+      return fila;
+    });
+    const detalleRangos = historico.flatMap((corte) => (corte.rangos || []).map((rango) => ({
+      "Fecha de corte": corte.fecha_corte,
+      Rango: rango.nombre,
+      "Desde (días)": rango.desde,
+      "Hasta (días)": rango.hasta ?? "En adelante",
+      "Clientes en mora": rango.clientes,
+      "Ventas activas elegibles": rango.ventas_activas,
+      "Ratio %": rango.ratio,
+      "Saldo facturado": rango.saldo_fac,
+      "Saldo total": rango.saldo_total,
+    })));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resumenDiario), "Evolucion diaria");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detalleRangos), "Detalle por rango");
+    XLSX.writeFile(wb, `Historico_Cartera_Mora_${historico[0].fecha_corte}_${historico[historico.length - 1].fecha_corte}.xlsx`);
   };
 
   const r = resumen?.resumen;
@@ -188,7 +226,7 @@ export default function ModuloInformeNetlife({ onVolver }) {
         <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".18em", color: "#b45309", textTransform: "uppercase" }}>Backoffice · Informe Netlife</div>
         <h2 style={{ margin: "6px 0 4px", fontSize: 26, fontWeight: 900 }}>Informe diario Netlife</h2>
         <p style={{ margin: 0, color: "#64748b", fontSize: 12.5 }}>
-          Sube el Excel INF_VENTAS_DIARIA_DISTRIBUIDORES del día. Cada carga reemplaza la anterior y actualiza las alertas de Registros y el reporte de mora.
+          Sube el Excel INF_VENTAS_DIARIA_DISTRIBUIDORES del día. Cada fecha conserva su corte; cargar nuevamente la misma fecha solo reemplaza ese día.
         </p>
         <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap", marginTop: 14 }}>
           <label style={{ fontSize: 11, fontWeight: 800, color: "#475569" }}>
@@ -212,10 +250,21 @@ export default function ModuloInformeNetlife({ onVolver }) {
         )}
       </div>
 
+      <div style={{ display: "flex", gap: 8, marginTop: 14, padding: 5, width: "fit-content", maxWidth: "100%", borderRadius: 12, border: "1px solid #dbe4f0", background: "#fff" }}>
+        {[
+          ["actual", "Resumen actual"],
+          ["historico", `Histórico de mora (${historico.length})`],
+        ].map(([id, texto]) => (
+          <button key={id} type="button" onClick={() => setVista(id)} style={{ border: 0, borderRadius: 8, padding: "9px 14px", cursor: "pointer", fontWeight: 800, background: vista === id ? "#0f766e" : "transparent", color: vista === id ? "#fff" : "#475569" }}>
+            {texto}
+          </button>
+        ))}
+      </div>
+
       {cargando && <div style={{ padding: 20, color: "#64748b" }}>Cargando…</div>}
       {!cargando && !resumen && <div style={{ ...card, marginTop: 14, color: "#64748b" }}>Aún no hay un informe cargado.</div>}
 
-      {!cargando && r && (
+      {vista === "actual" && !cargando && r && (
         <>
           <h3 style={{ margin: "18px 0 8px" }}>Cruce con el ERP</h3>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
@@ -227,7 +276,7 @@ export default function ModuloInformeNetlife({ onVolver }) {
         </>
       )}
 
-      {!cargando && c && (
+      {vista === "actual" && !cargando && c && (
         <>
           <h3 style={{ margin: "18px 0 8px" }}>Cartera en mora (incorte) · cierre {cartera.fecha_corte}</h3>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
@@ -241,14 +290,14 @@ export default function ModuloInformeNetlife({ onVolver }) {
           <div style={{ ...card, marginTop: 12 }}>
             <div style={{ fontWeight: 900, marginBottom: 4 }}>Ratios de mora por días de deuda</div>
             <div style={{ fontSize: 11.5, color: "#64748b", marginBottom: 8 }}>
-              Días de deuda = facturas impagas × 30. Ratio = clientes en incorte del tramo ÷ ventas NOVONET activas del ERP con esa antigüedad o más.
+              Días de mora = fecha de corte − FechaInCorte(Ult). Cada cliente pertenece a un solo rango. Ratio = clientes del rango ÷ ventas NOVONET activas elegibles.
             </div>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead><tr>{["Tramo", "Clientes incorte", "Ventas activas", "Ratio", "Saldo facturado", "Saldo total"].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
               <tbody>
                 {cartera.tramos.map((t) => (
                   <tr key={t.id}>
-                    <td style={{ ...td, fontWeight: 800 }}>{t.nombre} o más</td>
+                    <td style={{ ...td, fontWeight: 800 }}>{t.nombre}</td>
                     <td style={td}>{t.clientes}</td>
                     <td style={td}>{t.ventas_activas}</td>
                     <td style={{ ...td, fontWeight: 900, color: t.ratio > 5 ? "#b91c1c" : "#0f172a" }}>{pct(t.ratio)}</td>
@@ -270,7 +319,7 @@ export default function ModuloInformeNetlife({ onVolver }) {
         </>
       )}
 
-      {!cargando && sinErp.length > 0 && (
+      {vista === "actual" && !cargando && sinErp.length > 0 && (
         <div style={{ ...card, marginTop: 12 }}>
           <div style={{ fontWeight: 900, marginBottom: 8 }}>Logins de Netlife que no están en el ERP ({sinErp.length})</div>
           <div style={{ maxHeight: 320, overflow: "auto" }}>
@@ -285,6 +334,92 @@ export default function ModuloInformeNetlife({ onVolver }) {
           </div>
         </div>
       )}
+
+      {vista === "historico" && !cargando && (
+        <HistoricoMora historico={historico} onExportar={exportarHistorico} />
+      )}
+    </div>
+  );
+}
+
+const COLORES_RANGOS = ["#0f766e", "#d97706", "#dc2626", "#7c3aed", "#2563eb", "#0891b2"];
+
+function HistoricoMora({ historico, onExportar }) {
+  if (!historico.length) {
+    return <div style={{ ...card, marginTop: 12, color: "#64748b" }}>Todavía no hay cortes históricos. Las nuevas cargas diarias se conservarán aquí.</div>;
+  }
+
+  const todosLosRangos = historico[historico.length - 1]?.rangos || [];
+  // Los tres rangos operativos principales siempre se ven. Los posteriores
+  // aparecen cuando al menos un corte tenga clientes en ellos.
+  const rangosVisibles = todosLosRangos.filter((rango, indice) => (
+    indice < 3 || historico.some((corte) => (corte.rangos || []).find((r) => r.id === rango.id)?.clientes > 0)
+  ));
+  const serie = historico.map((corte) => {
+    const punto = {
+      fecha: corte.fecha_corte,
+      dia: String(corte.fecha_corte || "").slice(8, 10),
+      clientes: corte.resumen?.clientes_incorte || 0,
+      saldo: corte.resumen?.saldo_facturado || 0,
+    };
+    (corte.rangos || []).forEach((rango) => {
+      punto[`${rango.id}_ratio`] = rango.ratio ?? 0;
+      punto[`${rango.id}_clientes`] = rango.clientes ?? 0;
+    });
+    return punto;
+  });
+
+  return (
+    <div style={{ marginTop: 12, display: "grid", gap: 12 }}>
+      <div style={{ ...card, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <div style={{ fontSize: 18, fontWeight: 900 }}>Evolución diaria de cartera en mora</div>
+          <div style={{ marginTop: 3, fontSize: 12, color: "#64748b" }}>
+            Cada punto corresponde al Excel guardado para esa fecha. Los clientes cambian de rango automáticamente según su FechaInCorte(Ult).
+          </div>
+        </div>
+        <button type="button" onClick={onExportar} style={{ padding: "9px 14px", borderRadius: 10, border: "1px solid #bbf7d0", background: "#ecfdf5", color: "#047857", fontWeight: 800, cursor: "pointer" }}>
+          ⬇ Descargar histórico
+        </button>
+      </div>
+
+      {rangosVisibles.map((rango, indice) => {
+        const ultimo = [...historico].reverse()
+          .map((corte) => (corte.rangos || []).find((r) => r.id === rango.id))
+          .find(Boolean) || rango;
+        const color = COLORES_RANGOS[indice % COLORES_RANGOS.length];
+        return (
+          <div key={rango.id} style={card}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+              <div>
+                <div style={{ fontWeight: 900, fontSize: 16 }}>Mora de {rango.nombre}</div>
+                <div style={{ color: "#64748b", fontSize: 11.5, marginTop: 3 }}>Cada nueva carga agrega un punto a este rango; no agrega una fila visible.</div>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <div style={{ background: "#f8fafc", borderRadius: 9, padding: "7px 10px", fontSize: 11, color: "#64748b" }}>Clientes<br /><b style={{ color: "#0f172a", fontSize: 16 }}>{ultimo.clientes || 0}</b></div>
+                <div style={{ background: "#f8fafc", borderRadius: 9, padding: "7px 10px", fontSize: 11, color: "#64748b" }}>Ratio<br /><b style={{ color, fontSize: 16 }}>{pct(ultimo.ratio)}</b></div>
+              </div>
+            </div>
+            <div style={{ width: "100%", height: 260, marginTop: 10 }}>
+              <ResponsiveContainer>
+                <LineChart data={serie} margin={{ top: 8, right: 24, left: 0, bottom: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="fecha" tick={{ fontSize: 11 }} />
+                  <YAxis unit="%" tick={{ fontSize: 11 }} domain={[0, "auto"]} />
+                  <Tooltip
+                    labelFormatter={(fecha) => `Corte ${fecha}`}
+                    formatter={(valor, _nombre, item) => [
+                      `${Number(valor).toFixed(2)}% · ${item?.payload?.[`${rango.id}_clientes`] || 0} cliente(s)`,
+                      rango.nombre,
+                    ]}
+                  />
+                  <Line type="monotone" dataKey={`${rango.id}_ratio`} name={rango.nombre} stroke={color} strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} connectNulls />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

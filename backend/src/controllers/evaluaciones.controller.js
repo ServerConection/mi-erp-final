@@ -427,6 +427,74 @@ exports.revisionPropia = async (req, res) => {
 // RESULTADOS (solo creador/admin)
 // ══════════════════════════════════════════════════════════════════════════════
 
+/** GET /api/evaluaciones/seguimiento — historial consolidado para gestión. */
+exports.seguimiento = async (req, res) => {
+  try {
+    const esAdmin = esAdministradorEvaluaciones(req.user);
+    const { rows } = await pool.query(
+      `SELECT e.id AS evaluacion_id, e.titulo, e.modulo_tema, e.nota_minima,
+              e.created_at AS cargada_en, i.id AS intento_id, u.id AS usuario_id,
+              i.nota, i.correctas, i.total_preguntas, i.aprobado, i.created_at AS respondida_en,
+              u.usuario, u.nombres, u.apellidos, u.perfil, u.empresa
+         FROM eva_evaluaciones e
+         JOIN usuarios u ON u.activo = 'SI' AND (e.empresa IS NULL OR UPPER(u.empresa) = UPPER(e.empresa))
+         LEFT JOIN eva_intentos i ON i.evaluacion_id = e.id AND i.usuario_id = u.id
+        WHERE $1::boolean OR e.creado_por = $2
+        ORDER BY e.created_at DESC, u.nombres NULLS LAST, u.apellidos NULLS LAST`,
+      [esAdmin, req.user.id]
+    );
+    const agrupadas = new Map();
+    for (const r of rows) {
+      if (!agrupadas.has(r.evaluacion_id)) agrupadas.set(r.evaluacion_id, {
+        id: r.evaluacion_id, titulo: r.titulo, moduloTema: r.modulo_tema,
+        notaMinima: r.nota_minima, cargadaEn: r.cargada_en, resultados: [],
+      });
+      agrupadas.get(r.evaluacion_id).resultados.push({
+        id: r.intento_id, usuarioId: r.usuario_id, nombre: nombreCompleto(r),
+        usuario: r.usuario, perfil: r.perfil, empresa: r.empresa, nota: r.nota,
+        correctas: r.correctas, totalPreguntas: r.total_preguntas,
+        aprobado: r.aprobado, respondidaEn: r.respondida_en, respondida: Boolean(r.intento_id),
+      });
+    }
+    res.json({ success: true, data: [...agrupadas.values()] });
+  } catch (error) {
+    console.error('[evaluaciones.seguimiento]', error);
+    res.status(500).json({ success: false, error: 'No se pudo cargar el seguimiento de evaluaciones' });
+  }
+};
+
+/** GET /api/evaluaciones/:evaluacionId/resultados/:usuarioId/revision */
+exports.revisionUsuario = async (req, res) => {
+  try {
+    const usuarioId = Number(req.params.usuarioId);
+    if (!Number.isInteger(usuarioId) || usuarioId <= 0) return res.status(400).json({ success: false, error: 'Usuario inválido' });
+    const { rows } = await pool.query(
+      `SELECT i.respuestas, i.nota, i.correctas, i.total_preguntas, i.aprobado, i.created_at,
+              u.usuario, u.nombres, u.apellidos
+         FROM eva_intentos i JOIN usuarios u ON u.id = i.usuario_id
+        WHERE i.evaluacion_id = $1 AND i.usuario_id = $2`,
+      [req.evaluacion.id, usuarioId]
+    );
+    if (!rows.length) return res.status(404).json({ success: false, error: 'No se encontró el intento' });
+    const intento = rows[0];
+    const elegidas = new Map((intento.respuestas || []).map(r => [String(r.preguntaId), Number(r.opcionElegida)]));
+    const preguntas = req.evaluacion.preguntas.map((p, indice) => {
+      const opcionElegida = elegidas.has(String(p.id)) ? elegidas.get(String(p.id)) : null;
+      return { id: p.id, numero: indice + 1, texto: p.texto, imagen: p.imagen || null,
+        opciones: p.opciones, opcionElegida, opcionCorrecta: p.correcta, esCorrecta: opcionElegida === p.correcta };
+    });
+    res.json({ success: true, data: {
+      evaluacion: { id: req.evaluacion.id, titulo: req.evaluacion.titulo, notaMinima: req.evaluacion.nota_minima },
+      usuario: { id: usuarioId, nombre: nombreCompleto(intento), usuario: intento.usuario },
+      resultado: { nota: intento.nota, correctas: intento.correctas, total: intento.total_preguntas, aprobado: intento.aprobado, respondidaEn: intento.created_at },
+      preguntas,
+    } });
+  } catch (error) {
+    console.error('[evaluaciones.revisionUsuario]', error);
+    res.status(500).json({ success: false, error: 'No se pudo cargar la revisión del usuario' });
+  }
+};
+
 /** GET /api/evaluaciones/:evaluacionId/resultados */
 exports.resultados = async (req, res) => {
   try {

@@ -2,10 +2,11 @@
 // ============================================================
 // Backoffice · Informe diario Netlife
 //   POST /api/backoffice-informe-netlife/cargar   → sube el Excel del día
-//        (reemplaza por completo la carga anterior)
+//        (conserva el histórico; reemplaza solo si ya existe esa fecha)
 //   GET  /api/backoffice-informe-netlife/resumen  → datos de la última carga
 //   GET  /api/backoffice-informe-netlife/alertas  → alertas por id de envios_ventas
 //   GET  /api/backoffice-informe-netlife/cartera  → reporte de cartera en mora
+//   GET  /api/backoffice-informe-netlife/cartera-historica → cortes diarios
 // Acceso: ADMINISTRADOR y ATC (igual que Backoffice).
 //
 // Las alertas se calculan en vivo contra envios_ventas: si backoffice corrige
@@ -50,12 +51,14 @@ function asegurarEsquema() {
         adc       JSONB NOT NULL,
         incorte   JSONB NOT NULL
       );
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_bo_informe_netlife_fecha_corte
+        ON bo_informe_netlife_carga (fecha_corte);
     `).catch((e) => { esquemaListo = null; throw e; });
   }
   return esquemaListo;
 }
 
-// Última carga con sus datos (solo existe una: cada carga reemplaza la anterior).
+// Último corte cronológico con sus datos (alimenta resumen y alertas actuales).
 async function ultimaCarga() {
   await asegurarEsquema();
   const { rows } = await pool.query(`
@@ -63,7 +66,7 @@ async function ultimaCarga() {
            d.bruta, d.adc, d.incorte
       FROM bo_informe_netlife_carga c
       JOIN bo_informe_netlife_datos d ON d.carga_id = c.id
-     ORDER BY c.id DESC LIMIT 1`);
+     ORDER BY c.fecha_corte DESC, c.cargado_en DESC, c.id DESC LIMIT 1`);
   return rows[0] || null;
 }
 
@@ -118,8 +121,9 @@ router.post('/cargar', upload.single('archivo'), async (req, res) => {
     };
 
     await client.query('BEGIN');
-    // Cada carga reemplaza a la anterior (estados e incorte del día).
-    await client.query('DELETE FROM bo_informe_netlife_carga');
+    // Una recarga corrige solamente ese corte. Los demás días permanecen
+    // guardados para construir el histórico de evolución de mora.
+    await client.query('DELETE FROM bo_informe_netlife_carga WHERE fecha_corte=$1', [fechaCorte]);
     const { rows: [carga] } = await client.query(
       `INSERT INTO bo_informe_netlife_carga (archivo, fecha_corte, usuario, resumen)
        VALUES ($1, $2, $3, $4) RETURNING id, cargado_en`,
@@ -191,6 +195,45 @@ router.get('/cartera', async (_req, res) => {
   } catch (e) {
     console.error('[INFORME-NETLIFE] cartera', e);
     res.status(500).json({ success: false, error: 'No se pudo armar el reporte de cartera.' });
+  }
+});
+
+// ─── GET /cartera-historica ───
+// Serie independiente del resumen actual. Devuelve una fotografía por fecha
+// de corte para graficar entradas, pagos y migración entre rangos de mora.
+router.get('/cartera-historica', async (_req, res) => {
+  try {
+    await asegurarEsquema();
+    const [{ rows: cargas }, { rows: activasRows }] = await Promise.all([
+      pool.query(`
+        SELECT c.id, c.fecha_corte::text AS fecha_corte, c.archivo, c.usuario, c.cargado_en,
+               d.incorte
+          FROM bo_informe_netlife_carga c
+          JOIN bo_informe_netlife_datos d ON d.carga_id = c.id
+         ORDER BY c.fecha_corte ASC, c.id ASC`),
+      pool.query(`
+        SELECT public.parse_fecha_flex(fecha_activacion_netlife::text)::text AS f
+          FROM envios_ventas
+         WHERE UPPER(TRIM(COALESCE(distribuidor_autorizado, ''))) = 'NOVONET'
+           AND UPPER(TRIM(COALESCE(netlife_estatus_real, ''))) IN ('ACTIVO', 'INCORTE')`),
+    ]);
+    const activas = activasRows.map((r) => r.f).filter(Boolean);
+    const data = cargas.map((c) => {
+      const reporte = svc.reporteCartera(Array.isArray(c.incorte) ? c.incorte : [], activas, c.fecha_corte);
+      return {
+        id: c.id,
+        fecha_corte: c.fecha_corte,
+        archivo: c.archivo,
+        usuario: c.usuario,
+        cargado_en: c.cargado_en,
+        resumen: reporte.resumen,
+        rangos: reporte.rangos,
+      };
+    });
+    res.json({ success: true, data });
+  } catch (e) {
+    console.error('[INFORME-NETLIFE] cartera-historica', e);
+    res.status(500).json({ success: false, error: 'No se pudo armar el histórico de cartera.' });
   }
 });
 

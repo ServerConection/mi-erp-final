@@ -1567,7 +1567,8 @@ async function getDetalleCRMData(req, res) {
         ${EXPR_SUPERVISOR} AS "SUPERVISOR_ASIGNADO",
         TO_CHAR(mv.fecha_modificacion_crm, 'YYYY-MM-DD') AS "FECHA_MODIFICACION",
         TO_CHAR(mv.fecha_modificacion_crm, 'HH24:MI:SS') AS "HORA_MODIFICACION",
-        mv.origen AS "ORIGEN"
+        mv.origen AS "ORIGEN",
+        (SELECT NULLIF(BTRIM(w.razon_descarte), '') FROM public.bitrix_webhook_leads w WHERE w.empresa = 'velsa' AND BTRIM(w.bitrix_id::text) = BTRIM(mv.id_crm::text) LIMIT 1) AS "RAZON_DESCARTE"
       FROM ${MV}
       WHERE mv.fecha_creacion_crm::date BETWEEN $1::date AND $2::date ${filters}
       ORDER BY "FECHA_CREACION_CRM" DESC, "HORA_CREACION" DESC

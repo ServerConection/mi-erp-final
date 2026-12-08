@@ -159,7 +159,7 @@ router.get('/detalle-crm-master', async (req, res) => {
           TO_CHAR(mb.b_creado_el_fecha, 'YYYY-MM-DD') AS "FECHA_CREACION_CRM", mb.b_persona_responsable AS "ASESOR",
           mb.b_creado_el_hora AS "HORA_CREACION", e.supervisor AS "SUPERVISOR_ASIGNADO",
           TO_CHAR(mb.b_modificado_el_fecha, 'YYYY-MM-DD') AS "FECHA_MODIFICACION", mb.b_modificado_el_hora AS "HORA_MODIFICACION",
-          mb.b_origen AS "ORIGEN"
+          mb.b_origen AS "ORIGEN", mb.b_razon_descarte AS "RAZON_DESCARTE"
         FROM public.vw_bitrix_novonet_v2 mb
         LEFT JOIN LATERAL (
           SELECT e2.supervisor FROM public.empleados e2
@@ -177,7 +177,8 @@ router.get('/detalle-crm-master', async (req, res) => {
           TO_CHAR(mv.fecha_creacion_crm, 'HH24:MI:SS') AS "HORA_CREACION",
           'ALEXANDRA PACHECO / DARIANA LEONARDI'::text AS "SUPERVISOR_ASIGNADO",
           TO_CHAR(mv.fecha_modificacion_crm, 'YYYY-MM-DD') AS "FECHA_MODIFICACION",
-          TO_CHAR(mv.fecha_modificacion_crm, 'HH24:MI:SS') AS "HORA_MODIFICACION", mv.origen AS "ORIGEN"
+          TO_CHAR(mv.fecha_modificacion_crm, 'HH24:MI:SS') AS "HORA_MODIFICACION", mv.origen AS "ORIGEN",
+          (SELECT NULLIF(BTRIM(w.razon_descarte), '') FROM public.bitrix_webhook_leads w WHERE w.empresa = 'velsa' AND BTRIM(w.bitrix_id::text) = BTRIM(mv.id_crm::text) LIMIT 1) AS "RAZON_DESCARTE"
         FROM public.mv_indicadores_velsa_completo mv
         WHERE mv.fecha_creacion_crm::date BETWEEN $1::date AND $2::date
       `, [fechaDesde, fechaHasta]),

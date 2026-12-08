@@ -5,9 +5,9 @@ const svc = require('../src/services/informeNetlife.service');
 
 const informe = {
   bruta: [
-    { login: 'md-a1', estado: 'Activo', plan: 'PRO GI INITIAL 550MBPS NA.NA', tipo_plan: 'PRO', forma_pago: 'EFECTIVO' },
-    { login: 'md-b1', estado: 'Rechazada', plan: 'GI 500MBPS', tipo_plan: 'HOME', forma_pago: 'EFECTIVO' },
-    { login: 'md-b1', estado: 'Activo', plan: 'GI ENTRY 750MBPS', tipo_plan: 'HOME', forma_pago: 'DEBITO CTA AHORRO' },
+    { login: 'md-a1', estado: 'Activo', plan: 'PRO GI INITIAL 550MBPS NA.NA', tipo_plan: 'PRO', forma_pago: 'EFECTIVO', biometrico: 'SI' },
+    { login: 'md-b1', estado: 'Rechazada', plan: 'GI 500MBPS', tipo_plan: 'HOME', forma_pago: 'EFECTIVO', biometrico: 'SI' },
+    { login: 'md-b1', estado: 'Activo', plan: 'GI ENTRY 750MBPS', tipo_plan: 'HOME', forma_pago: 'DEBITO CTA AHORRO', biometrico: 'SI' },
     { login: 'md-c1', estado: 'Rechazada', plan: 'X 900MBPS', tipo_plan: 'HOME', forma_pago: 'TARJETA' },
     { login: 'md-c1', estado: 'Anulado', plan: 'X 900MBPS', tipo_plan: 'HOME', forma_pago: 'TARJETA' },
   ],
@@ -58,9 +58,20 @@ test('duplicado: gana la fila más reciente por fecha y se ignora Eliminado', ()
 });
 
 test('tercera edad: Netlife con descuento y ERP sin beneficios de ley genera alerta', () => {
-  const inf = { bruta: [{ login: 'md-t', estado: 'Activo', plan: '', tipo_plan: '', forma_pago: '', tipo_descuento: '3era edad resolución 07-2021' }], adc: [], incorte: [] };
+  const inf = { bruta: [{ login: 'md-t', estado: 'Activo', plan: '', tipo_plan: '', forma_pago: '', tipo_descuento: '3era edad resolución 07-2021', biometrico: 'SI' }], adc: [], incorte: [] };
   const sinLey = svc.calcularAlertas(inf, [{ id: 9, netlife_login: 'md-t', netlife_estatus_real: 'ACTIVO', beneficios_de_ley: 'NO' }]);
   assert.deepStrictEqual(sinLey.alertasPorId[9].map((a) => a.campo), ['TERCERA EDAD']);
   const conLey = svc.calcularAlertas(inf, [{ id: 9, netlife_login: 'md-t', netlife_estatus_real: 'ACTIVO', beneficios_de_ley: 'SI' }]);
   assert.strictEqual(conLey.alertasPorId[9], undefined);
+});
+
+test('biométrico: NO y - generan alerta, SI no', () => {
+  const fila = (login, biometrico) => ({ login, estado: 'Activo', plan: '', tipo_plan: '', forma_pago: '', tipo_descuento: '', biometrico });
+  const inf = { bruta: [fila('md-s', 'SI'), fila('md-n', 'NO'), fila('md-g', '-')], adc: [], incorte: [] };
+  const regs = ['md-s', 'md-n', 'md-g'].map((l, i) => ({ id: i + 1, netlife_login: l, netlife_estatus_real: 'ACTIVO' }));
+  const r = svc.calcularAlertas(inf, regs);
+  assert.deepStrictEqual(r.biometricoPorId, { 1: 'SI', 2: 'NO', 3: '-' });
+  assert.strictEqual(r.alertasPorId[1], undefined);
+  assert.strictEqual(r.alertasPorId[2][0].campo, 'BIOMÉTRICO');
+  assert.strictEqual(r.alertasPorId[3][0].campo, 'BIOMÉTRICO');
 });

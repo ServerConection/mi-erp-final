@@ -2752,8 +2752,10 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
   const [reafirmarEstadoNetlife, setReafirmarEstadoNetlife] = useState(false);
   const [paginaTabla, setPaginaTabla] = useState(1);
   // Alertas del informe diario Netlife (cruce por login).
-  const { alertas: alertasInforme, carga: cargaInforme } = useAlertasInformeNetlife();
+  const { alertas: alertasInforme, biometrico: biometricoInforme, carga: cargaInforme } = useAlertasInformeNetlife();
   const [filtroAlertas, setFiltroAlertas] = useState("");
+  // Biométrico según el informe Netlife: SI / NO / - (sin dato).
+  const [filtroBiometrico, setFiltroBiometrico] = useState("");
   const [alertaAbierta, setAlertaAbierta] = useState(null);
   const verAlerta = useCallback((row, lista) => setAlertaAbierta({ row, lista }), []);
   const solicitudDetalleRef = useRef(0);
@@ -3471,10 +3473,14 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
   // pero React solo construye 200 filas a la vez. Esto evita montar decenas
   // de miles de nodos DOM y mantiene fluido el scroll y la ediciÃ³n.
   const rowsVista = useMemo(() => {
-    if (!filtroAlertas) return rows;
+    if (!filtroAlertas && !filtroBiometrico) return rows;
     const conAlerta = (r) => (alertasInforme[r.id] || alertasInforme[String(r.id)] || []).length > 0;
-    return rows.filter((r) => (filtroAlertas === "SI" ? conAlerta(r) : !conAlerta(r)));
-  }, [rows, filtroAlertas, alertasInforme]);
+    return rows.filter((r) => {
+      if (filtroAlertas && (filtroAlertas === "SI" ? !conAlerta(r) : conAlerta(r))) return false;
+      if (filtroBiometrico && (biometricoInforme[r.id] || biometricoInforme[String(r.id)]) !== filtroBiometrico) return false;
+      return true;
+    });
+  }, [rows, filtroAlertas, filtroBiometrico, alertasInforme, biometricoInforme]);
   const totalPaginasTabla = Math.max(1, Math.ceil(rowsVista.length / FILAS_POR_PAGINA));
   const rowsPagina = useMemo(() => {
     const inicio = (paginaTabla - 1) * FILAS_POR_PAGINA;
@@ -3582,6 +3588,12 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
                       valor={filtroAlertas}
                       onChange={(v) => { setFiltroAlertas(v); setPaginaTabla(1); }}
                       opciones={["SI", "NO"]}
+                    />
+                    <CampoSelect
+                      label="Biométrico Netlife"
+                      valor={filtroBiometrico}
+                      onChange={(v) => { setFiltroBiometrico(v); setPaginaTabla(1); }}
+                      opciones={["SI", "NO", "-"]}
                     />
                   </div>
 

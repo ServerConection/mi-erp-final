@@ -42,47 +42,14 @@ test('exige asesores válidos y teléfonos', async () => {
   await assert.rejects(svc.crearCampana({ empresa: 'NOVONET' }, { asesorIds: [1, 2], items: [{ wa_number: '1' }] }, dbFalsa([1])), /inactivos/)
 })
 
-test('omite teléfonos con mensajes enviados durante las últimas 24 horas', async () => {
+test('no bloquea teléfonos por mensajes de WhatsApp recientes; solo quita repetidos', async () => {
   svc._reset()
   const db = dbFalsa([10])
-  const transactionOriginal = db.transaction
-  db.transaction = async (fn) => transactionOriginal(async (client) => {
-    const queryOriginal = client.query
-    client.query = async (sql, params) => {
-      if (/FROM messages m/.test(sql)) return { rows: [{ telefono: '990000002' }] }
-      return queryOriginal(sql, params)
-    }
-    return fn(client)
-  })
-  const items = [1, 2, 3].map(n => ({ wa_number: `59399000000${n}`, variables: { bitrix_id: String(n) } }))
+  const items = [1, 2, 2, 3].map(n => ({ wa_number: `59399000000${n}`, variables: { bitrix_id: String(n) } }))
   const r = await svc.crearCampana({ empresa: 'NOVONET' }, { asesorIds: [10], items }, db)
-  assert.equal(r.total, 2)
-  assert.equal(r.omitidos_24h, 1)
-  assert.deepEqual(db.insertados.map(f => f[4]), ['1', '3'])
-})
-
-test('el bloqueo usa Conversaciones, estados exitosos y fecha del mensaje', async () => {
-  svc._reset()
-  const db = dbFalsa([10])
-  let consultaRecientes = ''
-  const transactionOriginal = db.transaction
-  db.transaction = async (fn) => transactionOriginal(async (client) => {
-    const queryOriginal = client.query
-    client.query = async (sql, params) => {
-      if (/FROM messages m/.test(sql)) consultaRecientes = sql
-      return queryOriginal(sql, params)
-    }
-    return fn(client)
-  })
-  await svc.crearCampana({ empresa: 'VELSA' }, {
-    asesorIds: [10],
-    items: [{ wa_number: '593990000001', variables: { bitrix_id: '77' } }],
-  }, db)
-  assert.match(consultaRecientes, /m\.direction = 'out'/)
-  assert.match(consultaRecientes, /m\.status IN \('sent', 'delivered', 'read'\)/)
-  assert.match(consultaRecientes, /m\.timestamp >= NOW\(\) - INTERVAL '24 hours'/)
-  assert.match(consultaRecientes, /UPPER\(BTRIM\(COALESCE\(u\.empresa, ''\)\)\) = \$1/)
-  assert.doesNotMatch(consultaRecientes, /enviado_at|c\.created_at/)
+  assert.equal(r.total, 3)
+  assert.equal(r.omitidos_24h, undefined)
+  assert.deepEqual(db.insertados.map(f => f[4]), ['1', '2', '3'])
 })
 
 test('resultado solo acepta estados finales', async () => {

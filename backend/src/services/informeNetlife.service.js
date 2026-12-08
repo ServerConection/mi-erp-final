@@ -15,10 +15,10 @@
 //     consideran (se toma la fila válida).
 //   - Hoja "Ventas(ServiciosAdc)": FECHA_ACTIVA_ADC debe coincidir con
 //     fecha_activacion_netlife y el registro debe estar ACTIVO.
-//   - Hoja "ClientesIncorte(Impagos)": días de deuda = #FacturasSaldo × 30.
-//     Tramos: 60, 90 días, 6, 9 y 12 meses (acumulativos: "60+ días", etc.).
-//     Ratio del tramo = clientes en incorte del tramo ÷ ventas activas del ERP
-//     con al menos esa antigüedad de activación.
+//   - Hoja "ClientesIncorte(Impagos)": días de mora = fecha de corte menos
+//     FechaInCorte(Ult). Solo si falta esa fecha se estima con #FacturasSaldo.
+//   - Los rangos son mensuales y no acumulativos: 1–31, 32–62, 63–94, etc.
+//     El ratio usa como base las ventas activas con antigüedad suficiente.
 // ============================================================
 
 const XLSX = require('xlsx');
@@ -392,17 +392,27 @@ function calcularAlertas(informe, registros) {
 }
 
 // ─── reporte de cartera en mora ─────────────────────────────────────────────
-const TRAMOS = [
-  { id: 't60', nombre: '60 días', dias: 60 },
-  { id: 't90', nombre: '90 días', dias: 90 },
-  { id: 't6m', nombre: '6 meses', dias: 180 },
-  { id: 't9m', nombre: '9 meses', dias: 270 },
-  { id: 't12m', nombre: '12 meses', dias: 365 },
+// Rangos operativos solicitados para seguir cómo una cuenta avanza mes a mes.
+// No se solapan: cada cliente pertenece a un solo rango en cada corte.
+const RANGOS_MORA = [
+  { id: 'd1_31', nombre: '1 a 31 días', desde: 1, hasta: 31 },
+  { id: 'd32_62', nombre: '32 a 62 días', desde: 32, hasta: 62 },
+  { id: 'd63_94', nombre: '63 a 94 días', desde: 63, hasta: 94 },
+  { id: 'd95_125', nombre: '95 a 125 días', desde: 95, hasta: 125 },
+  { id: 'd126_156', nombre: '126 a 156 días', desde: 126, hasta: 156 },
+  { id: 'd157_187', nombre: '157 a 187 días', desde: 157, hasta: 187 },
+  { id: 'd188_218', nombre: '188 a 218 días', desde: 188, hasta: 218 },
+  { id: 'd219_249', nombre: '219 a 249 días', desde: 219, hasta: 249 },
+  { id: 'd250_280', nombre: '250 a 280 días', desde: 250, hasta: 280 },
+  { id: 'd281_311', nombre: '281 a 311 días', desde: 281, hasta: 311 },
+  { id: 'd312_342', nombre: '312 a 342 días', desde: 312, hasta: 342 },
+  { id: 'd343_mas', nombre: '343 días o más', desde: 343, hasta: null },
 ];
 
 const diasEntre = (desdeISO, hastaISO) => {
   if (!desdeISO || !hastaISO) return null;
-  return Math.floor((Date.parse(`${hastaISO}T00:00:00Z`) - Date.parse(`${desdeISO}T00:00:00Z`)) / 86400000);
+  const dias = Math.floor((Date.parse(`${hastaISO}T00:00:00Z`) - Date.parse(`${desdeISO}T00:00:00Z`)) / 86400000);
+  return Number.isFinite(dias) ? dias : null;
 };
 const r2 = (n) => Math.round(n * 100) / 100;
 
@@ -412,14 +422,25 @@ const r2 = (n) => Math.round(n * 100) / 100;
  * @param fechaCorte 'YYYY-MM-DD' (día del informe)
  */
 function reporteCartera(incorte, activasErp, fechaCorte) {
-  const filas = incorte.map((r) => ({ ...r, dias_deuda: r.facturas_saldo * 30 }));
+  const filas = incorte.map((r) => {
+    const diasCalculados = diasEntre(r.fecha_incorte, fechaCorte);
+    return {
+      ...r,
+      // El día de entrada cuenta como día 1. Si una fecha no viene en el
+      // archivo se conserva el estimado anterior para no perder el registro.
+      dias_deuda: diasCalculados === null
+        ? Math.max(1, Math.round(r.facturas_saldo * 30))
+        : Math.max(1, diasCalculados),
+      dias_deuda_fuente: diasCalculados === null ? 'facturas_estimadas' : 'fecha_incorte',
+    };
+  });
   const sum = (arr, k) => r2(arr.reduce((a, r) => a + (r[k] || 0), 0));
 
-  const tramos = TRAMOS.map((t) => {
-    const enTramo = filas.filter((r) => r.dias_deuda >= t.dias);
+  const rangos = RANGOS_MORA.map((t) => {
+    const enTramo = filas.filter((r) => r.dias_deuda >= t.desde && (t.hasta === null || r.dias_deuda <= t.hasta));
     const base = activasErp.filter((f) => {
       const d = diasEntre(f, fechaCorte);
-      return d !== null && d >= t.dias;
+      return d !== null && d >= t.desde;
     }).length;
     return {
       ...t,
@@ -464,7 +485,9 @@ function reporteCartera(incorte, activasErp, fechaCorte) {
       ticket_promedio: filas.length ? r2(totalSaldo / filas.length) : 0,
       incortes_del_dia: filas.filter((r) => r.fecha_incorte === fechaCorte).length,
     },
-    tramos,
+    rangos,
+    // Compatibilidad con consumidores anteriores del endpoint y del Excel.
+    tramos: rangos,
     por_facturas: porFacturas,
     por_forma_pago: agrupar('forma_pago'),
     por_provincia: agrupar('provincia'),
@@ -473,7 +496,7 @@ function reporteCartera(incorte, activasErp, fechaCorte) {
 }
 
 module.exports = {
-  HOJAS, TRAMOS,
+  HOJAS, RANGOS_MORA,
   leerInforme, depurarBruta, calcularAlertas, reporteCartera,
   // expuestas para pruebas
   aFechaISO, estadosEsperados, formaPagoCanonica, segmentoCanonico, megas, normLogin,

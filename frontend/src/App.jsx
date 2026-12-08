@@ -74,6 +74,7 @@ const ControlAsistencia    = lazy(() => import("./pages/ControlAsistencia"));
 const ConfiguracionAsistencia = lazy(() => import("./pages/ConfiguracionAsistencia"));
 const ConfiguracionAtc     = lazy(() => import("./pages/ConfiguracionAtc"));
 const RedesWinTracker      = lazy(() => import("./pages/RedesWinTracker"));
+const RedesAgencia         = lazy(() => import("./pages/RedesAgencia"));
 // ── Módulo WhatsApp ──────────────────────────────────────────────────────────
 const WaLineas             = lazy(() => import("./pages/WaLineas"));
 const WaLineasDashboard    = lazy(() => import("./pages/WaLineasDashboard"));
@@ -237,6 +238,7 @@ export default function App() {
             <Route path="redes"                     element={<Redes />} />
             <Route path="redes-velsa"               element={<RedesVelsa />} />
             <Route path="redes-wintracker"          element={<RedesWinTracker />} />
+            <Route path="redes-agencia"             element={<RedesAgencia />} />
             <Route path="vista-asesor"              element={<VistaAsesor />} />
             <Route path="vista-asesor-velsa"        element={<VistaAsesorVelsa />} />
             <Route path="seguimiento-velsa"         element={<Seguimientovelsa />} />

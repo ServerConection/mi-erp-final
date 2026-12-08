@@ -5,17 +5,17 @@ import { ErrorBox, EstadoBadge } from './ui';
 
 const LETRAS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
-export default function RevisionEvaluacion({ evaluacionId, onVolver }) {
+export default function RevisionEvaluacion({ evaluacionId, usuarioId, onVolver }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(true);
 
   const cargar = useCallback(async () => {
     setCargando(true); setError('');
-    try { setDatos((await evaluacionesApi.revisionPropia(evaluacionId)).data); }
+    try { setDatos((await (usuarioId ? evaluacionesApi.revisionUsuario(evaluacionId, usuarioId) : evaluacionesApi.revisionPropia(evaluacionId))).data); }
     catch (e) { setError(e.message); }
     finally { setCargando(false); }
-  }, [evaluacionId]);
+  }, [evaluacionId, usuarioId]);
 
   useEffect(() => { cargar(); }, [cargar]);
 

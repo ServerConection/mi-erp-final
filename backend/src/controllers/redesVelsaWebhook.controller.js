@@ -126,6 +126,22 @@ async function getMonitoreoRedesVelsa(req, res) {
   } catch(error){responderError(res,'monitoreo',error);}
 }
 
+// Detalle por campana/origen para la vista consolidada Redes Agencia.
+// Usa las mismas reglas de etapas y agencia del monitoreo principal.
+async function getCampanas(req, res) {
+  try {
+    const { desde, hasta } = fechas(req.query);
+    const f = filtroAgencia(seleccion(req.query));
+    const result = await pool.query(`SELECT ${AGENCIA} agencia,
+      COALESCE(NULLIF(BTRIM(w.source), ''), 'SIN ORIGEN') campana,
+      ${selectMetricas}
+      FROM bitrix_webhook_leads w
+      WHERE w.empresa='velsa' AND ${FECHA} BETWEEN $1::date AND $2::date ${f.sql}
+      GROUP BY 1,2 ORDER BY n_leads DESC, campana`, [desde, hasta, ...f.params]);
+    res.json({ success: true, data: result.rows });
+  } catch (error) { responderError(res, 'campanas', error); }
+}
+
 async function getTendenciaDiaria(req,res){
   try{await asegurarInversionReciente();const {desde,hasta}=fechas(req.query),canales=seleccion(req.query),fi=filtroInversion(canales);const rows=(await consultarDiario(desde,hasta,canales)).rows;
     const map={};for(const r of rows){const f=new Date(r.fecha).toISOString().slice(0,10);if(!map[f])map[f]={fecha:f,n_leads:0,gestionables:0,atc:0,venta_subida:0,descartados:0};for(const k of ['n_leads','gestionables','atc','venta_subida'])map[f][k]+=Number(r[k]||0);map[f].descartados+=Number(r.descarte||0);}
@@ -509,4 +525,4 @@ async function upsertMetasVelsa(req, res) {
 }
 
 function responderError(res,seccion,error){console.error(`Error Redes VELSA webhook (${seccion}):`,error);res.status(500).json({success:false,message:`Error al obtener ${seccion}`,error:process.env.NODE_ENV==='production'?'Error interno del servidor':error.message});}
-module.exports={getReporteDataMensual,getCanalesDisponibles,getMonitoreoRedesVelsa,getTendenciaDiaria,getInversion,upsertInversion,getMonitoreoCiudad,getMonitoreoHora,getMonitoreoAtc,getReporteData,getAgenciasCanal,upsertAgenciaCanal,getResumenPorAgencia,getAsesoresVsPauta,getGraficosRedesVelsa,getMetasVelsa,upsertMetasVelsa};
+module.exports={getReporteDataMensual,getCanalesDisponibles,getMonitoreoRedesVelsa,getCampanas,getTendenciaDiaria,getInversion,upsertInversion,getMonitoreoCiudad,getMonitoreoHora,getMonitoreoAtc,getReporteData,getAgenciasCanal,upsertAgenciaCanal,getResumenPorAgencia,getAsesoresVsPauta,getGraficosRedesVelsa,getMetasVelsa,upsertMetasVelsa};

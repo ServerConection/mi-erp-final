@@ -3,6 +3,7 @@ const router = express.Router();
 const {
   getCanalesDisponibles,
   getMonitoreoRedesVelsa,
+  getCampanas,
   getTendenciaDiaria,
   getInversion,
   upsertInversion,
@@ -26,6 +27,7 @@ router.use(verificarToken);
 
 router.get('/canales', getCanalesDisponibles);
 router.get('/monitoreo', getMonitoreoRedesVelsa);
+router.get('/campanas', getCampanas);
 router.get('/tendencia', getTendenciaDiaria);
 router.get('/inversion', getInversion);
 router.post('/inversion', noAsesor, upsertInversion);

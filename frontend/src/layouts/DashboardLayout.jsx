@@ -411,6 +411,7 @@ const ALL_MENU_ITEMS = [
   // Reactivados (Redes, 2026-08-19). Habían quedado ocultos desde gerencia,
   // 2026-08, dejando solo WinTracker visible.
   { name: "WinTracker", path: "/redes-wintracker", icon: "📺", permiso: "Redes" },
+  { name: "Redes Agencia", path: "/redes-agencia", icon: "📡", permiso: "Redes" },
   { name: "Redes NOVONET", path: "/redes",       icon: "🚩", permiso: "Redes" },
   { name: "Redes VELSA",   path: "/redes-velsa", icon: "🚩", permiso: "RedesVelsa" },
 

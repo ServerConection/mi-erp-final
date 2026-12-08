@@ -41,6 +41,7 @@ router.post('/',  puedeCrearEvaluacion, ev.crear);
 
 // ── Mis evaluaciones (cualquier usuario) ─────────────────────────────────────
 router.get('/mias', ev.misEvaluaciones);
+router.get('/seguimiento', puedeCrearEvaluacion, ev.seguimiento);
 
 // Cursos en video + evaluación corta. Deben ir antes de /:evaluacionId.
 router.get('/cursos/lista', cursos.listar);
@@ -57,6 +58,7 @@ router.get ('/:evaluacionId/revision', cargarEvaluacion(false), ev.revisionPropi
 router.patch ('/:evaluacionId/archivar',           cargarEvaluacion(true), ev.archivar);
 router.delete('/:evaluacionId',                    cargarEvaluacion(true), soloAdministrador, ev.eliminar);
 router.get  ('/:evaluacionId/resultados',          cargarEvaluacion(true), ev.resultados);
+router.get  ('/:evaluacionId/resultados/:usuarioId/revision', cargarEvaluacion(true), ev.revisionUsuario);
 router.get  ('/:evaluacionId/resultados/exportar', cargarEvaluacion(true), ev.exportarResultados);
 
 module.exports = router;

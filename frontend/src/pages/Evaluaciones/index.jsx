@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive, ArchiveRestore, Award, BarChart3, BookOpen, CheckCircle2, Clock, FileQuestion,
-  GraduationCap, Hourglass, Plus, RotateCcw, Search, Sparkles, Trash2, TrendingUp, Users,
+  ClipboardList, GraduationCap, Hourglass, Plus, RotateCcw, Search, Sparkles, Trash2, TrendingUp, Users,
 } from 'lucide-react';
 import { evaluacionesApi } from '../../hooks/useEvaluaciones';
 import {
@@ -22,6 +22,7 @@ import ResultadosPanel from './ResultadosPanel';
 import CursosPanel from './CursosPanel';
 import KpiCard from './KpiCard';
 import RevisionEvaluacion from './RevisionEvaluacion';
+import SeguimientoPanel from './SeguimientoPanel';
 import './evaluaciones.css';
 
 export default function Evaluaciones() {
@@ -50,7 +51,7 @@ export default function Evaluaciones() {
     return <ResultadosPanel evaluacionId={viendoResultados} onVolver={() => setViendoResultados(null)} />;
   }
   if (revisando) {
-    return <RevisionEvaluacion evaluacionId={revisando} onVolver={() => setRevisando(null)} />;
+    return <RevisionEvaluacion evaluacionId={revisando.evaluacionId || revisando} usuarioId={revisando.usuarioId} onVolver={() => setRevisando(null)} />;
   }
 
   return (
@@ -81,7 +82,10 @@ export default function Evaluaciones() {
                   { id: 'mias', etiqueta: 'Mis evaluaciones', icono: Sparkles },
                   { id: 'cursos', etiqueta: 'Cursos', icono: BookOpen },
                   ...(puedeGestionar
-                    ? [{ id: 'gestionar', etiqueta: 'Gestionar', icono: BarChart3 }]
+                    ? [
+                      { id: 'seguimiento', etiqueta: 'Seguimiento', icono: ClipboardList },
+                      { id: 'gestionar', etiqueta: 'Gestionar', icono: BarChart3 },
+                    ]
                     : []),
                 ]}
               />
@@ -93,6 +97,8 @@ export default function Evaluaciones() {
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {tab === 'cursos'
           ? <CursosPanel puedeGestionar={puedeGestionar} onEvaluar={setTomando} notificar={notificar} />
+          : tab === 'seguimiento' && puedeGestionar
+            ? <SeguimientoPanel onRevisar={setRevisando} />
           : tab === 'mias' || !puedeGestionar
             ? <TabMias onTomar={setTomando} onRevisar={setRevisando} />
             : <TabGestionar onVerResultados={setViendoResultados} notificar={notificar} />}

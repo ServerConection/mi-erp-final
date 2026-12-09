@@ -13,7 +13,15 @@ export function perfilAdministracion(valor) {
 // Administración y Horarios: administradores y perfiles gerenciales.
 export const puedeAccederAdministracion = (perfil) => perfilAdministracion(perfil) !== null;
 
-export const esLectorEspecialHorarios = (usuario) => ['JASIMBANA', 'COORDINADORTH'].includes(normalizar(usuario));
+const LECTORES_ESPECIALES_HORARIOS = new Set([
+  'JASIMBANA',
+  'COORDINADORTH',
+  'ACTACORDINADOR',
+  'ASISTENTETH',
+  'RECLUTAMIENTO',
+]);
+
+export const esLectorEspecialHorarios = (usuario) => LECTORES_ESPECIALES_HORARIOS.has(normalizar(usuario));
 
 export const puedeAccederHorarios = (perfil, usuario) => {
   const normalizado = normalizar(perfil);

@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { esPagoTarjeta, esPagoTarjetaSql } = require('../shared/formaPago');
 
 async function ejecutarLoteDashboardVelsa(tareas, concurrencia = 4) {
   const resultados = new Array(tareas.length);
@@ -29,8 +30,7 @@ function calcularMetasGlobalesVelsa(filas = []) {
   let totalTercera = 0;
   let totalTarjeta = 0;
   for (const fila of filas) {
-    const formaPago = String(fila.FORMA_PAGO || '').trim().toUpperCase();
-    if (formaPago.includes('TARJETA DE CREDITO')) totalTarjeta += 1;
+    if (esPagoTarjeta(fila.FORMA_PAGO)) totalTarjeta += 1;
     const activo = String(fila.ESTADO_NETLIFE || '').trim().toUpperCase() === 'ACTIVO';
     const conPlan = String(fila.TIPO_PLAN || '').trim() !== '';
     if (activo && conPlan && String(fila.APLICA_DESCUENTO || '').toUpperCase().includes('TERCERA EDAD')) totalTercera += 1;
@@ -485,7 +485,7 @@ const queryKPI = (columna, filters) => {
       AND ${CRM_DATE} BETWEEN $1::date AND $2::date
     ) AS descarte_count,
     COUNT(*) FILTER (
-      WHERE mv.forma_pago ILIKE '%TARJETA DE CREDITO%'
+      WHERE ${esPagoTarjetaSql('mv.forma_pago')}
       AND ${JF_DATE} BETWEEN $1::date AND $2::date
     ) AS tarjeta_credito,
     COUNT(*) FILTER (

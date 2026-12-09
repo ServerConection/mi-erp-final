@@ -6,6 +6,7 @@ const { fechaWebhookExpr } = require('../shared/webhookRedes');
 const { esLeadTotalExpr, esGestionableExpr, esDescarteExactoExpr } = require('../shared/etapas');
 const { reconciliarLeads } = require('../services/reconciliacionBitrix.service');
 const { consultarDetalleJotform } = require('../shared/detalleJotformEnviosVentas');
+const { esPagoTarjeta } = require('../shared/formaPago');
 
 const etapa = `UPPER(REPLACE(COALESCE(NULLIF(BTRIM(w.etapa_bitrix), ''), NULLIF(BTRIM(w.etapa), ''), 'SIN ETAPA'), '_', ' '))`;
 const origen = `COALESCE(NULLIF(BTRIM(w.source), ''), 'SIN ORIGEN')`;
@@ -108,7 +109,7 @@ function resumenJotform(filas, desde, hasta) {
     if (normalizar(fila.ESTADO_REGULARIZACION).replace(/^[\[\]"]+|[\[\]"]+$/g, '') === 'POR REGULARIZAR' && !['FUERA DE COBERTURA', 'DESISTE DEL SERVICIO', 'RECHAZADO'].includes(estado)) {
       acc.por_regularizar++; regularizaciones.push(fila);
     }
-    if (normalizar(fila.FORMA_PAGO).includes('TARJETA DE CREDITO')) { acc.tarjeta_credito++; tarjetas++; }
+    if (esPagoTarjeta(fila.FORMA_PAGO)) { acc.tarjeta_credito++; tarjetas++; }
     const aplicaTercera = normalizar(fila.APLICA_DESCUENTO).includes('TERCERA EDAD') || ['SI', 'SÍ'].includes(normalizar(fila.APLICA_DESCUENTO));
     if (aplicaTercera) { terceraEdad++; acc.tercera_edad_n++; }
     if (ESTADOS_JOT_ACIDOS.has(estado)) { baseTerceraProyectada++; if (aplicaTercera) terceraProyectada++; }

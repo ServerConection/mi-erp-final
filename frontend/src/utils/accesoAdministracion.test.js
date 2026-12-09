@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { puedeAccederAdministracion, puedeAccederBilletera, puedeAccederComisiones } from './accesoAdministracion.js';
+import { puedeAccederAdministracion, puedeAccederBilletera, puedeAccederComisiones, puedeAccederHorarios } from './accesoAdministracion.js';
 
 for (const perfil of ['ADMINISTRADOR', 'administrador', ' Administrador ', 'GERENCIA', 'GERENTE', 'DATOS', 'GERENCIA COMERCIAL', 'GERENTE GENERAL', 'gerencia financiera']) {
   assert.equal(puedeAccederAdministracion(perfil), true, perfil);
@@ -12,4 +12,8 @@ assert.equal(puedeAccederComisiones('CONTABILIDAD'), true);
 assert.equal(puedeAccederBilletera('CONTABILIDAD'), true);
 assert.equal(puedeAccederAdministracion('CONTABILIDAD'), false);
 assert.equal(puedeAccederComisiones('SUPERVISOR'), false);
+for (const usuario of ['actacordinador', 'asistenteth', 'reclutamiento']) {
+  assert.equal(puedeAccederHorarios('ASESOR', usuario), true, usuario);
+  assert.equal(puedeAccederAdministracion('ASESOR'), false, usuario);
+}
 console.log('OK acceso Administracion frontend');

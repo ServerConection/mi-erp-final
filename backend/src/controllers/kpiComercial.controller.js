@@ -31,6 +31,7 @@
  */
 
 const pool = require('../config/db');
+const { esPagoTarjetaSql } = require('../shared/formaPago');
 const { filtroOrigenBitrix, dealNovonet } = require('../shared/origenIndicadores');
 // Fuente única de verdad de etapas (leads totales / gestionables / descarte):
 const {
@@ -238,7 +239,7 @@ WITH datos AS (
         COUNT(*) FILTER (
             WHERE public.parse_fecha_flex(mb.j_fecha_registro_sistema::text)
                   BETWEEN $1::date AND $2::date
-              AND UPPER(TRIM(mb.j_forma_pago)) LIKE 'TARJETA DE CREDITO%'
+              AND ${esPagoTarjetaSql('mb.j_forma_pago')}
         )                                                  AS tarjeta_n,
 
         -- Planes 150/200: ACTIVOS cuyo plan contratado tiene esa velocidad.

@@ -59,6 +59,7 @@ router.patch ('/:evaluacionId/archivar',           cargarEvaluacion(true), ev.ar
 router.delete('/:evaluacionId',                    cargarEvaluacion(true), soloAdministrador, ev.eliminar);
 router.get  ('/:evaluacionId/resultados',          cargarEvaluacion(true), ev.resultados);
 router.get  ('/:evaluacionId/resultados/:usuarioId/revision', cargarEvaluacion(true), ev.revisionUsuario);
+router.get  ('/:evaluacionId/resultados/:usuarioId/certificado', cargarEvaluacion(true), ev.certificadoUsuario);
 router.get  ('/:evaluacionId/resultados/exportar', cargarEvaluacion(true), ev.exportarResultados);
 
 module.exports = router;

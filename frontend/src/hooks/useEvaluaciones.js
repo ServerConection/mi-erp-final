@@ -48,6 +48,7 @@ export const evaluacionesApi = {
   responder:        (id, respuestas) => pedir(`/${id}/responder`, { method: 'POST', body: { respuestas } }),
   revisionPropia:   (id) => pedir(`/${id}/revision`),
   revisionUsuario:  (id, usuarioId) => pedir(`/${id}/resultados/${usuarioId}/revision`),
+  certificadoUsuario: (id, usuarioId) => pedir(`/${id}/resultados/${usuarioId}/certificado`, { blob: true }),
 
   resultados: (id) => pedir(`/${id}/resultados`),
   exportar:   (id) => pedir(`/${id}/resultados/exportar`, { blob: true }),

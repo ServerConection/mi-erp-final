@@ -9,7 +9,7 @@
 
 const XLSX = require('xlsx');
 const pool = require('../config/db');
-const { enviarResultadoEvaluacion } = require('../services/evaluacionesCorreo.service');
+const { enviarResultadoEvaluacion, plantillaCertificado } = require('../services/evaluacionesCorreo.service');
 const { esAdministradorEvaluaciones } = require('../middleware/evaluacionesAcceso');
 
 const nombreCompleto = (r) =>
@@ -492,6 +492,44 @@ exports.revisionUsuario = async (req, res) => {
   } catch (error) {
     console.error('[evaluaciones.revisionUsuario]', error);
     res.status(500).json({ success: false, error: 'No se pudo cargar la revisión del usuario' });
+  }
+};
+
+/** GET /api/evaluaciones/:evaluacionId/resultados/:usuarioId/certificado */
+exports.certificadoUsuario = async (req, res) => {
+  try {
+    const usuarioId = Number(req.params.usuarioId);
+    if (!Number.isInteger(usuarioId) || usuarioId <= 0) {
+      return res.status(400).json({ success: false, error: 'Usuario inválido' });
+    }
+    const { rows } = await pool.query(
+      `SELECT i.nota, i.aprobado, i.created_at,
+              u.usuario, u.nombres, u.apellidos, u.empresa
+         FROM eva_intentos i
+         JOIN usuarios u ON u.id = i.usuario_id
+        WHERE i.evaluacion_id = $1 AND i.usuario_id = $2`,
+      [req.evaluacion.id, usuarioId]
+    );
+    if (!rows.length) return res.status(404).json({ success: false, error: 'No se encontró el intento' });
+    const intento = rows[0];
+    if (!intento.aprobado) {
+      return res.status(409).json({ success: false, error: 'El certificado solo está disponible para evaluaciones aprobadas' });
+    }
+
+    const html = plantillaCertificado({
+      nombre: nombreCompleto(intento),
+      tituloEvaluacion: req.evaluacion.titulo,
+      moduloTema: req.evaluacion.modulo_tema,
+      nota: intento.nota,
+      fecha: intento.created_at,
+      empresa: intento.empresa,
+    });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', 'inline');
+    res.send(html);
+  } catch (error) {
+    console.error('[evaluaciones.certificadoUsuario]', error);
+    res.status(500).json({ success: false, error: 'No se pudo generar el certificado' });
   }
 };
 

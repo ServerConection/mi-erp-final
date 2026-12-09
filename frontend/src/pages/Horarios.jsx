@@ -23,10 +23,12 @@ const empresaSesion = () => {
     return "NOVONET";
   }
 };
-const esAdministrador = () => {
+const puedeVerReporteAtrasos = () => {
   try {
     const user = JSON.parse(localStorage.getItem("userProfile") || localStorage.getItem("user") || "{}");
-    return sinTildes(user?.perfil) === "ADMINISTRADOR";
+    const perfil = sinTildes(user?.perfil);
+    const usuario = String(user?.usuario || user?.username || "").trim().toLowerCase();
+    return perfil === "ADMINISTRADOR" || usuario === "coordinadorth";
   } catch {
     return false;
   }
@@ -159,7 +161,7 @@ export default function Horarios() {
   const [guardando, setGuardando] = useState(false);
   const [verCarga, setVerCarga] = useState(false);
   const [verAtrasos, setVerAtrasos] = useState(false);
-  const soloAdmin = useMemo(esAdministrador, []);
+  const puedeVerAtrasos = useMemo(puedeVerReporteAtrasos, []);
   const puedeDescargar = useMemo(puedeDescargarHorarios, []);
   const [descargando, setDescargando] = useState(false);
 
@@ -296,7 +298,7 @@ export default function Horarios() {
             {descargando ? "Generando Excel…" : "⬇ Descargar Excel"}
           </button>
         )}
-        {soloAdmin && datos?.ve_todo && (
+        {puedeVerAtrasos && datos?.ve_todo && (
           <button style={btn(verAtrasos ? "#374151" : "#B45309")} onClick={() => setVerAtrasos((v) => !v)}>
             {verAtrasos ? "Cerrar reporte" : "📋 Reporte de atrasos"}
           </button>
@@ -344,7 +346,7 @@ export default function Horarios() {
       {error && <div style={{ ...card, background: "#FEE2E2", color: "#991B1B", borderColor: "#FCA5A5" }}>{error}</div>}
       {aviso && <div style={{ ...card, background: "#D1FAE5", color: "#065F46", borderColor: "#6EE7B7" }}>{aviso}</div>}
 
-      {verAtrasos && soloAdmin && datos?.ve_todo && <ReporteAtrasos datos={datos} filas={filas} empresa={EMPRESA} />}
+      {verAtrasos && puedeVerAtrasos && datos?.ve_todo && <ReporteAtrasos datos={datos} filas={filas} empresa={EMPRESA} />}
 
       {/* Alertas de hoy vs NOVONET ACCESS */}
       {alertasHoy && (alertasHoy.tarde.length > 0 || alertasHoy.falta.length > 0) && (

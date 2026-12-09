@@ -17,7 +17,14 @@ const esAdminGerencia = (perfil) => {
 };
 
 const esSupervisor = (perfil) => normPerfil(perfil).startsWith('SUPERVISOR');
-const esLectorEspecial = (usuario) => ['JASIMBANA', 'COORDINADORTH'].includes(normPerfil(usuario));
+const LECTORES_ESPECIALES = new Set([
+  'JASIMBANA',
+  'COORDINADORTH',
+  'ACTACORDINADOR',
+  'ASISTENTETH',
+  'RECLUTAMIENTO',
+]);
+const esLectorEspecial = (usuario) => LECTORES_ESPECIALES.has(normPerfil(usuario));
 const puedeAccederHorarios = (perfil, usuario) => esPerfilDatos(perfil) || esAdminGerencia(perfil) || esSupervisor(perfil) || esLectorEspecial(usuario);
 
 function empresaHorarios(req) {

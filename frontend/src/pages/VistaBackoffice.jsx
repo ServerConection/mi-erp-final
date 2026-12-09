@@ -87,6 +87,34 @@ const ESTATUS_NETLIFE = [
   "CONADIS NO SE PAGA",
 ];
 
+const MENSAJES_FECHA_POR_ESTATUS = {
+  ACTIVO: "No se puede guardar el estado ACTIVO sin una Fecha de Activación.",
+  ASIGNADO: "No se puede guardar el estado ASIGNADO sin una Fecha de Agenda.",
+};
+
+function validarFechaRequeridaPorEstatus(registro) {
+  const estatus = String(registro?.netlife_estatus_real || "").trim().toUpperCase();
+  if (estatus === "ACTIVO" && !String(registro?.fecha_activacion_netlife || "").trim()) return MENSAJES_FECHA_POR_ESTATUS.ACTIVO;
+  if (estatus === "ASIGNADO" && !String(registro?.fecha_agenda || "").trim()) return MENSAJES_FECHA_POR_ESTATUS.ASIGNADO;
+  return "";
+}
+
+function AvisoFechaEstatus({ mensaje, onCerrar }) {
+  useEffect(() => {
+    if (!mensaje) return undefined;
+    const temporizador = window.setTimeout(onCerrar, 6500);
+    return () => window.clearTimeout(temporizador);
+  }, [mensaje, onCerrar]);
+  if (!mensaje) return null;
+  return (
+    <div role="alert" aria-live="assertive" style={{ position: "fixed", top: 22, right: 22, zIndex: 10000, width: "min(430px, calc(100vw - 44px))", padding: "15px 16px", borderRadius: 14, background: "#fff7ed", border: "1px solid #fdba74", boxShadow: "0 18px 45px rgba(124,45,18,.22)", color: "#9a3412", display: "flex", alignItems: "flex-start", gap: 12 }}>
+      <span aria-hidden="true" style={{ fontSize: 22, lineHeight: 1 }}>⚠️</span>
+      <div style={{ flex: 1 }}><div style={{ fontSize: 12, fontWeight: 900, textTransform: "uppercase", letterSpacing: ".05em" }}>Falta una fecha obligatoria</div><div style={{ marginTop: 4, fontSize: 13, fontWeight: 700, lineHeight: 1.45 }}>{mensaje}</div></div>
+      <button type="button" onClick={onCerrar} aria-label="Cerrar aviso" style={{ border: 0, background: "transparent", color: "#9a3412", fontSize: 20, lineHeight: 1, cursor: "pointer", padding: 0 }}>×</button>
+    </div>
+  );
+}
+
 
 const CAMPOS_FECHA = [
   "fecha_nacimiento", "fecha_regularizacion_atc",
@@ -2747,6 +2775,8 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
   const [detail, setDetail] = useState(initialDetail);
   const [saving, setSaving] = useState(false);
   const [alert, setAlert] = useState(null);
+  const [avisoFechaEstatus, setAvisoFechaEstatus] = useState("");
+  const [campoFechaConError, setCampoFechaConError] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [detailOriginal, setDetailOriginal] = useState({});
   const [reafirmarEstadoNetlife, setReafirmarEstadoNetlife] = useState(false);
@@ -2779,6 +2809,20 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
   const [filtrosAplicados, setFiltrosAplicados] = useState(filtrosIniciales);
   const [searchAplicada, setSearchAplicada] = useState("");
   const [opciones, setOpciones] = useState({ estatusNetlife: [], estatusRegularizacion: [], terceraEdad: [] });
+  const llevarACampoConError = useCallback((campo) => {
+    setCampoFechaConError(campo);
+    window.setTimeout(() => {
+      const contenedor = document.querySelector(`[data-detail-field="${CSS.escape(campo)}"]`);
+      if (!contenedor) return;
+      contenedor.scrollIntoView({ behavior: "smooth", block: "center" });
+      contenedor.querySelector("input, select, textarea, button")?.focus({ preventScroll: true });
+    }, 80);
+  }, []);
+  useEffect(() => {
+    if (!campoFechaConError) return undefined;
+    const timer = window.setTimeout(() => setCampoFechaConError(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [campoFechaConError]);
   const setFiltro = (k, v) => setFiltros((f) => ({ ...f, [k]: v }));
   const limpiarFiltros = () => {
     setSearch("");
@@ -2938,6 +2982,17 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
   const guardarCelda = useCallback(async (id, campo, valor) => {
     try {
       setAlert(null);
+      const registroActual = rows.find((row) => String(row.id) === String(id)) || {};
+      const registroPropuesto = { ...registroActual, [campo]: valor };
+      const mensajeValidacion = validarFechaRequeridaPorEstatus(registroPropuesto);
+      if (mensajeValidacion) {
+        setAvisoFechaEstatus(mensajeValidacion);
+        const campoRequerido = String(registroPropuesto.netlife_estatus_real || "").trim().toUpperCase() === "ACTIVO"
+          ? "fecha_activacion_netlife"
+          : "fecha_agenda";
+        fetchDetail(id, campoRequerido);
+        return false;
+      }
       const valorEnviar = campo === "estatus_regularizacion" && valor === "SIN REVISAR"
         ? ""
         : normalizarValorFechaHoraGuardar(campo, valor);
@@ -2964,7 +3019,7 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
       setAlert({ type: "error", msg: error.message || "No se pudo guardar el cambio" });
       return false;
     }
-  }, [token]);
+  }, [token, rows]);
 
   // Opciones reales de los combos (una sola vez al montar)
   useEffect(() => {
@@ -3009,6 +3064,7 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
     if (!showModal || !detail || !campoDetallePendienteRef.current) return;
     const campo = campoDetallePendienteRef.current;
     campoDetallePendienteRef.current = null;
+    setCampoFechaConError(campo);
     const timer = setTimeout(() => {
       const contenedor = document.querySelector(`[data-detail-field="${CSS.escape(campo)}"]`);
       if (!contenedor) return;
@@ -3288,6 +3344,15 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
   const handleSave = async () => {
     if (!selectedId || !puedeEditar) return;
 
+    const mensajeValidacion = validarFechaRequeridaPorEstatus(detail);
+    if (mensajeValidacion) {
+      setAvisoFechaEstatus(mensajeValidacion);
+      llevarACampoConError(String(detail?.netlife_estatus_real || "").trim().toUpperCase() === "ACTIVO"
+        ? "fecha_activacion_netlife"
+        : "fecha_agenda");
+      return;
+    }
+
     setSaving(true);
     setAlert(null);
 
@@ -3493,6 +3558,7 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
 
   return (
     <div className="bo-page" style={{ padding: 18, background: "#f3f4f6", minHeight: "100vh", color: "#0f172a" }}>
+      <AvisoFechaEstatus mensaje={avisoFechaEstatus} onCerrar={() => setAvisoFechaEstatus("")} />
       <div className="bo-shell" style={{ background: "#fff", borderRadius: 16, boxShadow: "0 12px 40px rgba(15, 23, 42, 0.08)", overflow: "hidden" }}>
         {!soloDetalle && (
           <>
@@ -3742,9 +3808,11 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
                           <div
                             key={`${sec.titulo}-${field}`}
                             data-detail-field={field}
-                            style={(["detalle_regularizacion", "novedades_atc"].includes(field))
-                              ? { gridColumn: "span 3" }
-                              : undefined}
+                            style={{
+                              ...((["detalle_regularizacion", "novedades_atc"].includes(field)) ? { gridColumn: "span 3" } : {}),
+                              ...(campoFechaConError === field ? { padding: 10, margin: -10, borderRadius: 10, background: "#fff7ed", outline: "2px solid #f97316", boxShadow: "0 0 0 5px rgba(249,115,22,.12)" } : {}),
+                              transition: "background .2s, outline-color .2s, box-shadow .2s",
+                            }}
                           >
                             <label style={{ fontSize: 12, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em", display: "block", marginBottom: 8 }}>
                               {field === "nombre_cliente_completo" && detail?.tipo_documento === "RUC EMPRESA"

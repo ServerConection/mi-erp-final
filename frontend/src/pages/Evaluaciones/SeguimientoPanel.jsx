@@ -37,6 +37,7 @@ export default function SeguimientoPanel({ onRevisar }) {
   const usuariosTodos = useMemo(() => {
     const unicos = new Map();
     pruebas.forEach(prueba => prueba.resultados.forEach(resultado => {
+      if (resultado.activo !== true) return;
       if (!unicos.has(resultado.usuarioId)) unicos.set(resultado.usuarioId, {
         id: resultado.usuarioId, nombre: resultado.nombre, usuario: resultado.usuario, empresa: resultado.empresa,
       });

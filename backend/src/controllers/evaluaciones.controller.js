@@ -435,9 +435,10 @@ exports.seguimiento = async (req, res) => {
       `SELECT e.id AS evaluacion_id, e.titulo, e.modulo_tema, e.nota_minima,
               e.created_at AS cargada_en, i.id AS intento_id, u.id AS usuario_id,
               i.nota, i.correctas, i.total_preguntas, i.aprobado, i.created_at AS respondida_en,
-              u.usuario, u.nombres, u.apellidos, u.perfil, u.empresa
+              u.usuario, u.nombres, u.apellidos, u.perfil, u.empresa, u.activo
          FROM eva_evaluaciones e
-         JOIN usuarios u ON u.activo = 'SI' AND (e.empresa IS NULL OR UPPER(u.empresa) = UPPER(e.empresa))
+         JOIN usuarios u ON UPPER(BTRIM(COALESCE(u.activo, ''))) = 'SI'
+                        AND (e.empresa IS NULL OR UPPER(u.empresa) = UPPER(e.empresa))
          LEFT JOIN eva_intentos i ON i.evaluacion_id = e.id AND i.usuario_id = u.id
         WHERE $1::boolean OR e.creado_por = $2
         ORDER BY e.created_at DESC, u.nombres NULLS LAST, u.apellidos NULLS LAST`,
@@ -451,7 +452,8 @@ exports.seguimiento = async (req, res) => {
       });
       agrupadas.get(r.evaluacion_id).resultados.push({
         id: r.intento_id, usuarioId: r.usuario_id, nombre: nombreCompleto(r),
-        usuario: r.usuario, perfil: r.perfil, empresa: r.empresa, nota: r.nota,
+        usuario: r.usuario, perfil: r.perfil, empresa: r.empresa,
+        activo: String(r.activo || '').trim().toUpperCase() === 'SI', nota: r.nota,
         correctas: r.correctas, totalPreguntas: r.total_preguntas,
         aprobado: r.aprobado, respondidaEn: r.respondida_en, respondida: Boolean(r.intento_id),
       });

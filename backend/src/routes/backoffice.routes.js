@@ -1090,6 +1090,22 @@ router.put('/:id', async (req, res) => {
 
     // Identidad y momento de auditoría: los decide el servidor y nunca el
     // navegador. La primera regularización queda inmutable.
+    // Valida el estado final (cambios nuevos + datos existentes). Esto también
+    // impide borrar una fecha que el estado actual necesita.
+    const estatusFinal = String(Object.prototype.hasOwnProperty.call(payload, 'netlife_estatus_real')
+      ? payload.netlife_estatus_real : actual[0].netlife_estatus_real || '').trim().toUpperCase();
+    const fechaActivacionFinal = Object.prototype.hasOwnProperty.call(payload, 'fecha_activacion_netlife')
+      ? payload.fecha_activacion_netlife : actual[0].fecha_activacion_netlife;
+    const fechaAgendaFinal = Object.prototype.hasOwnProperty.call(payload, 'fecha_agenda')
+      ? payload.fecha_agenda : actual[0].fecha_agenda;
+
+    if (estatusFinal === 'ACTIVO' && !String(fechaActivacionFinal || '').trim()) {
+      return res.status(400).json({ success: false, code: 'FECHA_REQUERIDA_POR_ESTATUS', campo: 'fecha_activacion_netlife', error: 'No se puede guardar el estado ACTIVO sin una Fecha de Activación.' });
+    }
+    if (estatusFinal === 'ASIGNADO' && !String(fechaAgendaFinal || '').trim()) {
+      return res.status(400).json({ success: false, code: 'FECHA_REQUERIDA_POR_ESTATUS', campo: 'fecha_agenda', error: 'No se puede guardar el estado ASIGNADO sin una Fecha de Agenda.' });
+    }
+
     const CAMPOS_AUDITORIA = new Set([
       'estatus_regularizacion', 'auditoria_documentos', 'detalle_regularizacion',
       'gestion_atc', 'inconsistencia_documental', 'observacion_auditoria',

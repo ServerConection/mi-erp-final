@@ -20,6 +20,32 @@ const MAX_IMAGEN_BYTES = 2 * 1024 * 1024;
 const MAX_IMAGENES_TOTAL_BYTES = 6 * 1024 * 1024;
 const DATA_URL_IMAGEN = /^data:image\/(jpeg|png|webp|gif);base64,([a-zA-Z0-9+/]+={0,2})$/;
 
+let asignacionesReady;
+function asegurarAsignaciones() {
+  if (!asignacionesReady) asignacionesReady = pool.query(`
+    CREATE TABLE IF NOT EXISTS public.eva_evaluacion_usuarios (
+      evaluacion_id INTEGER NOT NULL REFERENCES public.eva_evaluaciones(id) ON DELETE CASCADE,
+      usuario_id INTEGER NOT NULL REFERENCES public.usuarios(id),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (evaluacion_id, usuario_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_eva_evaluacion_usuarios_usuario
+      ON public.eva_evaluacion_usuarios (usuario_id, evaluacion_id);
+  `).catch((error) => { asignacionesReady = null; throw error; });
+  return asignacionesReady;
+}
+
+async function estaAsignado(evaluacionId, usuarioId) {
+  await asegurarAsignaciones();
+  const { rows } = await pool.query(`
+    SELECT NOT EXISTS (
+             SELECT 1 FROM eva_evaluacion_usuarios WHERE evaluacion_id = $1
+           ) OR EXISTS (
+             SELECT 1 FROM eva_evaluacion_usuarios WHERE evaluacion_id = $1 AND usuario_id = $2
+           ) AS permitido`, [evaluacionId, usuarioId]);
+  return rows[0]?.permitido === true;
+}
+
 function bytesImagenDataUrl(valor) {
   if (!valor) return 0;
   const match = String(valor).match(DATA_URL_IMAGEN);
@@ -79,8 +105,9 @@ function validarPreguntas(preguntas) {
 
 /** POST /api/evaluaciones */
 exports.crear = async (req, res) => {
+  let client;
   try {
-    const { titulo, moduloTema, empresa, notaMinima, tiempoLimiteMin } = req.body;
+    const { titulo, moduloTema, empresa, notaMinima, tiempoLimiteMin, usuarioIds } = req.body;
 
     if (!titulo || String(titulo).trim().length < 3) {
       return res.status(400).json({ success: false, error: 'El título debe tener al menos 3 caracteres' });
@@ -91,6 +118,10 @@ exports.crear = async (req, res) => {
     }
     if (empresa && !['NOVONET', 'VELSA'].includes(String(empresa).toUpperCase())) {
       return res.status(400).json({ success: false, error: 'Empresa inválida' });
+    }
+    const destinatarios = [...new Set((Array.isArray(usuarioIds) ? usuarioIds : []).map(Number))];
+    if (!destinatarios.length || destinatarios.some(id => !Number.isInteger(id) || id <= 0)) {
+      return res.status(400).json({ success: false, error: 'Selecciona al menos un usuario activo para rendir la evaluación' });
     }
 
     // Opcional: NULL/vacío = sin límite de tiempo
@@ -114,25 +145,68 @@ exports.crear = async (req, res) => {
       return res.status(400).json({ success: false, error: errorPreguntas });
     }
 
-    const { rows } = await pool.query(
+    await asegurarAsignaciones();
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const empresaNormalizada = empresa ? String(empresa).toUpperCase() : null;
+    const { rows: usuariosValidos } = await client.query(
+      `SELECT id FROM usuarios
+        WHERE id = ANY($1::int[])
+          AND UPPER(BTRIM(COALESCE(activo, ''))) = 'SI'
+          AND ($2::text IS NULL OR UPPER(BTRIM(COALESCE(empresa, ''))) = $2)`,
+      [destinatarios, empresaNormalizada]
+    );
+    if (usuariosValidos.length !== destinatarios.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, error: 'Uno o más usuarios ya no están activos o no pertenecen a la empresa seleccionada' });
+    }
+
+    const { rows } = await client.query(
       `INSERT INTO eva_evaluaciones (titulo, modulo_tema, empresa, nota_minima, tiempo_limite_min, preguntas, creado_por)
        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
        RETURNING id, titulo, modulo_tema, empresa, nota_minima, tiempo_limite_min, activa, created_at`,
       [
         String(titulo).trim(),
         moduloTema ? String(moduloTema).trim() : null,
-        empresa ? String(empresa).toUpperCase() : null,
+        empresaNormalizada,
         nota,
         tiempoLimite,
         JSON.stringify(preguntas),
         req.user.id,
       ]
     );
+    await client.query(
+      `INSERT INTO eva_evaluacion_usuarios (evaluacion_id, usuario_id)
+       SELECT $1, unnest($2::int[])`, [rows[0].id, destinatarios]
+    );
+    await client.query('COMMIT');
 
-    res.status(201).json({ success: true, data: { ...rows[0], totalPreguntas: preguntas.length } });
+    res.status(201).json({ success: true, data: { ...rows[0], totalPreguntas: preguntas.length, totalUsuarios: destinatarios.length } });
   } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('[evaluaciones.crear]', error);
     res.status(500).json({ success: false, error: 'No se pudo crear la evaluación' });
+  } finally {
+    client?.release();
+  }
+};
+
+/** GET /api/evaluaciones/usuarios-asignables - solo usuarios activos. */
+exports.usuariosAsignables = async (_req, res) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT id, usuario, nombres, apellidos, empresa, cargo
+        FROM usuarios
+       WHERE UPPER(BTRIM(COALESCE(activo, ''))) = 'SI'
+         AND UPPER(BTRIM(COALESCE(empresa, ''))) IN ('NOVONET', 'VELSA')
+       ORDER BY empresa, cargo NULLS LAST, nombres NULLS LAST, apellidos NULLS LAST, usuario`);
+    res.json({ success: true, data: rows.map(u => ({
+      id: u.id, usuario: u.usuario, nombres: u.nombres, apellidos: u.apellidos,
+      nombre: nombreCompleto(u), empresa: String(u.empresa || '').trim().toUpperCase(), cargo: String(u.cargo || '').trim(),
+    })) });
+  } catch (error) {
+    console.error('[evaluaciones.usuariosAsignables]', error);
+    res.status(500).json({ success: false, error: 'No se pudieron cargar los usuarios activos' });
   }
 };
 
@@ -196,6 +270,7 @@ exports.listar = async (req, res) => {
 /** GET /api/evaluaciones/mias — evaluaciones activas para mí, con mi resultado si ya la tomé */
 exports.misEvaluaciones = async (req, res) => {
   try {
+    await asegurarAsignaciones();
     const esAdmin = esAdministradorEvaluaciones(req.user);
     const { rows } = await pool.query(
       `SELECT e.id, e.titulo, e.modulo_tema, e.empresa, e.nota_minima, e.tiempo_limite_min,
@@ -205,6 +280,8 @@ exports.misEvaluaciones = async (req, res) => {
          LEFT JOIN eva_intentos i ON i.evaluacion_id = e.id AND i.usuario_id = $1
         WHERE e.activa
           AND ($2::boolean OR e.empresa IS NULL OR e.empresa = $3)
+          AND ($2::boolean OR NOT EXISTS (SELECT 1 FROM eva_evaluacion_usuarios au WHERE au.evaluacion_id=e.id)
+               OR EXISTS (SELECT 1 FROM eva_evaluacion_usuarios au WHERE au.evaluacion_id=e.id AND au.usuario_id=$1))
         ORDER BY (i.id IS NULL) DESC, e.created_at DESC`,
       [req.user.id, esAdmin, req.user.empresa]
     );
@@ -266,6 +343,9 @@ exports.detalleParaTomar = async (req, res) => {
     if (req.evaluacion.empresa && req.evaluacion.empresa !== req.user.empresa && !esAdministradorEvaluaciones(req.user)) {
       return res.status(404).json({ success: false, error: 'Evaluación no encontrada' });
     }
+    if (!req.esCreadorEvaluacion && !(await estaAsignado(req.evaluacion.id, req.user.id))) {
+      return res.status(404).json({ success: false, error: 'Evaluación no encontrada' });
+    }
     if (!(await videoCursoCompletado(req.evaluacion.id, req.user.id))) {
       return res.status(403).json({ success: false, error: 'Debes completar el video del curso antes de rendir esta evaluación' });
     }
@@ -307,6 +387,12 @@ exports.responder = async (req, res) => {
   try {
     if (!req.evaluacion.activa) {
       return res.status(400).json({ success: false, error: 'Esta evaluación ya no está activa' });
+    }
+    if (req.evaluacion.empresa && req.evaluacion.empresa !== req.user.empresa && !esAdministradorEvaluaciones(req.user)) {
+      return res.status(403).json({ success: false, error: 'Esta evaluación no corresponde a tu empresa' });
+    }
+    if (!(await estaAsignado(req.evaluacion.id, req.user.id))) {
+      return res.status(403).json({ success: false, error: 'Esta evaluación no está asignada a tu usuario' });
     }
     if (!(await videoCursoCompletado(req.evaluacion.id, req.user.id))) {
       return res.status(403).json({ success: false, error: 'Debes completar el video del curso antes de responder' });
@@ -430,6 +516,7 @@ exports.revisionPropia = async (req, res) => {
 /** GET /api/evaluaciones/seguimiento — historial consolidado para gestión. */
 exports.seguimiento = async (req, res) => {
   try {
+    await asegurarAsignaciones();
     const esAdmin = esAdministradorEvaluaciones(req.user);
     const { rows } = await pool.query(
       `SELECT e.id AS evaluacion_id, e.titulo, e.modulo_tema, e.nota_minima,
@@ -438,7 +525,10 @@ exports.seguimiento = async (req, res) => {
               u.usuario, u.nombres, u.apellidos, u.perfil, u.empresa, u.activo
          FROM eva_evaluaciones e
          JOIN usuarios u ON UPPER(BTRIM(COALESCE(u.activo, ''))) = 'SI'
-                        AND (e.empresa IS NULL OR UPPER(u.empresa) = UPPER(e.empresa))
+                        AND ((EXISTS (SELECT 1 FROM eva_evaluacion_usuarios ax WHERE ax.evaluacion_id=e.id)
+                              AND EXISTS (SELECT 1 FROM eva_evaluacion_usuarios au WHERE au.evaluacion_id=e.id AND au.usuario_id=u.id))
+                             OR (NOT EXISTS (SELECT 1 FROM eva_evaluacion_usuarios ax WHERE ax.evaluacion_id=e.id)
+                                 AND (e.empresa IS NULL OR UPPER(u.empresa) = UPPER(e.empresa))))
          LEFT JOIN eva_intentos i ON i.evaluacion_id = e.id AND i.usuario_id = u.id
         WHERE $1::boolean OR e.creado_por = $2
         ORDER BY e.created_at DESC, u.nombres NULLS LAST, u.apellidos NULLS LAST`,

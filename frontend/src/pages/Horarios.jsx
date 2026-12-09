@@ -346,7 +346,9 @@ export default function Horarios() {
       {error && <div style={{ ...card, background: "#FEE2E2", color: "#991B1B", borderColor: "#FCA5A5" }}>{error}</div>}
       {aviso && <div style={{ ...card, background: "#D1FAE5", color: "#065F46", borderColor: "#6EE7B7" }}>{aviso}</div>}
 
-      {verAtrasos && puedeVerAtrasos && datos?.ve_todo && <ReporteAtrasos datos={datos} filas={filas} empresa={EMPRESA} />}
+      {verAtrasos && puedeVerAtrasos && datos?.ve_todo && (
+        <ReporteAtrasos datos={datos} filas={filas} empresa={EMPRESA} headers={headers} />
+      )}
 
       {/* Alertas de hoy vs NOVONET ACCESS */}
       {alertasHoy && (alertasHoy.tarde.length > 0 || alertasHoy.falta.length > 0) && (
@@ -621,10 +623,13 @@ function PanelCarga({ headers, empresa: EMPRESA, onCargado }) {
 const seccionDe = (hora) => (aMin(hora) >= 12 * 60 ? "TARDE" : hora);
 const tituloSeccion = (k) => (k === "TARDE" ? "Tarde (desde 12:00)" : `Entrada ${k}`);
 
-function ReporteAtrasos({ datos, filas, empresa }) {
+function ReporteAtrasos({ datos, filas, empresa, headers }) {
   const diasPasados = datos.dias.filter((d) => d <= datos.hoy);
   const [dia, setDia] = useState(diasPasados.includes(datos.hoy) ? datos.hoy : "TODOS");
   const [conSinMarcar, setConSinMarcar] = useState(true);
+  const [mes, setMes] = useState(datos.lunes.slice(0, 7));
+  const [exportandoMes, setExportandoMes] = useState(false);
+  const [errorMes, setErrorMes] = useState("");
 
   const secciones = useMemo(() => {
     const items = [];
@@ -677,6 +682,62 @@ function ReporteAtrasos({ datos, filas, empresa }) {
     XLSX.writeFile(wb, `Atrasos_${empresa}_${sufijo}.xlsx`);
   };
 
+  const exportarMes = async () => {
+    if (!/^\d{4}-\d{2}$/.test(mes)) return;
+    setExportandoMes(true);
+    setErrorMes("");
+    try {
+      const primerDia = `${mes}-01`;
+      const [anio, numeroMes] = mes.split("-").map(Number);
+      const ultimoDia = new Date(Date.UTC(anio, numeroMes, 0)).toISOString().slice(0, 10);
+      const limite = ultimoDia < datos.hoy ? ultimoDia : datos.hoy;
+      if (primerDia > datos.hoy) throw new Error("No se puede generar un reporte de un mes futuro");
+
+      const lunes = [];
+      for (let semana = lunesDe(primerDia); semana <= ultimoDia; semana = sumarDias(semana, 7)) lunes.push(semana);
+      const semanas = await Promise.all(lunes.map(async (inicio) => {
+        const respuesta = await fetch(`${API}/api/horarios/semana?empresa=${empresa}&lunes=${inicio}`, { headers });
+        const json = await respuesta.json().catch(() => ({}));
+        if (!respuesta.ok || !json.success) throw new Error(json.error || `No se pudo consultar la semana del ${inicio}`);
+        return json.data;
+      }));
+
+      const registros = [];
+      for (const semana of semanas) {
+        for (const f of semana.filas || []) {
+          for (const fecha of semana.dias || []) {
+            if (fecha < primerDia || fecha > limite) continue;
+            const t = f.dias?.[fecha];
+            const p = puntualidad(t, fecha, datos.hoy, semana.tolerancia_min ?? datos.tolerancia_min, !!f.usuario_id);
+            if (!p || (p.k !== "tarde" && !(conSinMarcar && p.k === "falta"))) continue;
+            registros.push({
+              Fecha: fecha,
+              "Día": new Date(`${fecha}T00:00:00Z`).toLocaleDateString("es-EC", { weekday: "long", timeZone: "UTC" }),
+              Asesor: f.asesor,
+              Supervisor: f.supervisor || "",
+              "Hora entrada": t.hora_inicio,
+              "Hora marcación": t.ingreso || "",
+              "Minutos tarde": p.k === "tarde" ? p.dif : "",
+              Estado: p.k === "tarde" ? "ATRASO" : "SIN MARCAR",
+              Modalidad: t.modalidad || "",
+              Empresa: empresa,
+            });
+          }
+        }
+      }
+      registros.sort((a, b) => a.Fecha.localeCompare(b.Fecha) || a["Hora entrada"].localeCompare(b["Hora entrada"]) || a.Asesor.localeCompare(b.Asesor));
+      const hoja = XLSX.utils.json_to_sheet(registros);
+      hoja["!cols"] = [{ wch: 12 }, { wch: 12 }, { wch: 36 }, { wch: 22 }, { wch: 14 }, { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 15 }, { wch: 12 }];
+      const libro = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(libro, hoja, "Atrasos del mes");
+      XLSX.writeFile(libro, `Atrasos_${empresa}_${mes}.xlsx`);
+    } catch (error) {
+      setErrorMes(error.message || "No se pudo generar el reporte mensual");
+    } finally {
+      setExportandoMes(false);
+    }
+  };
+
   const th = { textAlign: "left", padding: "6px 10px", fontSize: 12, color: "#6B7280", borderBottom: "1px solid #E5E7EB" };
   const td = { padding: "6px 10px", fontSize: 13, borderBottom: "1px solid #F3F4F6" };
 
@@ -692,8 +753,15 @@ function ReporteAtrasos({ datos, filas, empresa }) {
           <input type="checkbox" checked={conSinMarcar} onChange={(e) => setConSinMarcar(e.target.checked)} /> Incluir sin marcar
         </label>
         <button style={btn("#065F46")} onClick={exportar} disabled={!total}>⬇ Exportar Excel</button>
+        <span style={{ width: 1, height: 28, background: "#E5E7EB" }} />
+        <input type="month" style={sel} value={mes} max={datos.hoy.slice(0, 7)} onChange={(e) => setMes(e.target.value)} />
+        <button style={btn("#1D4ED8")} onClick={exportarMes} disabled={exportandoMes || !mes}>
+          {exportandoMes ? "Generando mes…" : "⬇ Descargar mes"}
+        </button>
         <span style={{ fontSize: 12, color: "#6B7280" }}>Tolerancia {datos.tolerancia_min} min</span>
       </div>
+
+      {errorMes && <div style={{ marginBottom: 10, color: "#991B1B", fontSize: 13, fontWeight: 600 }}>{errorMes}</div>}
 
       {!total && <div style={{ color: "#6B7280", fontSize: 13 }}>Sin atrasos para el periodo elegido. 🎉</div>}
 

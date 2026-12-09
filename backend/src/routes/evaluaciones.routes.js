@@ -38,6 +38,7 @@ router.use(verificarToken, accesoEvaluaciones);
 // ── Panel de quien crea ───────────────────────────────────────────────────────
 router.get ('/',  ev.listar);
 router.post('/',  puedeCrearEvaluacion, ev.crear);
+router.get('/usuarios-asignables', puedeCrearEvaluacion, ev.usuariosAsignables);
 
 // ── Mis evaluaciones (cualquier usuario) ─────────────────────────────────────
 router.get('/mias', ev.misEvaluaciones);

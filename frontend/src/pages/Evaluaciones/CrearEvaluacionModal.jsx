@@ -7,9 +7,9 @@
  * siempre; lo que cambió es la presentación.
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckCircle2, Clock, FileQuestion, ImagePlus, Plus, Sparkles, Trash2, X,
+  CheckCircle2, Clock, FileQuestion, ImagePlus, Plus, Search, Sparkles, Trash2, Users, X,
 } from 'lucide-react';
 import { evaluacionesApi } from '../../hooks/useEvaluaciones';
 import { Chip, Modal } from './ui';
@@ -26,6 +26,8 @@ const claseInput =
   'focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50';
 
 export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onError }) {
+  const onErrorRef = useRef(onError);
+  useEffect(() => { onErrorRef.current = onError; }, [onError]);
   const [titulo, setTitulo]                   = useState('');
   const [moduloTema, setModuloTema]           = useState('');
   const [empresa, setEmpresa]                 = useState('');
@@ -34,11 +36,47 @@ export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onEr
   const [tiempoLimiteMin, setTiempoLimiteMin] = useState(20);
   const [preguntas, setPreguntas]             = useState([preguntaVacia()]);
   const [guardando, setGuardando]             = useState(false);
+  const [usuarios, setUsuarios]               = useState([]);
+  const [usuariosSeleccionados, setUsuariosSeleccionados] = useState([]);
+  const [cargo, setCargo]                     = useState('');
+  const [busquedaUsuario, setBusquedaUsuario] = useState('');
+  const [cargandoUsuarios, setCargandoUsuarios] = useState(true);
+
+  useEffect(() => {
+    if (!abierto) return;
+    let vigente = true;
+    evaluacionesApi.usuariosAsignables()
+      .then(r => { if (vigente) setUsuarios(r.data || []); })
+      .catch(e => { if (vigente) onErrorRef.current?.(e.message); })
+      .finally(() => { if (vigente) setCargandoUsuarios(false); });
+    return () => { vigente = false; };
+  }, [abierto]);
+
+  const usuariosEmpresa = useMemo(
+    () => usuarios.filter(u => !empresa || u.empresa === empresa), [usuarios, empresa],
+  );
+  const cargos = useMemo(
+    () => [...new Set(usuariosEmpresa.map(u => u.cargo).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')),
+    [usuariosEmpresa],
+  );
+  const usuariosFiltrados = useMemo(() => {
+    const texto = busquedaUsuario.trim().toLocaleLowerCase('es');
+    return usuariosEmpresa.filter(u => (!cargo || u.cargo === cargo)
+      && (!texto || `${u.nombre} ${u.usuario} ${u.cargo}`.toLocaleLowerCase('es').includes(texto)));
+  }, [usuariosEmpresa, cargo, busquedaUsuario]);
+
+  const cambiarEmpresa = (nuevaEmpresa) => {
+    const permitidos = new Set(usuarios.filter(u => !nuevaEmpresa || u.empresa === nuevaEmpresa).map(u => u.id));
+    setEmpresa(nuevaEmpresa);
+    setCargo('');
+    setUsuariosSeleccionados(prev => prev.filter(id => permitidos.has(id)));
+  };
 
   const reset = () => {
     setTitulo(''); setModuloTema(''); setEmpresa(''); setNotaMinima(70);
     setTieneLimite(false); setTiempoLimiteMin(20);
     setPreguntas([preguntaVacia()]);
+    setUsuariosSeleccionados([]); setCargo(''); setBusquedaUsuario('');
   };
 
   const cerrar = () => { reset(); onCerrar(); };
@@ -85,10 +123,20 @@ export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onEr
     [preguntas],
   );
   const progreso = preguntas.length ? Math.round((listas / preguntas.length) * 100) : 0;
+  const alternarUsuario = (id) => setUsuariosSeleccionados(prev =>
+    prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  const todosFiltradosSeleccionados = usuariosFiltrados.length > 0
+    && usuariosFiltrados.every(u => usuariosSeleccionados.includes(u.id));
+  const alternarTodosFiltrados = () => {
+    const ids = usuariosFiltrados.map(u => u.id);
+    setUsuariosSeleccionados(prev => todosFiltradosSeleccionados
+      ? prev.filter(id => !ids.includes(id)) : [...new Set([...prev, ...ids])]);
+  };
 
   // ── Guardar ────────────────────────────────────────────────────────────────
   const guardar = async () => {
     if (titulo.trim().length < 3) return onError?.('El título debe tener al menos 3 caracteres');
+    if (!usuariosSeleccionados.length) return onError?.('Selecciona al menos un usuario para rendir la evaluación');
     if (tieneLimite && (!Number(tiempoLimiteMin) || tiempoLimiteMin < 1 || tiempoLimiteMin > 180)) {
       return onError?.('El tiempo límite debe estar entre 1 y 180 minutos');
     }
@@ -111,6 +159,7 @@ export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onEr
         empresa: empresa || undefined,
         notaMinima: Number(notaMinima),
         tiempoLimiteMin: tieneLimite ? Number(tiempoLimiteMin) : null,
+        usuarioIds: usuariosSeleccionados,
         preguntas: preguntas.map(p => ({
           texto: p.texto.trim(),
           imagen: p.imagen || undefined,
@@ -182,7 +231,7 @@ export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onEr
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium text-slate-500">Empresa</label>
-              <select value={empresa} onChange={(e) => setEmpresa(e.target.value)} className={claseInput}>
+              <select value={empresa} onChange={(e) => cambiarEmpresa(e.target.value)} className={claseInput}>
                 <option value="">Ambas (Novonet y Velsa)</option>
                 <option value="NOVONET">Solo Novonet</option>
                 <option value="VELSA">Solo Velsa</option>
@@ -225,6 +274,63 @@ export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onEr
         </section>
 
         {/* ── Preguntas ───────────────────────────────────────────────────── */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                <Users className="h-4 w-4" /> Usuarios que rendirán la evaluación
+              </h4>
+              <p className="mt-1 text-xs text-slate-500">Solo se muestran usuarios activos de la empresa seleccionada.</p>
+            </div>
+            <span className="shrink-0 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
+              {usuariosSeleccionados.length} seleccionados
+            </span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-500">Cargo</label>
+              <select value={cargo} onChange={(e) => setCargo(e.target.value)} className={claseInput}>
+                <option value="">Todos los cargos</option>
+                {cargos.map(nombreCargo => <option key={nombreCargo} value={nombreCargo}>{nombreCargo}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-500">Buscar usuario</label>
+              <div className="relative">
+                <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+                <input value={busquedaUsuario} onChange={(e) => setBusquedaUsuario(e.target.value)}
+                  placeholder="Nombre, usuario o cargo" className={`${claseInput} pl-9`} />
+              </div>
+            </div>
+          </div>
+          <div className="mt-3 overflow-hidden rounded-xl border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-2">
+              <span className="text-xs text-slate-500">{usuariosFiltrados.length} usuarios encontrados</span>
+              <button type="button" onClick={alternarTodosFiltrados} disabled={!usuariosFiltrados.length}
+                className="text-xs font-semibold text-indigo-600 disabled:text-slate-300">
+                {todosFiltradosSeleccionados ? 'Quitar visibles' : 'Seleccionar visibles'}
+              </button>
+            </div>
+            <div className="max-h-52 overflow-y-auto p-2">
+              {cargandoUsuarios ? (
+                <p className="py-6 text-center text-sm text-slate-400">Cargando usuarios activos…</p>
+              ) : usuariosFiltrados.length === 0 ? (
+                <p className="py-6 text-center text-sm text-slate-400">No hay usuarios activos con estos filtros.</p>
+              ) : usuariosFiltrados.map(u => (
+                <label key={u.id} className="flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 transition hover:bg-indigo-50">
+                  <input type="checkbox" checked={usuariosSeleccionados.includes(u.id)}
+                    onChange={() => alternarUsuario(u.id)} className="h-4 w-4 accent-indigo-600" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-slate-700">{u.nombre}</span>
+                    <span className="block truncate text-xs text-slate-400">{u.usuario} · {u.cargo || 'Sin cargo'}</span>
+                  </span>
+                  <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500">{u.empresa}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </section>
+
         <section>
           <div className="mb-3 flex items-center justify-between">
             <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-400">

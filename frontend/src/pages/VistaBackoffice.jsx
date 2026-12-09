@@ -4287,6 +4287,7 @@ function PanelRegistros({ onVolver, idInicial, fechaFija, sinFiltroFechaInicial 
                                   <option value="ANALFABETO">Analfabeto</option>
                                   <option value="DESCUENTO CONADIS">Descuento conadis</option>
                                   <option value="DESCUENTO 3RA EDAD">Descuento 3ra edad</option>
+                                  <option value="PLAN NACP">Plan NACP</option>
                                   <option value="NO APLICA">No aplica</option>
                                 </select>
                               ) : field === "tipo_contrato" ? (
@@ -8166,7 +8167,7 @@ const normalizarEstado = (txt) =>
 
 function bloqueDeRegistro(row) {
   const gestionAtc = normalizarEstado(row?.gestion_atc);
-  if (["ANALFABETO", "DESCUENTO CONADIS", "DESCUENTO 3RA EDAD"].includes(gestionAtc)) {
+  if (["ANALFABETO", "DESCUENTO CONADIS", "DESCUENTO 3RA EDAD", "PLAN NACP"].includes(gestionAtc)) {
     return "GESTION_ATC";
   }
   const v = normalizarEstado(row?.estatus_regularizacion);
@@ -8857,7 +8858,7 @@ function TablaValidacionRegularizacion({ onVolver, empresa, onCambiarEmpresa }) 
   // Resaltado amarillo de gestiones especiales en «Por regularizar».
   const fondoFila = useCallback((row) => (
     estadoActivo === "POR_REGULARIZAR" &&
-    ["ANALFABETO", "DESCUENTO CONADIS", "DESCUENTO 3RA EDAD"].includes(normalizarEstado(row.gestion_atc))
+    ["ANALFABETO", "DESCUENTO CONADIS", "DESCUENTO 3RA EDAD", "PLAN NACP"].includes(normalizarEstado(row.gestion_atc))
       ? "#fef9c3"
       : null
   ), [estadoActivo]);

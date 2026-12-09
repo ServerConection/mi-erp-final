@@ -1,6 +1,6 @@
 const normalizar = valor => String(valor || '').trim().toUpperCase();
 
-const PERFILES_MANDO_WABOT = new Set(['SUPERVISOR', 'GERENCIA', 'GERENTE', 'ANALISTA', 'ATC']);
+const PERFILES_MANDO_WABOT = new Set(['SUPERVISOR', 'GERENCIA', 'GERENTE', 'ANALISTA', 'ATC', 'CAPACITACION_DE']);
 
 function esMandoWabot(usuario) {
   const perfil = normalizar(usuario?.perfil);

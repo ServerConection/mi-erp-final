@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle, CheckCircle2, GraduationCap, Info, Loader2, RotateCw, X, XCircle,
 } from 'lucide-react';
@@ -113,8 +114,8 @@ export function Modal({ abierto, onCerrar, titulo, subtitulo, children, ancho = 
 
   if (!abierto) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex min-h-[100dvh] w-screen items-center justify-center p-4">
       <div className="eva-fade-in absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={onCerrar} />
       <div className={`eva-pop relative flex w-full ${ancho} max-h-[88vh] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/5`}>
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-indigo-50/60 to-cyan-50/40 px-5 py-4">
@@ -133,7 +134,8 @@ export function Modal({ abierto, onCerrar, titulo, subtitulo, children, ancho = 
         <div className="eva-scroll flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {pie && <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3">{pie}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

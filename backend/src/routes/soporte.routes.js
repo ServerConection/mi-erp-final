@@ -35,7 +35,9 @@ const DESARROLLO = new Set(
   String(process.env.SOPORTE_DESARROLLO_USUARIOS || 'kchala,bpineda')
     .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
 );
-const esDesarrollo = (u) => DESARROLLO.has(String(u?.usuario || '').toLowerCase());
+const esDesarrollo = (u) =>
+  String(u?.perfil || '').trim().toUpperCase() === 'CAPACITACION_DE'
+  || DESARROLLO.has(String(u?.usuario || '').toLowerCase());
 
 const TIPOS   = ['INCIDENCIA', 'CREACION_USUARIO', 'ELIMINACION_USUARIO', 'DANO_ACTIVO'];
 const ESTADOS = ['SIN_ATENDER', 'EN_PROCESO', 'ATENDIDO'];

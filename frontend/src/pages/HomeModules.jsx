@@ -202,7 +202,7 @@ export default function HomeModules() {
           .filter(m => !q || (m.title + ' ' + m.desc).toLowerCase().includes(q));
       }
       if (perfil === 'CAPACITACION_DE') {
-        return modules.filter(m => ['/indicadores', '/indicadores-velsa'].includes(m.path))
+        return modules.filter(m => ['/indicadores', '/indicadores-velsa', '/soporte'].includes(m.path))
           .filter(m => !q || (m.title + ' ' + m.desc).toLowerCase().includes(q));
       }
     } catch (e) {

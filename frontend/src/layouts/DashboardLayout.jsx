@@ -348,7 +348,7 @@ const rutaRepartoTV = (usuario = '') => {
 const PERFILES_MENU_RESTRINGIDO = new Set(['ATC', 'ANALISTA', 'CONTABILIDAD', 'CAPACITACION_DE']);
 const RUTAS_CONTABILIDAD = new Set(['/', '/comisiones', '/billetera', RUTA_NOVONET_ACCESS]);
 const RUTAS_CAPACITACION_DE = new Set([
-  '/', '/indicadores', '/indicadores-velsa',
+  '/', RUTA_NOVONET_ACCESS, RUTA_SOPORTE, '/indicadores', '/indicadores-velsa',
   '/whatsapp/lineas', '/whatsapp/inbox', '/whatsapp/campanas',
   '/whatsapp/chatbots', '/whatsapp/contactos', '/whatsapp/presentacion',
 ]);
@@ -793,7 +793,7 @@ export default function DashboardLayout() {
     }
     return passaAcceso(item);
   }).map((item) => item.path === RUTA_NOVONET_ACCESS
-    ? { ...item, name: (user?.empresa || "").trim().toUpperCase() === "VELSA" ? "VELSA ACCESS" : "NOVONET ACCESS" }
+    ? { ...item, name: ((user?.empresa || "").trim().toUpperCase() === "VELSA" || (user?.perfil || "").trim().toUpperCase() === "CAPACITACION_DE") ? "VELSA ACCESS" : "NOVONET ACCESS" }
     : item);
 
   // Solo ítems navegables (sin separadores) para búsqueda de título/icono

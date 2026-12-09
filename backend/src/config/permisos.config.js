@@ -42,6 +42,13 @@ const MODULOS_CONTABILIDAD = [
   MODULOS.COMISIONES,
 ];
 
+// Perfil de capacitación: acceso cerrado a los dos tableros comerciales.
+// WABOT se autoriza por sus propias reglas de empresa, no por este catálogo.
+const MODULOS_CAPACITACION_DE = [
+  MODULOS.INDICADORES,
+  MODULOS.INDICADORES_VELSA,
+];
+
 // ─────────────────────────────────────────────────────────────────────────────
 // PERFIL TTHH (Talento Humano) — transversal a las dos empresas
 // ─────────────────────────────────────────────────────────────────────────────
@@ -239,6 +246,10 @@ function obtenerPermisosUsuario(empresa, perfil) {
 
   if (perfilNorm === 'CONTABILIDAD') {
     return [...MODULOS_CONTABILIDAD];
+  }
+
+  if (perfilNorm === 'CAPACITACION_DE') {
+    return [...MODULOS_CAPACITACION_DE];
   }
 
   if (!PERMISOS_POR_EMPRESA_PERFIL[empresaNorm]) {

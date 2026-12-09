@@ -345,11 +345,17 @@ const rutaRepartoTV = (usuario = '') => {
   if (login === 'tvvelsa') return '/gestionables-velsa';
   return null;
 };
-const PERFILES_MENU_RESTRINGIDO = new Set(['ATC', 'ANALISTA', 'CONTABILIDAD']);
+const PERFILES_MENU_RESTRINGIDO = new Set(['ATC', 'ANALISTA', 'CONTABILIDAD', 'CAPACITACION_DE']);
 const RUTAS_CONTABILIDAD = new Set(['/', '/comisiones', '/billetera', RUTA_NOVONET_ACCESS]);
+const RUTAS_CAPACITACION_DE = new Set([
+  '/', '/indicadores', '/indicadores-velsa',
+  '/whatsapp/lineas', '/whatsapp/inbox', '/whatsapp/campanas',
+  '/whatsapp/chatbots', '/whatsapp/contactos', '/whatsapp/presentacion',
+]);
 const rutaPermitidaPerfilRestringido = (perfil, ruta) => {
   // CONTABILIDAD conserva Soporte, pero no puede ver ni abrir Carpeta Compartida.
   if (perfil === 'CONTABILIDAD') return RUTAS_CONTABILIDAD.has(ruta) || ruta === RUTA_SOPORTE;
+  if (perfil === 'CAPACITACION_DE') return RUTAS_CAPACITACION_DE.has(ruta);
   if (ruta === RUTA_NOVONET_ACCESS) return true;
   if (ruta === RUTA_SOPORTE) return true;
   if (ruta === RUTA_CARPETA_COMPARTIDA) return true;
@@ -728,6 +734,9 @@ export default function DashboardLayout() {
 
   const passaAcceso = (item) => {
     const perfil = (user?.perfil || '').trim().toUpperCase();
+    if (perfil === 'CAPACITACION_DE') {
+      return !!item.path && RUTAS_CAPACITACION_DE.has(item.path);
+    }
     if (item.path === '/bitrix-live' && esJasimbana(user?.usuario || user?.username)) return true;
     if (perfil === 'CONTABILIDAD') {
       return !!item.path && (RUTAS_CONTABILIDAD.has(item.path) || item.path === RUTA_SOPORTE);

@@ -152,12 +152,16 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 // se pasa AL INSTANTE al siguiente, sin esperar. Gemini se suma si hay GEMINI_API_KEY.
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
 const MODELO_GEMINI = process.env.BOT_GEMINI_MODEL || 'gemini-3.8-flash';
+const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1';
+const MODELO_NVIDIA = process.env.BOT_NVIDIA_MODEL || 'meta/llama-3.3-70b-instruct';
 function proveedores() {
   const lista = [
     { url: BASE_URL, key: apiKey(), modelo: MODELO },
     { url: BASE_URL, key: apiKey(), modelo: MODELO_RESPALDO },
   ];
   if (process.env.GEMINI_API_KEY) lista.push({ url: GEMINI_URL, key: process.env.GEMINI_API_KEY, modelo: MODELO_GEMINI });
+  // NVIDIA NIM (gratis, 40 solicitudes/min): ultimo respaldo para que el bot no se quede sin IA.
+  if (process.env.NVIDIA_API_KEY) lista.push({ url: NVIDIA_URL, key: process.env.NVIDIA_API_KEY, modelo: MODELO_NVIDIA });
   return lista.filter((p) => p.key);
 }
 

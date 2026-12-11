@@ -348,7 +348,7 @@ const rutaRepartoTV = (usuario = '') => {
 const PERFILES_MENU_RESTRINGIDO = new Set(['ATC', 'ANALISTA', 'CONTABILIDAD', 'CAPACITACION_DE']);
 const RUTAS_CONTABILIDAD = new Set(['/', '/comisiones', '/billetera', RUTA_NOVONET_ACCESS]);
 const RUTAS_CAPACITACION_DE = new Set([
-  '/', RUTA_NOVONET_ACCESS, RUTA_SOPORTE, '/indicadores', '/indicadores-velsa',
+  '/', RUTA_NOVONET_ACCESS, RUTA_SOPORTE, '/chat', '/indicadores', '/indicadores-velsa',
   '/whatsapp/lineas', '/whatsapp/inbox', '/whatsapp/campanas',
   '/whatsapp/chatbots', '/whatsapp/contactos', '/whatsapp/presentacion',
 ]);

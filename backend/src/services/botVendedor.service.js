@@ -160,6 +160,9 @@ function proveedores() {
     { url: BASE_URL, key: apiKey(), modelo: MODELO_RESPALDO },
   ];
   if (process.env.GEMINI_API_KEY) lista.push({ url: GEMINI_URL, key: process.env.GEMINI_API_KEY, modelo: MODELO_GEMINI });
+  // Respaldos gratis (sin tarjeta). Cada uno se activa solo si su clave esta en Render.
+  if (process.env.CEREBRAS_API_KEY) lista.push({ url: 'https://api.cerebras.ai/v1', key: process.env.CEREBRAS_API_KEY, modelo: process.env.BOT_CEREBRAS_MODEL || 'gpt-oss-120b' });
+  if (process.env.OPENROUTER_API_KEY) lista.push({ url: 'https://openrouter.ai/api/v1', key: process.env.OPENROUTER_API_KEY, modelo: process.env.BOT_OPENROUTER_MODEL || 'openai/gpt-oss-120b:free' });
   // NVIDIA NIM (gratis, 40 solicitudes/min): ultimo respaldo para que el bot no se quede sin IA.
   if (process.env.NVIDIA_API_KEY) lista.push({ url: NVIDIA_URL, key: process.env.NVIDIA_API_KEY, modelo: MODELO_NVIDIA });
   return lista.filter((p) => p.key);

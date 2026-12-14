@@ -31,10 +31,11 @@ const { subirArchivo, obtenerArchivo, configurado } = require('../utils/storageC
 const router = express.Router();
 const CARPETA_STORAGE = 'soporte_desarrollo';
 
-const DESARROLLO = new Set(
-  String(process.env.SOPORTE_DESARROLLO_USUARIOS || 'kchala,bpineda')
-    .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
-);
+const RESPONSABLES_REPARTO = ['kchala', 'soporteti2', 'bpineda'];
+const DESARROLLO = new Set([
+  ...String(process.env.SOPORTE_DESARROLLO_USUARIOS || '').split(','),
+  ...RESPONSABLES_REPARTO,
+].map((s) => s.trim().toLowerCase()).filter(Boolean));
 const esDesarrollo = (u) =>
   String(u?.perfil || '').trim().toUpperCase() === 'CAPACITACION_DE'
   || DESARROLLO.has(String(u?.usuario || '').toLowerCase());
@@ -91,6 +92,7 @@ router.get('/tickets', async (req, res) => {
     if (todos && !esDesarrollo(req.user)) {
       return res.status(403).json({ success: false, error: 'Solo el área de desarrollo ve todos los tickets.' });
     }
+    if (todos) await repartirPendientes();
     const { rows } = todos
       // Tablero: los más antiguos primero, y los atendidos de los últimos 30 días.
       ? await pool.query(`${SELECT_TICKET}
@@ -143,6 +145,11 @@ router.post('/tickets', (req, res, next) => {
        req.user.nombreCompleto || req.user.usuario, req.user.empresa || null, req.user.perfil || null]
     );
     const ticket = rows[0];
+    await repartirPendientes();
+    const { rows: [ticketAsignado] } = await pool.query(
+      `SELECT * FROM public.sop_tickets WHERE id = $1`, [ticket.id]
+    );
+    Object.assign(ticket, ticketAsignado);
 
     // Capturas: si el almacenamiento falla, el ticket igual queda registrado.
     let aviso = null;
@@ -175,6 +182,68 @@ router.post('/tickets', (req, res, next) => {
 });
 
 // ─── Cambiar estado (desarrollo) ─────────────────────────────────────────────
+// Reparte los pendientes del mas antiguo al mas nuevo. La carga activa previa
+// tambien cuenta, para que los tres responsables terminen lo mas parejos posible.
+async function repartirPendientes() {
+  const cliente = await pool.connect();
+  try {
+    await cliente.query('BEGIN');
+    const { rows: pendientes } = await cliente.query(
+      `SELECT id FROM public.sop_tickets
+        WHERE estado = 'SIN_ATENDER'
+        ORDER BY creado_en ASC, id ASC
+        FOR UPDATE`
+    );
+    const { rows: cargas } = await cliente.query(
+      `SELECT tomado_por, COUNT(*)::int AS cantidad
+         FROM public.sop_tickets
+        WHERE estado = 'EN_PROCESO' AND tomado_por = ANY($1::text[])
+        GROUP BY tomado_por`,
+      [RESPONSABLES_REPARTO]
+    );
+    const carga = Object.fromEntries(RESPONSABLES_REPARTO.map((u) => [u, 0]));
+    cargas.forEach((r) => { carga[String(r.tomado_por).toLowerCase()] = Number(r.cantidad); });
+
+    const asignaciones = pendientes.map(({ id }) => {
+      const responsable = RESPONSABLES_REPARTO.reduce((mejor, usuario) =>
+        carga[usuario] < carga[mejor] ? usuario : mejor
+      , RESPONSABLES_REPARTO[0]);
+      carga[responsable] += 1;
+      return { id, responsable };
+    });
+
+    if (asignaciones.length) {
+      await cliente.query(
+        `UPDATE public.sop_tickets AS t SET
+            estado = 'EN_PROCESO', tomado_por = a.responsable,
+            en_proceso_en = NOW(), actualizado_en = NOW()
+           FROM jsonb_to_recordset($1::jsonb) AS a(id int, responsable text)
+          WHERE t.id = a.id AND t.estado = 'SIN_ATENDER'`,
+        [JSON.stringify(asignaciones)]
+      );
+    }
+    await cliente.query('COMMIT');
+
+    const reparto = Object.fromEntries(RESPONSABLES_REPARTO.map((u) => [u, 0]));
+    asignaciones.forEach(({ responsable }) => { reparto[responsable] += 1; });
+    return { total: asignaciones.length, reparto, cargaFinal: carga };
+  } catch (e) {
+    await cliente.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    cliente.release();
+  }
+}
+
+router.post('/tickets/repartir', async (req, res) => {
+  if (!esDesarrollo(req.user)) {
+    return res.status(403).json({ success: false, error: 'Solo el area de desarrollo puede repartir tickets.' });
+  }
+  try {
+    res.json({ success: true, data: await repartirPendientes() });
+  } catch (e) { fallo(res, e, 'repartir tickets'); }
+});
+
 router.patch('/tickets/:id/estado', async (req, res) => {
   try {
     if (!esDesarrollo(req.user)) return res.status(403).json({ success: false, error: 'Solo el área de desarrollo atiende tickets.' });

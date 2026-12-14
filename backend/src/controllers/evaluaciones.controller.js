@@ -10,7 +10,7 @@
 const XLSX = require('xlsx');
 const pool = require('../config/db');
 const { enviarResultadoEvaluacion, plantillaCertificado } = require('../services/evaluacionesCorreo.service');
-const { esAdministradorEvaluaciones } = require('../middleware/evaluacionesAcceso');
+const { esAdministradorEvaluaciones, puedeVerTodasEvaluaciones } = require('../middleware/evaluacionesAcceso');
 
 const nombreCompleto = (r) =>
   [r.nombres, r.apellidos].filter(Boolean).join(' ').trim() || r.usuario;
@@ -233,8 +233,9 @@ exports.archivar = async (req, res) => {
 exports.listar = async (req, res) => {
   try {
     const esAdmin = esAdministradorEvaluaciones(req.user);
+    const puedeVerTodas = puedeVerTodasEvaluaciones(req.user);
     const { rows } = await pool.query(
-      `SELECT e.id, e.titulo, e.modulo_tema, e.empresa, e.nota_minima, e.tiempo_limite_min, e.activa, e.created_at,
+      `SELECT e.id, e.titulo, e.modulo_tema, e.empresa, e.nota_minima, e.tiempo_limite_min, e.activa, e.created_at, e.creado_por,
               jsonb_array_length(e.preguntas) AS total_preguntas,
               u.usuario, u.nombres, u.apellidos,
               (SELECT COUNT(*) FROM eva_intentos i WHERE i.evaluacion_id = e.id) AS total_intentos,
@@ -244,7 +245,7 @@ exports.listar = async (req, res) => {
          JOIN usuarios u ON u.id = e.creado_por
         WHERE $1::boolean OR e.creado_por = $2
         ORDER BY e.created_at DESC`,
-      [esAdmin, req.user.id]
+      [puedeVerTodas, req.user.id]
     );
 
     res.json({
@@ -259,6 +260,7 @@ exports.listar = async (req, res) => {
         totalAprobados: Number(r.total_aprobados),
         notaPromedio: r.nota_promedio == null ? null : Number(r.nota_promedio),
         creador: nombreCompleto(r),
+        puedeEditar: esAdmin || Number(r.creado_por) === Number(req.user.id),
       })),
     });
   } catch (error) {
@@ -517,7 +519,7 @@ exports.revisionPropia = async (req, res) => {
 exports.seguimiento = async (req, res) => {
   try {
     await asegurarAsignaciones();
-    const esAdmin = esAdministradorEvaluaciones(req.user);
+    const puedeVerTodas = puedeVerTodasEvaluaciones(req.user);
     const { rows } = await pool.query(
       `SELECT e.id AS evaluacion_id, e.titulo, e.modulo_tema, e.nota_minima,
               e.created_at AS cargada_en, i.id AS intento_id, u.id AS usuario_id,
@@ -532,7 +534,7 @@ exports.seguimiento = async (req, res) => {
          LEFT JOIN eva_intentos i ON i.evaluacion_id = e.id AND i.usuario_id = u.id
         WHERE $1::boolean OR e.creado_por = $2
         ORDER BY e.created_at DESC, u.nombres NULLS LAST, u.apellidos NULLS LAST`,
-      [esAdmin, req.user.id]
+      [puedeVerTodas, req.user.id]
     );
     const agrupadas = new Map();
     for (const r of rows) {

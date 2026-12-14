@@ -34,7 +34,7 @@ exports.dashboard = async (req, res) => {
     const filtro = vis.construirFiltroVisibilidad(u, params, 't');
     const base   = `FROM ${VISTA} t WHERE ${filtro}`;
 
-    const [kpis, porEstado, porArea, porPersona, tendencia, topVencidas] = await Promise.all([
+    const [kpis, porEstado, porArea, porPersona, tendencia, topVencidas, cuadres] = await Promise.all([
 
       // ── Tarjetas KPI ──────────────────────────────────────────────────────
       pool.query(
@@ -99,6 +99,28 @@ exports.dashboard = async (req, res) => {
                 t.responsable_nombre, t.area_responsable_nombre, t.solicitante_nombre
          ${base} AND t.esta_vencida = true
          ORDER BY t.dias_retraso DESC LIMIT 10`, params),
+
+      // Cuadres recurrentes de kchala y soporteti2. Aquí el cumplimiento se
+      // calcula con fecha + hora límite en la zona horaria de Ecuador.
+      pool.query(
+        `SELECT raw.id, raw.codigo, raw.empresa, raw.estado,
+                raw.fecha_ocurrencia, raw.hora_limite, raw.fecha_completada,
+                u.usuario,
+                btrim(coalesce(u.nombres,'') || ' ' || coalesce(u.apellidos,'')) AS persona,
+                CASE WHEN raw.estado = 'COMPLETADA' THEN
+                  (raw.fecha_completada AT TIME ZONE 'America/Guayaquil')
+                    <= (raw.fecha_ocurrencia + raw.hora_limite)
+                ELSE NULL END AS completada_a_tiempo,
+                (raw.estado NOT IN ('COMPLETADA','CANCELADA') AND
+                 (now() AT TIME ZONE 'America/Guayaquil')
+                    > (raw.fecha_ocurrencia + raw.hora_limite)) AS vencida_por_hora
+           FROM public.tar_tareas raw
+           JOIN public.tar_recurrencias r ON r.id = raw.recurrencia_id
+           JOIN public.usuarios u ON u.id = raw.responsable_id
+          WHERE r.clave LIKE 'CUADRE_INDICADORES_%'
+            AND raw.fecha_ocurrencia >= date_trunc('month', CURRENT_DATE)
+                                      - make_interval(months => ${meses - 1})
+          ORDER BY raw.empresa, raw.fecha_ocurrencia DESC, raw.hora_limite`, []),
     ]);
 
     const k = kpis.rows[0];
@@ -112,6 +134,46 @@ exports.dashboard = async (req, res) => {
       etiqueta: cfg.ETIQUETAS_ESTADO[e],
       total:    mapaEstado[e] || 0,
     }));
+
+    const partesHoy = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(new Date());
+    const mapaHoy = Object.fromEntries(partesHoy.map(p => [p.type, p.value]));
+    const hoyEcuador = `${mapaHoy.year}-${mapaHoy.month}-${mapaHoy.day}`;
+    const porUsuarioCuadre = new Map();
+    for (const tarea of cuadres.rows) {
+      if (!porUsuarioCuadre.has(tarea.usuario)) {
+        porUsuarioCuadre.set(tarea.usuario, {
+          usuario: tarea.usuario,
+          persona: tarea.persona || tarea.usuario,
+          empresa: tarea.empresa,
+          total: 0, completadas: 0, a_tiempo: 0, tarde: 0,
+          vencidas: 0, pendientes: 0, hoy: [],
+        });
+      }
+      const item = porUsuarioCuadre.get(tarea.usuario);
+      item.total += 1;
+      if (tarea.estado === 'COMPLETADA') {
+        item.completadas += 1;
+        if (tarea.completada_a_tiempo) item.a_tiempo += 1;
+        else item.tarde += 1;
+      } else if (tarea.vencida_por_hora) item.vencidas += 1;
+      else item.pendientes += 1;
+
+      const fecha = tarea.fecha_ocurrencia instanceof Date
+        ? tarea.fecha_ocurrencia.toISOString().slice(0, 10)
+        : String(tarea.fecha_ocurrencia).slice(0, 10);
+      if (fecha === hoyEcuador) item.hoy.push(tarea);
+    }
+    const kpisCuadre = [...porUsuarioCuadre.values()].map(item => {
+      const evaluables = item.completadas + item.vencidas;
+      return {
+        ...item,
+        cumplimiento_pct: evaluables > 0
+          ? Math.round((item.a_tiempo / evaluables) * 1000) / 10
+          : null,
+      };
+    });
 
     res.json({
       success: true,
@@ -136,6 +198,7 @@ exports.dashboard = async (req, res) => {
             : null,
         })),
         top_vencidas:  topVencidas.rows,
+        kpis_cuadres:  kpisCuadre,
         alcance: u.esAdmin
           ? 'Todas las tareas (NOVONET y VELSA)'
           : (u.esJefatura ? `Área ${u.areaNombre}` : 'Solo mis tareas'),

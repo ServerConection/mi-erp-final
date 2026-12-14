@@ -15,6 +15,7 @@ const { initColaGestionables } = require('./jobs/colaGestionables.cron');
 const { initContactabilidadSync } = require('./jobs/contactabilidad.cron');
 const { initContactabilidadTiempoReal } = require('./jobs/contactabilidadTiempoReal.cron');
 const { initNexoIa } = require('./jobs/nexoIa.cron');
+const { initTareasRecurrentes } = require('./jobs/tareasRecurrentes.cron');
 
 // SEGURIDAD: Verifica variables de entorno criticas al arrancar
 const requiredEnv = ['JWT_SECRET', 'DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'PORT'];
@@ -58,6 +59,7 @@ server.listen(process.env.PORT, async () => {
   initContactabilidadSync();
   initContactabilidadTiempoReal();
   initNexoIa();
+  initTareasRecurrentes();
   initWinTrackerSync();
   initReconciliacionBitrix();    // origen/etapa al día con Bitrix (cada hora)
   require('./controllers/bolsaLeads.controller').initBolsaLeadsCron(); // Bolsa Leads: reparte lo que espera en LECTOR LEAD (en horario), cada minuto

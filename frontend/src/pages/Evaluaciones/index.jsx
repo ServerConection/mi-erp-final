@@ -484,14 +484,16 @@ function TabGestionar({ onVerResultados, notificar }) {
               >
                 {/* Acciones — no deben disparar el click de la tarjeta */}
                 <div className="absolute right-3 top-3 z-10 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                  <button
-                    onClick={(ev) => { ev.stopPropagation(); alternarArchivo(e); }}
-                    disabled={ocupado}
-                    title={e.activa ? 'Archivar (deja de mostrarse a los asesores)' : 'Reactivar'}
-                    className="rounded-lg bg-white/90 p-1.5 text-slate-400 ring-1 ring-slate-200 transition hover:text-slate-700 disabled:opacity-40"
-                  >
-                    {e.activa ? <Archive className="h-3.5 w-3.5" /> : <ArchiveRestore className="h-3.5 w-3.5" />}
-                  </button>
+                  {e.puedeEditar !== false && (
+                    <button
+                      onClick={(ev) => { ev.stopPropagation(); alternarArchivo(e); }}
+                      disabled={ocupado}
+                      title={e.activa ? 'Archivar (deja de mostrarse a los asesores)' : 'Reactivar'}
+                      className="rounded-lg bg-white/90 p-1.5 text-slate-400 ring-1 ring-slate-200 transition hover:text-slate-700 disabled:opacity-40"
+                    >
+                      {e.activa ? <Archive className="h-3.5 w-3.5" /> : <ArchiveRestore className="h-3.5 w-3.5" />}
+                    </button>
+                  )}
                   {esAdmin && (
                     <button
                       onClick={(ev) => { ev.stopPropagation(); setPorEliminar(e); }}

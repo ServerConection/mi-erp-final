@@ -3,11 +3,11 @@
  * El alcance de los datos lo decide el backend según el cargo.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, createElement } from 'react';
 import {
   BarChart, Bar, PieChart, Pie, Cell, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LabelList} from 'recharts';
-import { TrendingUp, AlertTriangle, Inbox, Clock, Eye } from 'lucide-react';
+import { TrendingUp, AlertTriangle, Inbox, Clock, Eye, CheckCircle2, TimerReset, Target, Users } from 'lucide-react';
 import { tareasApi } from '../../hooks/useTareas';
 import { SkeletonKpis, ErrorBox, Vacio, Avatar, BarraProgreso, fmtFechaCorta } from './ui';
 import './tareas.css';
@@ -35,6 +35,8 @@ export default function TareasDashboard({ onAbrirTarea }) {
       .finally(() => setCarg(false));
   }, [meses]);
 
+  // La carga remota pertenece al ciclo de vida del dashboard.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { cargar(); }, [cargar]);
 
   if (cargando && !d) {
@@ -91,6 +93,8 @@ export default function TareasDashboard({ onAbrirTarea }) {
         <Kpi label="Esperando aprobación" valor={k.en_revision}
              detalle="En revisión del solicitante" icono={Clock} tono="amber" />
       </div>
+
+      {d.kpis_cuadres?.length > 0 && <CuadresKpi usuarios={d.kpis_cuadres} />}
 
       <div className="grid lg:grid-cols-3 gap-4">
 
@@ -226,6 +230,93 @@ export default function TareasDashboard({ onAbrirTarea }) {
   );
 }
 
+function CuadresKpi({ usuarios }) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/80 via-white to-violet-50/60 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 px-5 py-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <div className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 p-2 text-white shadow-md shadow-indigo-200">
+              <Target size={17} />
+            </div>
+            <h2 className="font-bold text-slate-800">KPI · Cuadre de indicadores</h2>
+          </div>
+          <p className="mt-1 pl-10 text-xs text-slate-500">Control diario de los cortes 08:30 · 13:00 · 16:30</p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-indigo-600 ring-1 ring-indigo-100">
+          <Users size={13} /> {usuarios.length} responsables
+        </span>
+      </div>
+
+      <div className="grid gap-4 p-4 lg:grid-cols-2">
+        {usuarios.map(u => {
+          const pct = u.cumplimiento_pct;
+          const tono = pct === null ? 'text-slate-500' : pct >= 90 ? 'text-emerald-600' : pct >= 70 ? 'text-amber-600' : 'text-rose-600';
+          return (
+            <article key={u.usuario} className="rounded-2xl border border-white bg-white/90 p-4 shadow-sm ring-1 ring-slate-100">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <Avatar nombre={u.persona} size={38} />
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-slate-800">{u.persona}</p>
+                    <p className="text-xs font-medium text-slate-400">@{u.usuario} · {u.empresa}</p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <p className={`text-2xl font-black tabular-nums ${tono}`}>{pct === null ? '—' : `${pct}%`}</p>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">A tiempo</p>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-4 gap-2">
+                <MiniDato label="Realizados" valor={u.completadas} tono="emerald" />
+                <MiniDato label="A tiempo" valor={u.a_tiempo} tono="blue" />
+                <MiniDato label="Tarde" valor={u.tarde} tono="amber" />
+                <MiniDato label="Vencidos" valor={u.vencidas} tono="rose" />
+              </div>
+
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Cuadres de hoy</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {u.hoy.map(t => <HorarioCuadre key={t.id} tarea={t} />)}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function MiniDato({ label, valor, tono }) {
+  const estilos = {
+    emerald: 'bg-emerald-50 text-emerald-700', blue: 'bg-blue-50 text-blue-700',
+    amber: 'bg-amber-50 text-amber-700', rose: 'bg-rose-50 text-rose-700',
+  };
+  return <div className={`rounded-xl px-2 py-2 text-center ${estilos[tono]}`}>
+    <p className="text-lg font-black tabular-nums">{valor}</p>
+    <p className="truncate text-[9px] font-semibold uppercase tracking-wide opacity-75">{label}</p>
+  </div>;
+}
+
+function HorarioCuadre({ tarea }) {
+  const completada = tarea.estado === 'COMPLETADA';
+  const vencida = tarea.vencida_por_hora && !completada;
+  const clase = completada
+    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+    : vencida ? 'border-rose-200 bg-rose-50 text-rose-700'
+      : 'border-slate-200 bg-slate-50 text-slate-600';
+  const Icono = completada ? CheckCircle2 : vencida ? AlertTriangle : TimerReset;
+  return (
+    <div className={`rounded-xl border px-2 py-2 text-center ${clase}`} title={tarea.codigo}>
+      {createElement(Icono, { size: 14, className: 'mx-auto mb-1' })}
+      <p className="text-sm font-bold tabular-nums">{String(tarea.hora_limite).slice(0, 5)}</p>
+      <p className="text-[9px] font-semibold uppercase">{completada ? 'Realizado' : vencida ? 'Vencido' : 'Pendiente'}</p>
+    </div>
+  );
+}
+
 const tooltipStyle = {
   borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 12,
   boxShadow: '0 4px 16px rgba(15,23,42,.08)',
@@ -246,7 +337,7 @@ function Kpi({ label, valor, detalle, icono: Icono, tono }) {
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-medium text-slate-500">{label}</p>
         <div className={`rounded-xl bg-gradient-to-br ${t.pill} p-2 text-white shadow-md`}>
-          <Icono size={14} />
+          {createElement(Icono, { size: 14 })}
         </div>
       </div>
       <p className={`mt-2 text-3xl font-bold tabular-nums ${t.texto}`}>{valor}</p>

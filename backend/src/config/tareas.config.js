@@ -31,7 +31,8 @@ const CARGOS_SIN_ACCESO = ['ASESOR', 'ASESORA', 'ASESOR COMERCIAL', 'ASESOR DE V
 function sqlTieneAccesoTareas(alias = 'u') {
   const lista = CARGOS_SIN_ACCESO.map(c => `'${c}'`).join(',');
   return `(${alias}.activo = 'SI'
-           AND UPPER(BTRIM(COALESCE(${alias}.cargo, ''))) NOT IN (${lista}))`;
+           AND (UPPER(BTRIM(COALESCE(${alias}.perfil, ''))) = 'CAPACITACION_DE'
+                OR UPPER(BTRIM(COALESCE(${alias}.cargo, ''))) NOT IN (${lista})))`;
 }
 
 const ESTADOS = {

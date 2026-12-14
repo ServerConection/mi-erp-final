@@ -13,6 +13,26 @@ const noti = require('./tareasNotificaciones.service');
 
 const VISTA = 'public.v_tar_tareas';
 
+let soporteRecurrencias = { valor: false, comprobadoEn: 0 };
+
+/**
+ * Permite desplegar backend y migración en cualquier orden. Durante el minuto
+ * en que la migración aún no existe, la lista conserva el formato anterior.
+ */
+async function tieneSoporteRecurrencias() {
+  const ahora = Date.now();
+  if (ahora - soporteRecurrencias.comprobadoEn < 60000) return soporteRecurrencias.valor;
+  const { rows } = await pool.query(
+    `SELECT count(*)::int = 3 AS listo
+       FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'tar_tareas'
+        AND column_name = ANY($1::text[])`,
+    [['hora_limite', 'recurrencia_id', 'fecha_ocurrencia']]
+  );
+  soporteRecurrencias = { valor: Boolean(rows[0]?.listo), comprobadoEn: ahora };
+  return soporteRecurrencias.valor;
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 // HELPERS
 // ══════════════════════════════════════════════════════════════════════════════
@@ -95,6 +115,7 @@ async function validarResponsable(db, responsableId) {
  * Lista paginada con filtros. Respeta visibilidad.
  */
 async function listarTareas(u, f = {}) {
+  const conRecurrencias = await tieneSoporteRecurrencias();
   const params = [];
   let where = 'WHERE ' + vis.construirFiltroVisibilidad(u, params, 't');
 
@@ -176,8 +197,24 @@ async function listarTareas(u, f = {}) {
   );
 
   params.push(limit, offset);
+  const columnasRecurrencia = conRecurrencias
+    ? `raw.hora_limite, raw.recurrencia_id, raw.fecha_ocurrencia,
+       (t.esta_vencida OR (
+         t.estado NOT IN ('COMPLETADA','CANCELADA')
+         AND t.fecha_limite = (now() AT TIME ZONE 'America/Guayaquil')::date
+         AND raw.hora_limite IS NOT NULL
+         AND (now() AT TIME ZONE 'America/Guayaquil')::time > raw.hora_limite
+       )) AS esta_vencida`
+    : `NULL::time AS hora_limite, NULL::bigint AS recurrencia_id,
+       NULL::date AS fecha_ocurrencia, t.esta_vencida`;
+  const joinRecurrencia = conRecurrencias
+    ? 'JOIN public.tar_tareas raw ON raw.id = t.id'
+    : '';
   const { rows } = await pool.query(
-    `SELECT * FROM ${VISTA} t
+    `SELECT t.*,
+            ${columnasRecurrencia}
+       FROM ${VISTA} t
+       ${joinRecurrencia}
      ${where}
      ORDER BY ${campoOrden} ${dir}, t.id DESC
      LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -199,11 +236,19 @@ async function listarTareas(u, f = {}) {
  * Bandeja personal, agrupada por urgencia. La pantalla de entrada del módulo.
  */
 async function misTareas(u, { rol = 'responsable' } = {}) {
+  const conRecurrencias = await tieneSoporteRecurrencias();
   const params = [u.id];
   const campo  = rol === 'solicitante' ? 'solicitante_id' : 'responsable_id';
+  const columnasRecurrencia = conRecurrencias
+    ? 'raw.hora_limite, raw.recurrencia_id, raw.fecha_ocurrencia'
+    : 'NULL::time AS hora_limite, NULL::bigint AS recurrencia_id, NULL::date AS fecha_ocurrencia';
+  const joinRecurrencia = conRecurrencias
+    ? 'JOIN public.tar_tareas raw ON raw.id = t.id'
+    : '';
 
   const { rows } = await pool.query(
-    `SELECT * FROM ${VISTA} t
+    `SELECT t.*, ${columnasRecurrencia} FROM ${VISTA} t
+      ${joinRecurrencia}
       WHERE t.${campo} = $1
       ORDER BY
         CASE t.grupo_vencimiento

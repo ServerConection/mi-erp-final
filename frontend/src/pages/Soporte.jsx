@@ -17,7 +17,8 @@ import {
 } from "../components/soporte/soporteApi";
 
 const MAX_CAPTURAS = 5;
-const ORDEN_ESTADOS = ["SIN_ATENDER", "EN_PROCESO", "ATENDIDO"];
+const ORDEN_COLUMNAS = ["SIN_ATENDER", "ASIGNADOS_MI", "EN_PROCESO", "ATENDIDO"];
+const COLUMNA_ASIGNADOS_MI = { label: "Asignados a mí", color: "bg-blue-500" };
 
 // ─── Captura (imagen protegida con token) ────────────────────────────────────
 function Captura({ adjunto }) {
@@ -384,7 +385,7 @@ function DetalleTicket({ ticket, esDesarrollo, onCerrar, onCambio, estadoDestino
 // ═════════════════════════════════════════════════════════════════════════════
 // TABLERO KANBAN (desarrollo)
 // ═════════════════════════════════════════════════════════════════════════════
-function Tablero({ esDesarrollo }) {
+function Tablero({ esDesarrollo, usuario }) {
   const [tickets, setTickets] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
@@ -400,12 +401,17 @@ function Tablero({ esDesarrollo }) {
   useEffect(() => { cargar(); const t = setInterval(cargar, 30000); return () => clearInterval(t); }, [cargar]);
 
   const columnas = useMemo(() => {
-    const base = Object.fromEntries(ORDEN_ESTADOS.map((e) => [e, []]));
-    tickets.filter((t) => !filtroTipo || t.tipo === filtroTipo).forEach((t) => base[t.estado]?.push(t));
+    const base = Object.fromEntries(ORDEN_COLUMNAS.map((e) => [e, []]));
+    tickets.filter((t) => !filtroTipo || t.tipo === filtroTipo).forEach((t) => {
+      base[t.estado]?.push(t);
+      if (t.estado === "EN_PROCESO" && String(t.tomado_por).toLowerCase() === String(usuario).toLowerCase()) {
+        base.ASIGNADOS_MI.push(t);
+      }
+    });
     // Atendidos: el más reciente arriba. Pendientes: el más antiguo arriba.
     base.ATENDIDO.sort((a, b) => new Date(b.atendido_en) - new Date(a.atendido_en));
     return base;
-  }, [tickets, filtroTipo]);
+  }, [tickets, filtroTipo, usuario]);
 
   const actualizar = (t) => {
     setTickets((prev) => prev.map((x) => (x.id === t.id ? { ...x, ...t } : x)));
@@ -432,11 +438,13 @@ function Tablero({ esDesarrollo }) {
         <span className="text-xs text-slate-400">Arrastra las tarjetas entre columnas · se actualiza cada 30 s</span>
       </div>
       {error && <p className="text-sm text-rose-600 mb-2">⚠️ {error}</p>}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {ORDEN_ESTADOS.map((estado) => {
-          const e = ESTADOS_SOPORTE[estado];
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        {ORDEN_COLUMNAS.map((estado) => {
+          const esColumnaPersonal = estado === "ASIGNADOS_MI";
+          const e = esColumnaPersonal ? COLUMNA_ASIGNADOS_MI : ESTADOS_SOPORTE[estado];
           return (
-            <div key={estado} onDragOver={(ev) => ev.preventDefault()} onDrop={() => soltar(estado)}
+            <div key={estado} onDragOver={(ev) => { if (!esColumnaPersonal) ev.preventDefault(); }}
+              onDrop={() => { if (!esColumnaPersonal) soltar(estado); }}
               className={`rounded-2xl bg-slate-50 border border-slate-200 p-3 min-h-[420px] ${arrastrado && arrastrado.estado !== estado ? "ring-2 ring-blue-200" : ""}`}>
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-bold text-slate-700 flex items-center gap-2"><span className={`w-2.5 h-2.5 rounded-full ${e.color}`} />{e.label}</h3>
@@ -598,11 +606,17 @@ function Metricas() {
 export default function Soporte() {
   const [params, setParams] = useSearchParams();
   const [esDesarrollo, setEsDesarrollo] = useState(false);
+  const [usuario, setUsuario] = useState("");
   const [version, setVersion] = useState(0);
   const tab = params.get("tab") || "reportar";
   const setTab = (t) => setParams({ tab: t }, { replace: true });
 
-  useEffect(() => { soporteApi.me().then((m) => setEsDesarrollo(!!m.esDesarrollo)).catch(() => {}); }, []);
+  useEffect(() => {
+    soporteApi.me().then((m) => {
+      setEsDesarrollo(!!m.esDesarrollo);
+      setUsuario(m.usuario || "");
+    }).catch(() => {});
+  }, []);
 
   const tabs = [
     ["reportar", "Reportar", LifeBuoy],
@@ -633,7 +647,7 @@ export default function Soporte() {
 
       {tab === "reportar" && <FormularioReporte onCreado={() => setVersion((v) => v + 1)} />}
       {tab === "mis" && <MisSolicitudes version={version} />}
-      {tab === "tablero" && esDesarrollo && <Tablero esDesarrollo />}
+      {tab === "tablero" && esDesarrollo && <Tablero esDesarrollo usuario={usuario} />}
       {tab === "metricas" && esDesarrollo && <Metricas />}
     </div>
   );

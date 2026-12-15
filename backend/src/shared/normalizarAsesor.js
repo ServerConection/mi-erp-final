@@ -14,22 +14,40 @@
  *
  * Si aparece un caso nuevo, agregarlo aqui (variante en MAYUSCULAS -> nombre
  * canonico) despues de confirmarlo con el mismo script de diagnostico.
+ *
+ * 2026-12-15: desde la actualizacion de nombres en "usuarios" (LISTADO_NOVONET
+ * _ACTUALIZADO.xlsx) llegan a la vez el nombre de Bitrix y el nombre completo
+ * del ERP para el mismo asesor. Se toma como nombre oficial el del ERP
+ * (usuarios), que es tambien el que usa el filtro del perfil ASESOR.
  */
 const VARIANTES_ASESOR_NOVONET = {
-  'CHRISTIAN PONCE': 'CHRISTIAN PONCE BAROJA',
-  'JOMAIRA CRISTINA LEITON RIZZO': 'JOMAIRA CRISTIANA LEITON RIZZO',
+  'CHRISTIAN PONCE': 'CHRISTIAN PATRICIO PONCE BAROJA',
+  'CHRISTIAN PONCE BAROJA': 'CHRISTIAN PATRICIO PONCE BAROJA',
+  'DIANA VALERIA TABANGO LANDCHIMBA': 'DIANA VALERIA TABANGO LANCHIMBA',
+  'EDISON CAIZA HIDALGO': 'EDISON JOSHUA CAIZA HIDALGO',
+  'GENESIS MARTINEZ OLVERA': 'GENESIS CORALIA MARTINEZ OLVERA',
+  'GEOVANNY PATRICIO CARVAJAL ALMEIDA': 'GEOVANNI PATRICIO CARVAJAL ALMEIDA',
+  'GERALDINE RIVERA GONZALEZ': 'DAYANA GERALDINE RIVERA GONZALEZ',
+  'HILARY AYALA CRIBAN': 'HILLARY AIDE AYALA CRIBAN',
+  'JOMAIRA CRISTIANA LEITON RIZZO': 'JOMAIRA CRISTINA LEITON RIZZO',
+  'MONICA PILCO QUINATOA': 'MONICA ALEXANDRA PILCO QUINATOA',
+  'MONICA QUILLAY GUAMAN': 'MÓNICA SOLEDAD QUILLAY GUAMAN',
+  'MONICA SOLEDAD QUILLAY GUAMAN': 'MÓNICA SOLEDAD QUILLAY GUAMAN',
+  'NATASHA CALERO ESTACIO': 'NATASHA MARCELA CALERO ESTACIO',
 };
 
 // Expresion SQL: normaliza `col` (una columna o expresion de texto) a su
 // nombre canonico si hace match (insensible a mayusculas/espacios) con
-// alguna variante conocida; si no, deja el valor tal cual llego.
+// alguna variante conocida; si no, lo devuelve en MAYUSCULAS y sin espacios
+// sobrantes, para que "Sergio David Almeida Argoti" y "SERGIO DAVID ALMEIDA
+// ARGOTI" queden como un solo asesor.
 function normalizarAsesorExpr(col) {
   const casos = Object.entries(VARIANTES_ASESOR_NOVONET)
     .map(([variante, canonico]) => `WHEN UPPER(TRIM(${col})) = '${variante}' THEN '${canonico}'`)
     .join('\n        ');
   return `(CASE
         ${casos}
-        ELSE ${col}
+        ELSE UPPER(TRIM(${col}))
     END)`;
 }
 

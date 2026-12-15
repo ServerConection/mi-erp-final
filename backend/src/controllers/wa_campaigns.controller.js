@@ -155,6 +155,64 @@ async function getOne(req, res) {
   }
 }
 
+// Detalle completo para auditoria. Es un endpoint separado del detalle operativo:
+// aunque alguien conozca el id de la campana, solo ADMINISTRADOR puede consultarlo.
+async function getAudit(req, res) {
+  if (!isAdmin(req)) {
+    return res.status(403).json({ success: false, error: 'Solo un administrador puede consultar la auditoria de campanas' })
+  }
+  try {
+    const { id } = req.params
+    const camp = await query(`
+      SELECT c.*,
+             u.usuario AS owner_username,
+             CONCAT_WS(' ', NULLIF(BTRIM(u.nombres), ''), NULLIF(BTRIM(u.apellidos), '')) AS owner_name,
+             UPPER(BTRIM(COALESCE(u.empresa, ''))) AS owner_company,
+             cl.name AS list_name,
+             t.name AS template_name,
+             b.name AS bot_name,
+             COALESCE((SELECT json_agg(json_build_object('id', x.id, 'name', x.name, 'phone_number', x.phone_number)
+                         ORDER BY x.name)
+                         FROM lines x
+                        WHERE x.id = ANY(COALESCE(c.line_ids, ARRAY[c.line_id]))), '[]'::json) AS lines
+        FROM campaigns c
+        LEFT JOIN usuarios u ON u.id = c.created_by
+        LEFT JOIN contact_lists cl ON cl.id = c.list_id
+        LEFT JOIN templates t ON t.id = c.template_id
+        LEFT JOIN bots b ON b.id = c.bot_id
+       WHERE c.id = $1
+    `, [id])
+    if (!camp.rows.length) return res.status(404).json({ success: false, error: 'Campana no encontrada' })
+
+    const [messages, recipients, stats, events] = await Promise.all([
+      query(`SELECT id, label, message_text, media_url, media_type, media_caption, sort_order, created_at, updated_at
+               FROM campaign_messages WHERE campaign_id=$1 ORDER BY sort_order, created_at`, [id]),
+      query(`SELECT r.id, r.wa_number, r.name, r.status, r.attempts, r.error, r.wa_msg_id,
+                    r.sent_at, r.delivered_at, r.read_at, r.message_id, r.line_id,
+                    m.label AS variant_label, l.name AS line_name, l.phone_number AS line_phone
+               FROM campaign_recipients r
+               LEFT JOIN campaign_messages m ON m.id = r.message_id
+               LEFT JOIN lines l ON l.id = r.line_id
+              WHERE r.campaign_id=$1 ORDER BY r.id`, [id]),
+      query(`SELECT status, COUNT(*)::int AS count
+               FROM campaign_recipients WHERE campaign_id=$1 GROUP BY status`, [id]),
+      query(`SELECT event, COUNT(*)::int AS count, MIN(created_at) AS first_at, MAX(created_at) AS last_at
+               FROM campaign_events WHERE campaign_id=$1 GROUP BY event ORDER BY event`, [id]),
+    ])
+
+    res.json({ success: true, data: {
+      campaign: camp.rows[0],
+      messages: messages.rows,
+      recipients: recipients.rows,
+      stats_by_status: stats.rows,
+      events_summary: events.rows,
+    } })
+  } catch (err) {
+    console.error('[campaigns.getAudit]', err)
+    res.status(500).json({ success: false, error: (process.env.NODE_ENV === 'production' ? 'Error interno del servidor' : err.message) })
+  }
+}
+
 // ── CREAR campaña ────────────────────────────────────────────
 // Body:
 //  - name (required)
@@ -468,6 +526,6 @@ async function usageReport(req, res) {
 }
 
 module.exports = { usageReport,
-  getAll, getOne, create, update, remove,
+  getAll, getOne, getAudit, create, update, remove,
   start, pause, resume, cancel, retryFailed,
 }

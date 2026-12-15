@@ -792,7 +792,7 @@ async function catalogos(u) {
     tipos:    cfg.TIPOS.map(t => ({ valor: t, etiqueta: cfg.ETIQUETAS_TIPO[t] })),
     prioridades: cfg.PRIORIDADES.map(p => ({ valor: p, etiqueta: cfg.ETIQUETAS_PRIORIDAD[p] })),
     yo: {
-      id: u.id, nombre: u.usuario, empresa: u.empresa,
+      id: u.id, nombre: u.usuario, empresa: u.empresa, perfil: u.perfil,
       area_id: u.areaId, area_nombre: u.areaNombre,
       cargo_nombre: u.cargoNombre, es_jefatura: u.esJefatura, es_admin: u.esAdmin,
     },

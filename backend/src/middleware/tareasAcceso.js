@@ -143,7 +143,7 @@ const soloAdminTareas = (req, res, next) => {
 /** Jefaturas y administradores (dashboard gerencial). */
 const soloJefaturaTareas = (req, res, next) => {
   const u = req.tareasUser;
-  if (!u?.esAdmin && !u?.esJefatura) {
+  if (!u?.esAdmin && !u?.esJefatura && u?.perfil !== 'CAPACITACION_DE') {
     return res.status(403).json({
       success: false,
       error: 'Esta vista es solo para jefaturas',

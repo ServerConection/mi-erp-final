@@ -32,13 +32,11 @@ const router = express.Router();
 const CARPETA_STORAGE = 'soporte_desarrollo';
 
 const RESPONSABLES_REPARTO = ['kchala', 'soporteti2', 'bpineda'];
-const DESARROLLO = new Set([
-  ...String(process.env.SOPORTE_DESARROLLO_USUARIOS || '').split(','),
-  ...RESPONSABLES_REPARTO,
-].map((s) => s.trim().toLowerCase()).filter(Boolean));
-const esDesarrollo = (u) =>
-  String(u?.perfil || '').trim().toUpperCase() === 'CAPACITACION_DE'
-  || DESARROLLO.has(String(u?.usuario || '').toLowerCase());
+const DESARROLLO = new Set(RESPONSABLES_REPARTO);
+const esDesarrollo = (u) => {
+  const usuario = String(u?.usuario || u?.username || '').trim().toLowerCase();
+  return DESARROLLO.has(usuario);
+};
 
 const TIPOS   = ['INCIDENCIA', 'CREACION_USUARIO', 'ELIMINACION_USUARIO', 'DANO_ACTIVO'];
 const ESTADOS = ['SIN_ATENDER', 'EN_PROCESO', 'ATENDIDO'];
@@ -75,7 +73,13 @@ router.use(verificarToken, async (req, res, next) => {
 });
 
 router.get('/me', (req, res) => {
-  res.json({ success: true, data: { usuario: req.user.usuario, esDesarrollo: esDesarrollo(req.user) } });
+  res.json({
+    success: true,
+    data: {
+      usuario: String(req.user.usuario || req.user.username || '').trim(),
+      esDesarrollo: esDesarrollo(req.user),
+    },
+  });
 });
 
 // ─── Listado ─────────────────────────────────────────────────────────────────

@@ -7,7 +7,11 @@ import { useState, useEffect, useCallback, createElement } from 'react';
 import {
   BarChart, Bar, PieChart, Pie, Cell, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LabelList} from 'recharts';
-import { TrendingUp, AlertTriangle, Inbox, Clock, Eye, CheckCircle2, TimerReset, Target, Users } from 'lucide-react';
+import {
+  TrendingUp, AlertTriangle, Inbox, Clock, Eye, CheckCircle2, TimerReset,
+  Target, Users, ListTodo, Activity, XCircle, CalendarDays,
+  Flame, CalendarPlus, Gauge,
+} from 'lucide-react';
 import { tareasApi } from '../../hooks/useTareas';
 import { SkeletonKpis, ErrorBox, Vacio, Avatar, BarraProgreso, fmtFechaCorta } from './ui';
 import './tareas.css';
@@ -92,6 +96,40 @@ export default function TareasDashboard({ onAbrirTarea }) {
              icono={AlertTriangle} tono={k.vencidas > 0 ? 'rose' : 'emerald'} />
         <Kpi label="Esperando aprobación" valor={k.en_revision}
              detalle="En revisión del solicitante" icono={Clock} tono="amber" />
+        <Kpi label="Pendientes por iniciar" valor={k.pendientes}
+             detalle="Todavía no iniciadas" icono={ListTodo} tono="slate" />
+        <Kpi label="En ejecución" valor={k.en_proceso}
+             detalle="Trabajo actualmente activo" icono={Activity} tono="blue" />
+        <Kpi label="Completadas" valor={k.completadas}
+             detalle={k.promedio_dias_resolucion > 0 ? `${k.promedio_dias_resolucion} días promedio` : 'Sin tiempo promedio'}
+             icono={CheckCircle2} tono="emerald" />
+        <Kpi label="Tasa de finalización"
+             valor={k.finalizacion_pct === null ? '—' : `${k.finalizacion_pct}%`}
+             detalle={`${k.canceladas} cancelada${k.canceladas === 1 ? '' : 's'}`}
+             icono={Target} tono={k.finalizacion_pct === null ? 'slate' : k.finalizacion_pct >= 80 ? 'emerald' : 'amber'} />
+        <Kpi label="Vencen hoy" valor={k.vencen_hoy}
+             detalle="Requieren atención hoy" icono={CalendarDays}
+             tono={k.vencen_hoy > 0 ? 'amber' : 'emerald'} />
+        <Kpi label="Próximas a vencer" valor={k.vencen_7_dias}
+             detalle="Durante los próximos 7 días" icono={TimerReset} tono="blue" />
+        <Kpi label="Canceladas" valor={k.canceladas}
+             detalle="Fuera del flujo activo" icono={XCircle} tono="slate" />
+        <Kpi label="Total registradas" valor={k.total}
+             detalle={`${k.abiertas} permanecen abiertas`} icono={Inbox} tono="slate" />
+        <Kpi label="Urgentes abiertas" valor={k.urgentes_abiertas}
+             detalle="Prioridad urgente sin cerrar" icono={Flame}
+             tono={k.urgentes_abiertas > 0 ? 'rose' : 'emerald'} />
+        <Kpi label="Creadas este mes" valor={k.creadas_mes}
+             detalle="Nuevos compromisos del mes" icono={CalendarPlus} tono="blue" />
+        <Kpi label="Completadas este mes" valor={k.completadas_mes}
+             detalle="Cierres realizados en el mes" icono={CheckCircle2} tono="emerald" />
+        <Kpi label="Índice de vencimiento" valor={`${k.vencimiento_pct}%`}
+             detalle={`${k.vencidas} de ${k.abiertas} abiertas`}
+             icono={AlertTriangle} tono={k.vencimiento_pct > 20 ? 'rose' : k.vencimiento_pct > 0 ? 'amber' : 'emerald'} />
+        <Kpi label="Antigüedad del trabajo" valor={`${k.antiguedad_abiertas_dias} d`}
+             detalle="Promedio de tareas abiertas" icono={Clock} tono="amber" />
+        <Kpi label="Progreso promedio" valor={`${k.progreso_promedio}%`}
+             detalle="Avance de las tareas abiertas" icono={Gauge} tono="blue" />
       </div>
 
       {d.kpis_cuadres?.length > 0 && <CuadresKpi usuarios={d.kpis_cuadres} />}

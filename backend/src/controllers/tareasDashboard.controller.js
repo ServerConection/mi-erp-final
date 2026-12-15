@@ -41,10 +41,34 @@ exports.dashboard = async (req, res) => {
         `SELECT
            count(*)::int                                                   AS total,
            count(*) FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA'))::int AS abiertas,
+           count(*) FILTER (WHERE t.estado = 'PENDIENTE')::int              AS pendientes,
+           count(*) FILTER (WHERE t.estado = 'EN_PROCESO')::int            AS en_proceso,
+           count(*) FILTER (WHERE t.estado = 'COMPLETADA')::int            AS completadas,
+           count(*) FILTER (WHERE t.estado = 'CANCELADA')::int             AS canceladas,
+           count(*) FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA')
+                              AND t.prioridad = 'URGENTE')::int             AS urgentes_abiertas,
+           count(*) FILTER (WHERE t.fecha_solicitud >= date_trunc('month', CURRENT_DATE))::int
+                                                                           AS creadas_mes,
+           count(*) FILTER (WHERE t.estado = 'COMPLETADA'
+                              AND t.fecha_completada >= date_trunc('month', CURRENT_DATE))::int
+                                                                           AS completadas_mes,
            count(*) FILTER (WHERE t.esta_vencida)::int                     AS vencidas,
            count(*) FILTER (WHERE t.estado = 'EN_REVISION')::int           AS en_revision,
+           count(*) FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA')
+                              AND t.fecha_limite = CURRENT_DATE)::int       AS vencen_hoy,
+           count(*) FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA')
+                              AND t.fecha_limite > CURRENT_DATE
+                              AND t.fecha_limite <= CURRENT_DATE + 7)::int  AS vencen_7_dias,
            count(*) FILTER (WHERE t.entregada_a_tiempo IS TRUE)::int       AS a_tiempo,
            count(*) FILTER (WHERE t.entregada_a_tiempo IS FALSE)::int      AS con_retraso,
+           COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (t.fecha_completada - t.fecha_solicitud)) / 86400)
+                    FILTER (WHERE t.estado = 'COMPLETADA'), 1), 0)::float   AS promedio_dias_resolucion,
+           COALESCE(ROUND(AVG(CURRENT_DATE - t.fecha_solicitud)
+                    FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA')), 1), 0)::float
+                                                                           AS antiguedad_abiertas_dias,
+           COALESCE(ROUND(AVG(t.progreso)
+                    FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA')), 1), 0)::float
+                                                                           AS progreso_promedio,
            COALESCE(ROUND(AVG(t.dias_retraso) FILTER (WHERE t.esta_vencida), 1), 0)::float
                                                                            AS promedio_dias_retraso
          ${base}`, params),
@@ -126,6 +150,13 @@ exports.dashboard = async (req, res) => {
     const k = kpis.rows[0];
     const cerradas = k.a_tiempo + k.con_retraso;
     const cumplimiento = cerradas > 0 ? Math.round((k.a_tiempo / cerradas) * 1000) / 10 : null;
+    const finalizables = k.total - k.canceladas;
+    const finalizacion = finalizables > 0
+      ? Math.round((k.completadas / finalizables) * 1000) / 10
+      : null;
+    const vencimiento = k.abiertas > 0
+      ? Math.round((k.vencidas / k.abiertas) * 1000) / 10
+      : 0;
 
     // Normaliza los estados para que el gráfico siempre tenga las 5 series
     const mapaEstado = Object.fromEntries(porEstado.rows.map(r => [r.estado, r.total]));
@@ -181,12 +212,26 @@ exports.dashboard = async (req, res) => {
         kpis: {
           total:                 k.total,
           abiertas:              k.abiertas,
+          pendientes:            k.pendientes,
+          en_proceso:            k.en_proceso,
+          completadas:           k.completadas,
+          canceladas:            k.canceladas,
+          urgentes_abiertas:      k.urgentes_abiertas,
+          creadas_mes:            k.creadas_mes,
+          completadas_mes:        k.completadas_mes,
           vencidas:              k.vencidas,
           en_revision:           k.en_revision,
+          vencen_hoy:            k.vencen_hoy,
+          vencen_7_dias:         k.vencen_7_dias,
           a_tiempo:              k.a_tiempo,
           con_retraso:           k.con_retraso,
           cumplimiento_pct:      cumplimiento,
+          finalizacion_pct:      finalizacion,
+          vencimiento_pct:       vencimiento,
           promedio_dias_retraso: k.promedio_dias_retraso,
+          promedio_dias_resolucion: k.promedio_dias_resolucion,
+          antiguedad_abiertas_dias: k.antiguedad_abiertas_dias,
+          progreso_promedio:     k.progreso_promedio,
         },
         por_estado:    distribucion,
         por_area:      porArea.rows,

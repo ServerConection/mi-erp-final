@@ -20,6 +20,7 @@ const { initWinTrackerSync }         = require('../jobs/syncWinTracker.cron');
 const { initReconciliacionBitrix }  = require('../jobs/reconciliacionBitrix.cron');
 const { initNexoIa }                 = require('../jobs/nexoIa.cron');
 const { initJotformEvRefresh }      = require('../jobs/refreshJotformEv.cron');
+const { initTareasRecurrentes }     = require('../jobs/tareasRecurrentes.cron');
 
 (async () => {
   console.log('[workers] iniciando jobs programados...');
@@ -34,6 +35,7 @@ const { initJotformEvRefresh }      = require('../jobs/refreshJotformEv.cron');
     initCierreDiario();           // cierre diario 23:30 (America/Guayaquil) -> reportegeneral_d1
     initJotformEvRefresh();       // envios_ventas -> MVs *_ev al instante (LISTEN/NOTIFY)
     initNexoIa();                 // borradores NEXO: cola cada 5 s, concurrencia 1
+    initTareasRecurrentes();      // tareas laborables diarias, sin duplicados
     console.log('[workers] jobs activos');
   } catch (e) {
     console.error('[workers] error inicializando jobs:', e.message);

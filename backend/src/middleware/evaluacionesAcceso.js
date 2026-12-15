@@ -20,6 +20,12 @@ const esAdministradorEvaluaciones = (usuario = {}) =>
   String(usuario?.perfil || '').trim().toUpperCase() === 'ADMINISTRADOR'
   || String(usuario?.usuario || usuario?.username || '').trim().toLowerCase() === 'arengel';
 
+// Coordinación de Talento Humano necesita consultar el catálogo y los
+// resultados completos, pero no adquiere permisos destructivos de administrador.
+const puedeVerTodasEvaluaciones = (usuario = {}) =>
+  esAdministradorEvaluaciones(usuario)
+  || String(usuario?.usuario || usuario?.username || '').trim().toLowerCase() === 'coordinadorth';
+
 const accesoEvaluaciones = (req, res, next) => {
   if (!req.user) {
     return res.status(401).json({ success: false, error: 'No autenticado' });
@@ -67,8 +73,9 @@ const cargarEvaluacion = (soloCreador = false) => async (req, res, next) => {
 
     const evaluacion = rows[0];
     const esCreador = evaluacion.creado_por === req.user.id || esAdministradorEvaluaciones(req.user);
+    const puedeConsultar = req.method === 'GET' && puedeVerTodasEvaluaciones(req.user);
 
-    if (soloCreador && (!puedeGestionarEvaluaciones(req.user.perfil, req.user.usuario) || !esCreador)) {
+    if (soloCreador && (!puedeGestionarEvaluaciones(req.user.perfil, req.user.usuario) || (!esCreador && !puedeConsultar))) {
       return res.status(403).json({ success: false, error: 'Tu perfil no puede gestionar esta evaluación.' });
     }
 
@@ -81,4 +88,7 @@ const cargarEvaluacion = (soloCreador = false) => async (req, res, next) => {
   }
 };
 
-module.exports = { accesoEvaluaciones, puedeCrearEvaluacion, soloAdministrador, cargarEvaluacion, puedeGestionarEvaluaciones, esAdministradorEvaluaciones };
+module.exports = {
+  accesoEvaluaciones, puedeCrearEvaluacion, soloAdministrador, cargarEvaluacion,
+  puedeGestionarEvaluaciones, esAdministradorEvaluaciones, puedeVerTodasEvaluaciones,
+};

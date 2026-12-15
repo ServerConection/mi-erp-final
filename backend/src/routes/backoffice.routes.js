@@ -1102,6 +1102,11 @@ router.put('/:id', async (req, res) => {
     if (estatusFinal === 'ACTIVO' && !String(fechaActivacionFinal || '').trim()) {
       return res.status(400).json({ success: false, code: 'FECHA_REQUERIDA_POR_ESTATUS', campo: 'fecha_activacion_netlife', error: 'No se puede guardar el estado ACTIVO sin una Fecha de Activación.' });
     }
+    // Estado derivado de una venta Jotform activada. No se acepta desde el
+    // navegador: el servidor lo asigna al confirmar ACTIVO.
+    if (estatusFinal === 'ACTIVO') {
+      payload.estatus_envio = 'VENTA_ACTIVA';
+    }
     if (estatusFinal === 'ASIGNADO' && !String(fechaAgendaFinal || '').trim()) {
       return res.status(400).json({ success: false, code: 'FECHA_REQUERIDA_POR_ESTATUS', campo: 'fecha_agenda', error: 'No se puede guardar el estado ASIGNADO sin una Fecha de Agenda.' });
     }

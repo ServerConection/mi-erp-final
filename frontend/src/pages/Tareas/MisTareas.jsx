@@ -35,6 +35,22 @@ export default function MisTareas({ yoId, onAbrirTarea, onNuevaTarea, refrescarT
     }
   }
 
+  async function completarRecurrente(tarea) {
+    try {
+      if (tarea.estado === 'PENDIENTE') {
+        await tareasApi.cambiarEstado(tarea.id, 'EN_PROCESO');
+        await tareasApi.cambiarEstado(tarea.id, 'EN_REVISION');
+      } else if (tarea.estado === 'EN_PROCESO') {
+        await tareasApi.cambiarEstado(tarea.id, 'EN_REVISION');
+      }
+      await tareasApi.cambiarEstado(tarea.id, 'COMPLETADA');
+      await recargar();
+      refrescarToken?.();
+    } catch (e) {
+      alert(e.message);
+    }
+  }
+
   if (cargando && !datos) {
     return (
       <div className="space-y-5">
@@ -117,7 +133,8 @@ export default function MisTareas({ yoId, onAbrirTarea, onNuevaTarea, refrescarT
                   <div className="tk-stagger space-y-2">
                     {items.map(t => (
                       <TareaCard key={t.id} tarea={t} yoId={yoId}
-                        onAbrir={onAbrirTarea} onCambiarEstado={cambiarEstado} />
+                        onAbrir={onAbrirTarea} onCambiarEstado={cambiarEstado}
+                        onCompletarRecurrente={completarRecurrente} />
                     ))}
                   </div>
                 )}

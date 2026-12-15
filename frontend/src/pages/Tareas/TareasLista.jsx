@@ -3,8 +3,8 @@
  */
 
 import { useState } from 'react';
-import { Search, Download, X, Loader2, ChevronLeft, ChevronRight, FileSpreadsheet, Plus, SlidersHorizontal } from 'lucide-react';
-import { useListaTareas, descargarExcel } from '../../hooks/useTareas';
+import { Search, Download, X, Loader2, ChevronLeft, ChevronRight, FileSpreadsheet, Plus, SlidersHorizontal, Circle, CheckCircle2, Repeat2, Clock3 } from 'lucide-react';
+import { useListaTareas, descargarExcel, tareasApi } from '../../hooks/useTareas';
 import {
   SkeletonTareas, ErrorBox, Vacio, EstadoBadge, PrioridadBadge, TipoBadge,
   AreaChip, Avatar, fmtFechaCorta, EmpresaBadge,
@@ -25,6 +25,7 @@ const selectCls =
 export default function TareasLista({ catalogos, onAbrirTarea, onNuevaTarea }) {
   const [f, setF] = useState(FILTROS_INICIALES);
   const [descargando, setDescargando] = useState(false);
+  const [actualizando, setActualizando] = useState(null);
   const { tareas, paginacion, cargando, error, recargar } = useListaTareas(f);
 
   const set = (k, v) => setF(prev => ({ ...prev, [k]: v, page: k === 'page' ? v : 1 }));
@@ -46,6 +47,31 @@ export default function TareasLista({ catalogos, onAbrirTarea, onNuevaTarea }) {
       orden_dir: prev.orden_por === campo && prev.orden_dir === 'ASC' ? 'DESC' : 'ASC',
       page: 1,
     }));
+  }
+
+  async function completarRapido(e, tarea) {
+    e.stopPropagation();
+    if (tarea.estado === 'COMPLETADA' || tarea.estado === 'CANCELADA') return;
+    setActualizando(tarea.id);
+    try {
+      // El flujo conserva la auditoría existente: iniciar, enviar a revisión
+      // y aprobar. En estas recurrencias el responsable es también solicitante.
+      if (tarea.estado === 'PENDIENTE') {
+        await tareasApi.cambiarEstado(tarea.id, 'EN_PROCESO');
+        await tareasApi.cambiarEstado(tarea.id, 'EN_REVISION');
+        await tareasApi.cambiarEstado(tarea.id, 'COMPLETADA');
+      } else if (tarea.estado === 'EN_PROCESO') {
+        await tareasApi.cambiarEstado(tarea.id, 'EN_REVISION');
+        await tareasApi.cambiarEstado(tarea.id, 'COMPLETADA');
+      } else if (tarea.estado === 'EN_REVISION') {
+        await tareasApi.cambiarEstado(tarea.id, 'COMPLETADA');
+      }
+      await recargar();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setActualizando(null);
+    }
   }
 
   return (
@@ -169,13 +195,34 @@ export default function TareasLista({ catalogos, onAbrirTarea, onNuevaTarea }) {
                   <tr key={t.id} onClick={() => onAbrirTarea(t.id)}
                     className={`tk-fila cursor-pointer hover:bg-blue-50/40 ${t.esta_vencida ? 'bg-rose-50/40' : ''}`}>
                     <td className="px-3 py-2.5 max-w-md">
-                      <div className="flex items-center gap-2 mb-0.5">
+                      <div className="flex items-start gap-2">
+                        {t.recurrencia_id && <button
+                          onClick={e => completarRapido(e, t)}
+                          disabled={actualizando === t.id || t.estado === 'COMPLETADA' || t.estado === 'CANCELADA'}
+                          className="mt-0.5 shrink-0 text-slate-300 transition hover:text-emerald-600 disabled:cursor-default"
+                          title={t.estado === 'COMPLETADA' ? 'Tarea completada' : 'Marcar como completada'}
+                          aria-label={t.estado === 'COMPLETADA' ? 'Tarea completada' : 'Marcar como completada'}>
+                          {actualizando === t.id
+                            ? <Loader2 size={18} className="animate-spin text-blue-500" />
+                            : t.estado === 'COMPLETADA'
+                              ? <CheckCircle2 size={18} className="text-emerald-500" />
+                              : <Circle size={18} />}
+                        </button>}
+                        <div className="min-w-0">
+                      <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                         <TipoBadge tipo={t.tipo} />
                         <EmpresaBadge empresa={t.empresa} />
                         <span className="text-[10px] font-mono text-slate-400">{t.codigo}</span>
                         {t.es_subtarea && <span className="text-[10px] text-slate-400">↳ subtarea</span>}
+                        {t.recurrencia_id && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-600">
+                            <Repeat2 size={10} /> Lun–Vie
+                          </span>
+                        )}
                       </div>
                       <p className="truncate font-medium text-slate-800">{t.titulo}</p>
+                        </div>
+                      </div>
                     </td>
                     <td className="px-3 py-2.5"><EstadoBadge estado={t.estado} /></td>
                     <td className="px-3 py-2.5"><PrioridadBadge prioridad={t.prioridad} /></td>
@@ -194,6 +241,11 @@ export default function TareasLista({ catalogos, onAbrirTarea, onNuevaTarea }) {
                       <span className={t.esta_vencida ? 'text-rose-600 font-semibold' : 'text-slate-600'}>
                         {fmtFechaCorta(t.fecha_limite)}
                       </span>
+                      {t.hora_limite && (
+                        <span className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-400">
+                          <Clock3 size={10} /> {String(t.hora_limite).slice(0, 5)}
+                        </span>
+                      )}
                       {t.esta_vencida && (
                         <span className="block text-[10px] text-rose-500">
                           {t.dias_retraso}d tarde

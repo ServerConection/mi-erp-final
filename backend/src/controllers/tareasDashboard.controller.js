@@ -34,17 +34,41 @@ exports.dashboard = async (req, res) => {
     const filtro = vis.construirFiltroVisibilidad(u, params, 't');
     const base   = `FROM ${VISTA} t WHERE ${filtro}`;
 
-    const [kpis, porEstado, porArea, porPersona, tendencia, topVencidas] = await Promise.all([
+    const [kpis, porEstado, porArea, porPersona, tendencia, topVencidas, cuadres] = await Promise.all([
 
       // ── Tarjetas KPI ──────────────────────────────────────────────────────
       pool.query(
         `SELECT
            count(*)::int                                                   AS total,
            count(*) FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA'))::int AS abiertas,
+           count(*) FILTER (WHERE t.estado = 'PENDIENTE')::int              AS pendientes,
+           count(*) FILTER (WHERE t.estado = 'EN_PROCESO')::int            AS en_proceso,
+           count(*) FILTER (WHERE t.estado = 'COMPLETADA')::int            AS completadas,
+           count(*) FILTER (WHERE t.estado = 'CANCELADA')::int             AS canceladas,
+           count(*) FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA')
+                              AND t.prioridad = 'URGENTE')::int             AS urgentes_abiertas,
+           count(*) FILTER (WHERE t.fecha_solicitud >= date_trunc('month', CURRENT_DATE))::int
+                                                                           AS creadas_mes,
+           count(*) FILTER (WHERE t.estado = 'COMPLETADA'
+                              AND t.fecha_completada >= date_trunc('month', CURRENT_DATE))::int
+                                                                           AS completadas_mes,
            count(*) FILTER (WHERE t.esta_vencida)::int                     AS vencidas,
            count(*) FILTER (WHERE t.estado = 'EN_REVISION')::int           AS en_revision,
+           count(*) FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA')
+                              AND t.fecha_limite = CURRENT_DATE)::int       AS vencen_hoy,
+           count(*) FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA')
+                              AND t.fecha_limite > CURRENT_DATE
+                              AND t.fecha_limite <= CURRENT_DATE + 7)::int  AS vencen_7_dias,
            count(*) FILTER (WHERE t.entregada_a_tiempo IS TRUE)::int       AS a_tiempo,
            count(*) FILTER (WHERE t.entregada_a_tiempo IS FALSE)::int      AS con_retraso,
+           COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (t.fecha_completada - t.fecha_solicitud)) / 86400)
+                    FILTER (WHERE t.estado = 'COMPLETADA'), 1), 0)::float   AS promedio_dias_resolucion,
+           COALESCE(ROUND(AVG(CURRENT_DATE - t.fecha_solicitud)
+                    FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA')), 1), 0)::float
+                                                                           AS antiguedad_abiertas_dias,
+           COALESCE(ROUND(AVG(t.progreso)
+                    FILTER (WHERE t.estado NOT IN ('COMPLETADA','CANCELADA')), 1), 0)::float
+                                                                           AS progreso_promedio,
            COALESCE(ROUND(AVG(t.dias_retraso) FILTER (WHERE t.esta_vencida), 1), 0)::float
                                                                            AS promedio_dias_retraso
          ${base}`, params),
@@ -99,11 +123,40 @@ exports.dashboard = async (req, res) => {
                 t.responsable_nombre, t.area_responsable_nombre, t.solicitante_nombre
          ${base} AND t.esta_vencida = true
          ORDER BY t.dias_retraso DESC LIMIT 10`, params),
+
+      // Cuadres recurrentes de kchala y soporteti2. Aquí el cumplimiento se
+      // calcula con fecha + hora límite en la zona horaria de Ecuador.
+      pool.query(
+        `SELECT raw.id, raw.codigo, raw.empresa, raw.estado,
+                raw.fecha_ocurrencia, raw.hora_limite, raw.fecha_completada,
+                u.usuario,
+                btrim(coalesce(u.nombres,'') || ' ' || coalesce(u.apellidos,'')) AS persona,
+                CASE WHEN raw.estado = 'COMPLETADA' THEN
+                  (raw.fecha_completada AT TIME ZONE 'America/Guayaquil')
+                    <= (raw.fecha_ocurrencia + raw.hora_limite)
+                ELSE NULL END AS completada_a_tiempo,
+                (raw.estado NOT IN ('COMPLETADA','CANCELADA') AND
+                 (now() AT TIME ZONE 'America/Guayaquil')
+                    > (raw.fecha_ocurrencia + raw.hora_limite)) AS vencida_por_hora
+           FROM public.tar_tareas raw
+           JOIN public.tar_recurrencias r ON r.id = raw.recurrencia_id
+           JOIN public.usuarios u ON u.id = raw.responsable_id
+          WHERE r.clave LIKE 'CUADRE_INDICADORES_%'
+            AND raw.fecha_ocurrencia >= date_trunc('month', CURRENT_DATE)
+                                      - make_interval(months => ${meses - 1})
+          ORDER BY raw.empresa, raw.fecha_ocurrencia DESC, raw.hora_limite`, []),
     ]);
 
     const k = kpis.rows[0];
     const cerradas = k.a_tiempo + k.con_retraso;
     const cumplimiento = cerradas > 0 ? Math.round((k.a_tiempo / cerradas) * 1000) / 10 : null;
+    const finalizables = k.total - k.canceladas;
+    const finalizacion = finalizables > 0
+      ? Math.round((k.completadas / finalizables) * 1000) / 10
+      : null;
+    const vencimiento = k.abiertas > 0
+      ? Math.round((k.vencidas / k.abiertas) * 1000) / 10
+      : 0;
 
     // Normaliza los estados para que el gráfico siempre tenga las 5 series
     const mapaEstado = Object.fromEntries(porEstado.rows.map(r => [r.estado, r.total]));
@@ -113,18 +166,72 @@ exports.dashboard = async (req, res) => {
       total:    mapaEstado[e] || 0,
     }));
 
+    const partesHoy = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(new Date());
+    const mapaHoy = Object.fromEntries(partesHoy.map(p => [p.type, p.value]));
+    const hoyEcuador = `${mapaHoy.year}-${mapaHoy.month}-${mapaHoy.day}`;
+    const porUsuarioCuadre = new Map();
+    for (const tarea of cuadres.rows) {
+      if (!porUsuarioCuadre.has(tarea.usuario)) {
+        porUsuarioCuadre.set(tarea.usuario, {
+          usuario: tarea.usuario,
+          persona: tarea.persona || tarea.usuario,
+          empresa: tarea.empresa,
+          total: 0, completadas: 0, a_tiempo: 0, tarde: 0,
+          vencidas: 0, pendientes: 0, hoy: [],
+        });
+      }
+      const item = porUsuarioCuadre.get(tarea.usuario);
+      item.total += 1;
+      if (tarea.estado === 'COMPLETADA') {
+        item.completadas += 1;
+        if (tarea.completada_a_tiempo) item.a_tiempo += 1;
+        else item.tarde += 1;
+      } else if (tarea.vencida_por_hora) item.vencidas += 1;
+      else item.pendientes += 1;
+
+      const fecha = tarea.fecha_ocurrencia instanceof Date
+        ? tarea.fecha_ocurrencia.toISOString().slice(0, 10)
+        : String(tarea.fecha_ocurrencia).slice(0, 10);
+      if (fecha === hoyEcuador) item.hoy.push(tarea);
+    }
+    const kpisCuadre = [...porUsuarioCuadre.values()].map(item => {
+      const evaluables = item.completadas + item.vencidas;
+      return {
+        ...item,
+        cumplimiento_pct: evaluables > 0
+          ? Math.round((item.a_tiempo / evaluables) * 1000) / 10
+          : null,
+      };
+    });
+
     res.json({
       success: true,
       data: {
         kpis: {
           total:                 k.total,
           abiertas:              k.abiertas,
+          pendientes:            k.pendientes,
+          en_proceso:            k.en_proceso,
+          completadas:           k.completadas,
+          canceladas:            k.canceladas,
+          urgentes_abiertas:      k.urgentes_abiertas,
+          creadas_mes:            k.creadas_mes,
+          completadas_mes:        k.completadas_mes,
           vencidas:              k.vencidas,
           en_revision:           k.en_revision,
+          vencen_hoy:            k.vencen_hoy,
+          vencen_7_dias:         k.vencen_7_dias,
           a_tiempo:              k.a_tiempo,
           con_retraso:           k.con_retraso,
           cumplimiento_pct:      cumplimiento,
+          finalizacion_pct:      finalizacion,
+          vencimiento_pct:       vencimiento,
           promedio_dias_retraso: k.promedio_dias_retraso,
+          promedio_dias_resolucion: k.promedio_dias_resolucion,
+          antiguedad_abiertas_dias: k.antiguedad_abiertas_dias,
+          progreso_promedio:     k.progreso_promedio,
         },
         por_estado:    distribucion,
         por_area:      porArea.rows,
@@ -136,6 +243,7 @@ exports.dashboard = async (req, res) => {
             : null,
         })),
         top_vencidas:  topVencidas.rows,
+        kpis_cuadres:  kpisCuadre,
         alcance: u.esAdmin
           ? 'Todas las tareas (NOVONET y VELSA)'
           : (u.esJefatura ? `Área ${u.areaNombre}` : 'Solo mis tareas'),

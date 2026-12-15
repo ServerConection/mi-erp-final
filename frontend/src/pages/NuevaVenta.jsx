@@ -1381,23 +1381,9 @@ export default function NuevaVenta() {
   // ── Validar ID Bitrix ──────────────────────────────────────────────────────
   const validarIdBitrix = async (idBitrix) => {
     const idBitrixNormalizado = String(idBitrix || "").trim();
-    const esDistribuidorVelsa = String(form.distribuidor_autorizado || "")
-      .trim()
-      .toUpperCase()
-      .includes("VELSA");
-
     if (!idBitrixNormalizado) {
       setOrigenVentaLocked(false);
-      return true; // No validar si está vacío
-    }
-
-    if (esDistribuidorVelsa) {
-      setOrigenVentaLocked(false);
-      setAlert({
-        tipo: "ok",
-        msg: "✓ Velsa: se permite continuar aunque el ID Bitrix no exista en la tabla."
-      });
-      return true;
+      return false;
     }
 
     setValidandoBitrix(true);
@@ -1407,23 +1393,19 @@ export default function NuevaVenta() {
       });
       const data = await res.json();
 
-      const esDistribuidorVelsa = String(form.distribuidor_autorizado || "")
-        .trim()
-        .toUpperCase()
-        .includes("VELSA");
-
-       if (!data.existe) {
+       if (!res.ok || !data.success || !data.existe || data.etapaValida === false) {
         setOrigenVentaLocked(false);
-        // Restricción desactivada: se permite registrar el ID Bitrix aunque no esté en VENTA SUBIDA
-        return true;
+        const mensaje = data.error || `El ID Bitrix #${idBitrixNormalizado} no existe o no está en etapa VENTA SUBIDA.`;
+        setAlert({ tipo: "err", msg: mensaje });
+        setModalError({ titulo: "ID Bitrix no válido", mensaje });
+        return false;
       } else {
         const origen = (data.data.source || "").toUpperCase();
         setForm(f => ({ ...f, origen_venta: origen || f.origen_venta }));
         setOrigenVentaLocked(!!origen);
         const empresa = String(data.data.empresa || "").toUpperCase();
-        const mensajeOk = esDistribuidorVelsa || empresa.includes("VELSA")
-          ? `✓ Lead verificado (Empresa: ${empresa}, Creado: ${new Date(data.data.creadoEl).toLocaleDateString()})${origen ? ` · Origen: ${origen}` : ""} · Excepción Velsa activa.`
-          : `✓ Lead verificado (Empresa: ${empresa}, Creado: ${new Date(data.data.creadoEl).toLocaleDateString()})${origen ? ` · Origen: ${origen}` : ""}`;
+        const fechaCreacion = data.data.creadoEl ? new Date(data.data.creadoEl).toLocaleDateString() : "sin fecha";
+        const mensajeOk = `✓ Lead verificado en etapa VENTA SUBIDA (Empresa: ${empresa}, Creado: ${fechaCreacion})${origen ? ` · Origen: ${origen}` : ""}`;
         setAlert({
           tipo: "ok",
           msg: mensajeOk
@@ -1454,8 +1436,8 @@ export default function NuevaVenta() {
       return;
     }
 
-    // Validar que el idBitrix exista si está informado
-    if (accion === "CARGAR" && form.id_bitrix && form.id_bitrix.trim() !== "") {
+    // La venta final exige un ID existente cuya etapa actual sea VENTA SUBIDA.
+    if (accion === "CARGAR") {
       const esValido = await validarIdBitrix(form.id_bitrix);
       if (!esValido) {
         return;

@@ -4,7 +4,7 @@
  */
 
 import { useState } from 'react';
-import { MessageSquare, GitBranch, ChevronDown, Calendar } from 'lucide-react';
+import { MessageSquare, GitBranch, ChevronDown, Calendar, Circle, CheckCircle2, Loader2, Repeat2, Clock3 } from 'lucide-react';
 import {
   PrioridadBadge, TipoBadge, AreaChip, VencimientoBadge,
   Avatar, fmtFechaCorta, ESTADO_UI, EmpresaBadge, BarraProgreso,
@@ -22,12 +22,12 @@ const TRANSICIONES_RAPIDAS = {
   CANCELADA:   [{ a: 'PENDIENTE',  texto: 'Reactivar' }],
 };
 
-export default function TareaCard({ tarea, onAbrir, onCambiarEstado, yoId }) {
+export default function TareaCard({ tarea, onAbrir, onCambiarEstado, onCompletarRecurrente, yoId }) {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [ocupado, setOcupado] = useState(false);
 
-  const soyResponsable = tarea.responsable_id === yoId;
-  const soySolicitante = tarea.solicitante_id === yoId;
+  const soyResponsable = String(tarea.responsable_id) === String(yoId);
+  const soySolicitante = String(tarea.solicitante_id) === String(yoId);
 
   // Solo ofrecemos los atajos que este usuario realmente puede ejecutar.
   const opciones = (TRANSICIONES_RAPIDAS[tarea.estado] || []).filter(o => {
@@ -41,6 +41,13 @@ export default function TareaCard({ tarea, onAbrir, onCambiarEstado, yoId }) {
     setMenuAbierto(false);
     setOcupado(true);
     try { await onCambiarEstado(tarea.id, estado); }
+    finally { setOcupado(false); }
+  }
+
+  async function completar(e) {
+    e.stopPropagation();
+    setOcupado(true);
+    try { await onCompletarRecurrente(tarea); }
     finally { setOcupado(false); }
   }
 
@@ -62,11 +69,26 @@ export default function TareaCard({ tarea, onAbrir, onCambiarEstado, yoId }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 cursor-pointer" onClick={() => onAbrir(tarea.id)}>
           <div className="flex items-center gap-2 flex-wrap mb-1.5">
+            {tarea.recurrencia_id && (
+              <button onClick={completar} disabled={ocupado || cerrada}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-60"
+                title="Marcar el cuadre de hoy como completado">
+                {ocupado ? <Loader2 size={15} className="animate-spin" />
+                  : cerrada ? <CheckCircle2 size={15} /> : <Circle size={15} />}
+                {cerrada ? 'Completada' : 'Completar'}
+              </button>
+            )}
             <TipoBadge tipo={tarea.tipo} />
             <EmpresaBadge empresa={tarea.empresa} />
             <span className="text-[11px] font-mono text-slate-400">{tarea.codigo}</span>
             <PrioridadBadge prioridad={tarea.prioridad} />
             <VencimientoBadge tarea={tarea} />
+            {tarea.recurrencia_id && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-violet-600">
+                <Repeat2 size={11} /> Lun–Vie
+                {tarea.hora_limite && <><Clock3 size={11} className="ml-1" />{String(tarea.hora_limite).slice(0, 5)}</>}
+              </span>
+            )}
           </div>
 
           <h3 className={`font-semibold leading-snug transition-colors ${cerrada ? 'text-slate-500 line-through' : 'text-slate-800 group-hover:text-blue-700'}`}>

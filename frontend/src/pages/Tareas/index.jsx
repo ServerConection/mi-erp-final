@@ -36,7 +36,7 @@ export default function Tareas() {
   if (error)    return <ErrorBox error={error} />;
 
   const yo = catalogos.yo;
-  const puedeVerDashboard = yo.es_jefatura || yo.es_admin;
+  const puedeVerDashboard = yo.es_jefatura || yo.es_admin || yo.perfil === 'CAPACITACION_DE';
 
   const TABS = [
     { id: 'mis-tareas', label: 'Mis Tareas', icono: ClipboardList },

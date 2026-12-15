@@ -39,62 +39,43 @@ router.get('/origenes', verificarToken, async (req, res) => {
   }
 });
 
-// Validar ID Bitrix. Velsa permite cargar ventas aunque la etapa no sea "VENTA SUBIDA".
+// Valida el ID en la tabla global, sin filtrar por la empresa del usuario.
 router.get('/validar-venta/:idBitrix', verificarToken, async (req, res) => {
   try {
     const { idBitrix } = req.params;
-    const empresaUsuario = String(req.user?.empresa || '').trim().toUpperCase();
-    const esUsuarioVelsa = empresaUsuario === 'VELSA';
-
-    if (esUsuarioVelsa) {
-      return res.json({
-       success: true,
-       existe: true,
-       data: {
-         idBitrix,
-         empresa: empresaUsuario,
-         etapa: null,
-         source: null,
-         creadoEl: null,
-         permiteSinVentaSubida: true,
-         existeEnTabla: false
-       }
-      });
-    }
-
     const result = await pool.query(
       `SELECT bitrix_id, empresa, etapa, etapa_bitrix, source,
               created_at_ecuador, created_at
        FROM bitrix_webhook_leads
        WHERE bitrix_id::text = $1
-         AND UPPER(BTRIM(COALESCE(NULLIF(empresa, ''), 'NOVONET'))) = $2
-       ORDER BY created_at DESC NULLS LAST
-       LIMIT 1`,
-      [idBitrix, empresaUsuario || 'NOVONET']
+       ORDER BY created_at DESC NULLS LAST`,
+      [idBitrix]
     );
 
     if (result.rows.length === 0) {
       return res.json({
        success: false,
        existe: false,
-       error: `No existe un lead con ID Bitrix #${idBitrix} en etapa VENTA SUBIDA`
+       error: `El ID Bitrix #${idBitrix} no existe en bitrix_webhook_leads.`
       });
     }
 
-    const lead = result.rows[0];
-    const empresa = String(lead.empresa || '').trim().toUpperCase();
+    // El mismo número puede existir en más de una cuenta Bitrix. Como la
+    // validación ya no es por empresa, basta con que una coincidencia esté en
+    // VENTA SUBIDA.
+    const lead = result.rows.find(esEtapaVentaSubida) || result.rows[0];
     const etapa = lead.etapa_bitrix || lead.etapa;
-    const esVelsa = empresa.includes('VELSA');
     // `etapa` se persiste como slug (venta_subida) y `etapa_bitrix` como
     // nombre visible (VENTA SUBIDA). La validacion anterior comparaba el slug
     // literalmente con el nombre visible y rechazaba negocios validos.
     const esVentaSubida = esEtapaVentaSubida(lead);
 
-    if (!esVelsa && !esVentaSubida) {
+    if (!esVentaSubida) {
       return res.json({
        success: false,
-       existe: false,
-       error: `No existe un lead con ID Bitrix #${idBitrix} en etapa VENTA SUBIDA`
+       existe: true,
+       etapaValida: false,
+       error: `El ID Bitrix #${idBitrix} existe, pero no está en etapa VENTA SUBIDA.`
       });
     }
 
@@ -107,7 +88,7 @@ router.get('/validar-venta/:idBitrix', verificarToken, async (req, res) => {
        etapa,
        source: lead.source,
        creadoEl: lead.created_at_ecuador || lead.created_at,
-       permiteSinVentaSubida: esVelsa,
+       etapaValida: true,
        existeEnTabla: true
       }
     });

@@ -25,15 +25,18 @@ const BONOS = [[40, 40], [50, 60], [60, 80]];
 
 /** Desglose de lo que cobra un asesor (mismas reglas del backend). */
 function desglose(r, reglas) {
-  const asegurado = r.asegurado_aplicado ? (reglas?.asegurado || 550) : 0;
+  const asegurado = r.asegurado_aplicado ? Number(r.asegurado_monto ?? reglas?.asegurado ?? 550) : 0;
   const directa = Number(r.valor_comision_directa || 0);
   const pyme = Number(r.valor_pyme_bono || 0);
   const tabla = Math.max(0, Number(r.valor_disponible || 0) - asegurado - directa - pyme);
   return { asegurado, tabla, directa, pyme, bono: Number(r.bono_volumen || 0) };
 }
+// El asesor nuevo (NOVONET) tiene su propia meta: $300 desde 20 ventas.
+const metaDe = (r, reglas) => Number(r?.meta_asegurado || reglas?.meta || 35);
+const montoMeta = (r, reglas) => Number(r?.asegurado_monto || (r?.es_nuevo && metaDe(r, reglas) === 20 ? 300 : 0) || reglas?.asegurado || 550);
 function proximoHito(r, reglas) {
-  const meta = reglas?.meta || 35; const n = Number(r.ventas_tabla || 0); const v = Number(r.ventas_volumen || r.activas_regularizadas || 0);
-  if (n < meta) return { texto: `Le faltan ${meta - n} a tabla para el asegurado de ${dinero(reglas?.asegurado || 550)}`, tono: 'ambar' };
+  const meta = metaDe(r, reglas); const n = Number(r.ventas_tabla || 0); const v = Number(r.ventas_volumen || r.activas_regularizadas || 0);
+  if (n < meta) return { texto: `Le faltan ${meta - n} a tabla para el asegurado de ${dinero(montoMeta(r, reglas))}`, tono: 'ambar' };
   const sig = BONOS.find(([desde]) => v < desde);
   if (sig) return { texto: `Le faltan ${sig[0] - v} para el bono de ${dinero(sig[1])}`, tono: 'violeta' };
   return { texto: 'Alcanzó el bono máximo de volumen', tono: 'verde' };
@@ -97,7 +100,7 @@ function BarraMeta({ n, meta }) {
 const FILTROS = [
   { id: 'todos', txt: 'Todos', fn: () => true },
   { id: 'asegurado', txt: 'Con asegurado', fn: (r) => r.asegurado_aplicado },
-  { id: 'cerca', txt: 'Cerca del asegurado', fn: (r, m) => !r.asegurado_aplicado && Number(r.ventas_tabla || 0) >= m - 5 },
+  { id: 'cerca', txt: 'Cerca del asegurado', fn: (r, m) => !r.asegurado_aplicado && Number(r.ventas_tabla || 0) >= Number(r.meta_asegurado || m) - 5 },
   { id: 'pendientes', txt: 'Con por regularizar', fn: (r) => Number(r.activas_por_regularizar) > 0 },
   { id: 'alertas', txt: 'Con alertas', fn: (r) => Number(r.sin_valor) > 0 || Number(r.te_excedentes) > 0 || Number(r.no_vender) > 0 || Number(r.logins_revisar) > 0 },
 ];
@@ -151,7 +154,7 @@ function VentasAsesor({ r, empresa, mes, filtros }) {
         </tr>)}</tbody>
         <tfoot className="sticky bottom-0 bg-emerald-50"><tr><td colSpan={4} className="px-2 py-2 text-xs font-black text-emerald-800">Total a pagar · {det?.items?.filter((x) => x.regularizada).length || 0} regularizadas</td><td className="px-2 py-2 text-right text-xs font-black text-emerald-800">{dinero(det?.total_pagado)}</td></tr></tfoot>
       </table></div>}
-    <p className="mt-1 text-[10px] text-slate-400">En el asegurado, cada una de las primeras 35 ventas vale $550 / 35. Entre paréntesis: lo que cobraría si se regulariza.</p>
+    <p className="mt-1 text-[10px] text-slate-400">En el asegurado, cada una de las primeras 35 ventas vale $550 / 35 (asesor nuevo: 20 ventas, $300 / 20). Entre paréntesis: lo que cobraría si se regulariza.</p>
   </div>;
 }
 
@@ -166,13 +169,13 @@ function Detalle({ r, reglas, empresa, mes, filtros, onCerrar }) {
         <div className="rounded-xl bg-amber-50 p-3"><div className="text-2xl font-black text-amber-600">{r.activas_por_regularizar}</div><div className="text-[10px] font-bold uppercase text-amber-700">Por regularizar</div></div>
         <div className="rounded-xl bg-blue-50 p-3"><div className="text-2xl font-black text-blue-700">{r.ventas_tabla ?? 0}</div><div className="text-[10px] font-bold uppercase text-blue-700">A tabla</div></div>
       </div>
-      <div className="mt-4 rounded-xl border p-3"><div className="flex items-center gap-2 text-xs font-bold text-slate-600"><Target className="h-4 w-4 text-blue-600" />Meta del asegurado</div><div className="mt-2"><BarraMeta n={r.ventas_tabla} meta={reglas?.meta || 35} /></div><p className={`mt-2 text-xs font-semibold ${hito.tono === 'ambar' ? 'text-amber-700' : hito.tono === 'violeta' ? 'text-violet-700' : 'text-emerald-700'}`}>{hito.texto}</p></div>
+      <div className="mt-4 rounded-xl border p-3"><div className="flex items-center gap-2 text-xs font-bold text-slate-600"><Target className="h-4 w-4 text-blue-600" />Meta del asegurado</div><div className="mt-2"><BarraMeta n={r.ventas_tabla} meta={metaDe(r, reglas)} /></div><p className={`mt-2 text-xs font-semibold ${hito.tono === 'ambar' ? 'text-amber-700' : hito.tono === 'violeta' ? 'text-violet-700' : 'text-emerald-700'}`}>{hito.texto}</p></div>
       <h3 className="mt-5 text-xs font-black uppercase text-slate-500">Cómo se forma lo disponible</h3>
       <div className="mt-1">
-        {fila('Asegurado', d.asegurado, r.asegurado_aplicado ? `Llegó a ${reglas?.meta || 35} · ref. ${dinero(r.asegurado_por_venta)} por venta (${dinero(reglas?.asegurado || 550)} / ${r.ventas_total_tramo} ventas)` : `Llegó a ${reglas?.meta || 35} ventas a tabla`, 'text-emerald-700')}
-        {fila(r.asegurado_aplicado ? 'Comisión desde la venta 36' : 'Comisión por ventas a tabla', d.tabla, r.asegurado_aplicado ? `Tramo ${r.tramo}` : 'Tabla “hasta 40” por venta')}
+        {fila('Asegurado', d.asegurado, `${r.es_nuevo && metaDe(r, reglas) === 20 ? 'Asesor nuevo · ' : ''}Llegó a ${metaDe(r, reglas)} · ref. ${dinero(r.asegurado_por_venta)} por venta (${dinero(montoMeta(r, reglas))} / ${r.ventas_total_tramo} ventas)`, 'text-emerald-700')}
+        {fila(r.asegurado_aplicado ? `Comisión desde la venta ${metaDe(r, reglas) + 1}` : 'Comisión por ventas a tabla', d.tabla, r.asegurado_aplicado ? `Tramo ${r.tramo}` : 'Tabla “hasta 40” por venta')}
         {fila('Planes de comisión', d.directa, 'No cuentan para el asegurado')}
-        {fila('PYME como bono', d.pyme, `Llegó a 35 sin PYME · cuentan para el tramo (total ${r.ventas_total_tramo ?? r.ventas_tabla})`)}
+        {fila('PYME como bono', d.pyme, `Llegó a ${metaDe(r, reglas)} sin PYME · cuentan para el tramo (total ${r.ventas_total_tramo ?? r.ventas_tabla})`)}
         <div className="flex justify-between py-3 text-base font-black text-emerald-700"><span>Disponible</span><span>{dinero(r.valor_disponible)}</span></div>
         {fila('Bono al volumen (aparte, va en el rol)', d.bono, `${r.ventas_volumen ?? r.activas_regularizadas} ventas que cuentan`, 'text-violet-700')}
         {Number(r.valor_total) > Number(r.valor_disponible) && <p className="mt-1 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Si regulariza sus {r.activas_por_regularizar} pendientes llegaría a <b>{dinero(r.valor_total)}</b>.</p>}
@@ -325,7 +328,7 @@ export default function Comisiones() {
             <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatearFechaTelcos(r.ultima_fecha_activacion)}</td>
             <td className="px-4 py-3 text-center font-bold text-amber-600">{r.activas_por_regularizar}</td>
             <td className="px-4 py-3 text-center font-bold text-emerald-600">{r.activas_regularizadas}</td>
-            <td className="px-4 py-3"><div className="flex flex-col items-center gap-1"><BarraMeta n={r.ventas_tabla} meta={meta} /><div className="flex flex-wrap justify-center gap-1">{r.asegurado_aplicado && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-700">ASEGURADO</span>}{Number(r.bono_volumen) > 0 && <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-black text-violet-700">BONO {dinero(r.bono_volumen)}</span>}{(Number(r.sin_valor) > 0 || Number(r.te_excedentes) > 0 || Number(r.logins_revisar) > 0) && <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-black text-red-700">REVISAR</span>}</div></div></td>
+            <td className="px-4 py-3"><div className="flex flex-col items-center gap-1"><BarraMeta n={r.ventas_tabla} meta={metaDe(r, reglas)} /><div className="flex flex-wrap justify-center gap-1">{r.asegurado_aplicado && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-700">ASEGURADO</span>}{Number(r.bono_volumen) > 0 && <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-black text-violet-700">BONO {dinero(r.bono_volumen)}</span>}{(Number(r.sin_valor) > 0 || Number(r.te_excedentes) > 0 || Number(r.logins_revisar) > 0) && <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-black text-red-700">REVISAR</span>}</div></div></td>
             <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-600">{dinero(r.valor_total)}</td>
             <td className="whitespace-nowrap px-4 py-3 text-right"><span className="rounded-lg bg-emerald-50 px-2 py-1 font-black text-emerald-700">{dinero(r.valor_disponible)}</span></td>
           </tr>)}

@@ -19,9 +19,12 @@ const nombreCorto = (nombre) => {
 };
 const META = 35;
 const BONOS = [[40, 40], [50, 60], [60, 80]];
+// El asesor nuevo (NOVONET) tiene su propia meta: $300 desde 20 ventas.
+const metaDe = (a) => Number(a?.meta_asegurado || META);
 const hitoAsesor = (a) => {
+  const meta = metaDe(a);
   const n = Number(a.ventas_tabla || 0); const v = Number(a.ventas_volumen ?? a.activas_regularizadas ?? 0);
-  if (n < META) return { texto: `Te faltan ${META - n} ventas para el asegurado de $550`, pct: Math.round((n / META) * 100), tono: 'ambar', meta: META, actual: n };
+  if (n < meta) return { texto: `Te faltan ${meta - n} ventas para el asegurado de $${meta === 20 ? 300 : 550}`, pct: Math.round((n / meta) * 100), tono: 'ambar', meta, actual: n };
   const sig = BONOS.find(([desde]) => v < desde);
   if (sig) return { texto: `¡Asegurado ganado! Te faltan ${sig[0] - v} para el bono de ${dinero(sig[1])}`, pct: Math.round((v / sig[0]) * 100), tono: 'violeta', meta: sig[0], actual: v };
   return { texto: '¡Asegurado y bono máximo de volumen logrados!', pct: 100, tono: 'verde', meta: v, actual: v };
@@ -29,7 +32,7 @@ const hitoAsesor = (a) => {
 const FILTROS = [
   { id: 'todos', txt: 'Todos', fn: () => true },
   { id: 'asegurado', txt: 'Con asegurado', fn: (a) => a.asegurado_aplicado },
-  { id: 'cerca', txt: 'Cerca del asegurado', fn: (a) => !a.asegurado_aplicado && Number(a.ventas_tabla || 0) >= META - 5 },
+  { id: 'cerca', txt: 'Cerca del asegurado', fn: (a) => !a.asegurado_aplicado && Number(a.ventas_tabla || 0) >= metaDe(a) - 5 },
   { id: 'pendientes', txt: 'Con por regularizar', fn: (a) => Number(a.activas_por_regularizar) > 0 },
   { id: 'alertas', txt: 'Con alertas', fn: (a) => Number(a.sin_valor) > 0 || Number(a.te_excedentes) > 0 },
 ];
@@ -44,10 +47,10 @@ const NOMBRE_MES = (mes) => { const [y, m] = mes.split('-').map(Number); const t
 const fechasPago = (mes) => {
   const [y, m] = mes.split('-').map(Number);
   const siguiente = new Date(y, m, 1);
-  const fechaRetiro = new Date(siguiente.getFullYear(), siguiente.getMonth(), 8);
+  const fechaRetiro = new Date(siguiente.getFullYear(), siguiente.getMonth(), 5);
   const fecha = (dia) => new Date(siguiente.getFullYear(), siguiente.getMonth(), dia).toLocaleDateString('es-EC', { day: 'numeric', month: 'long' });
   return {
-    asegurado: fecha(5), anticipo: fecha(8), restante: fecha(15), fechaRetiro,
+    asegurado: fecha(5), anticipo: fecha(5), restante: fecha(15), fechaRetiro,
     retiroCorto: fechaRetiro.toLocaleDateString('es-EC', { day: 'numeric', month: 'short' }).replace('.', ''),
     mesPeriodo: NOMBRE_MES(mes).replace(/ de \d{4}$/, '').toLowerCase(),
     mesPago: siguiente.toLocaleDateString('es-EC', { month: 'long' }).toLowerCase(),
@@ -75,8 +78,8 @@ function CelularBilletera({ a, mes, empresa }) {
   const puedeRetirar = Number(a.valor_disponible || 0) > 0 && new Date() >= pagos.fechaRetiro;
   const tieneSoloPendientes = Number(a.valor_disponible || 0) === 0 && enCamino > 0;
   const todoLiberado = pct === 100 && enCamino === 0;
-  // El asegurado ($550) se paga aparte; el 40% / 60% es solo sobre la comisión que va encima.
-  const montoAsegurado = a.asegurado_total_aplicado ? 550 : 0;
+  // El asegurado se paga aparte; el 40% / 60% es solo sobre la comisión que va encima.
+  const montoAsegurado = a.asegurado_total_aplicado ? Number(a.asegurado_total_monto ?? 550) : 0;
   const totalComision = Math.max(0, Number(a.valor_total || 0) - montoAsegurado);
   const pagosComision = totalComision > 0 ? { anticipo: totalComision * 0.4, restante: totalComision * 0.6 } : null;
   return <div className="relative mx-auto w-full max-w-[360px] overflow-hidden rounded-[2.5rem] border-[9px] border-slate-950 bg-[#f4f7fb] shadow-[0_24px_60px_-24px_rgba(15,23,42,.5)]">
@@ -101,7 +104,7 @@ function CelularBilletera({ a, mes, empresa }) {
       </div>; })()}
       <div className="mt-5 flex items-center justify-between"><p className="text-xs font-black text-slate-800">Resumen del mes</p><span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{NOMBRE_MES(mes)}</span></div>
       <div className="mt-2 space-y-2 text-xs">
-        {a.asegurado_aplicado && <div className="flex items-center justify-between rounded-2xl bg-white p-3 shadow-sm"><span className="flex items-center gap-2 font-semibold text-slate-600"><span className="rounded-full bg-amber-100 p-1.5 text-amber-600"><Trophy className="h-3.5 w-3.5" /></span>Asegurado ganado</span><b className="text-emerald-600">{dinero(550)}</b></div>}
+        {a.asegurado_aplicado && <div className="flex items-center justify-between rounded-2xl bg-white p-3 shadow-sm"><span className="flex items-center gap-2 font-semibold text-slate-600"><span className="rounded-full bg-amber-100 p-1.5 text-amber-600"><Trophy className="h-3.5 w-3.5" /></span>Asegurado ganado</span><b className="text-emerald-600">{dinero(a.asegurado_monto ?? 550)}</b></div>}
         {Number(a.bono_volumen) > 0 && <div className="flex items-center justify-between rounded-2xl bg-white p-3 shadow-sm"><span className="flex items-center gap-2 font-semibold text-slate-600"><span className="rounded-full bg-violet-100 p-1.5 text-violet-600"><Trophy className="h-3.5 w-3.5" /></span>Bono al volumen</span><b className="text-violet-600">+{dinero(a.bono_volumen)}</b></div>}
         <div className="flex items-center justify-between rounded-2xl bg-white p-3 shadow-sm"><span className="flex items-center gap-2 font-semibold text-slate-600"><span className="rounded-full bg-emerald-100 p-1.5 text-emerald-600"><Check className="h-3.5 w-3.5" /></span>{cantidadTexto(a.activas_regularizadas, 'regularizada')}</span><b className="text-emerald-600">+{dinero(a.valor_disponible)}</b></div>
         <div className="flex items-center justify-between rounded-2xl bg-white p-3 shadow-sm"><span className="flex items-center gap-2 font-semibold text-slate-600"><span className="rounded-full bg-amber-100 p-1.5 text-amber-600"><Clock3 className="h-3.5 w-3.5" /></span>{cantidadTexto(a.activas_por_regularizar, 'por regularizar', 'por regularizar')}</span><b className="text-amber-600">{dinero(enCamino)}</b></div>
@@ -110,7 +113,7 @@ function CelularBilletera({ a, mes, empresa }) {
     {mostrarRetiro && <div className="absolute inset-0 z-20 flex items-end bg-slate-950/55 p-3 backdrop-blur-sm"><div className="w-full rounded-[1.75rem] bg-white p-5 shadow-2xl">
       <span className="inline-flex rounded-2xl bg-blue-100 p-3 text-blue-700"><CalendarDays className="h-5 w-5" /></span>
       <h3 className="mt-4 text-lg font-black text-slate-900">Fechas de retiro de {pagos.mesPago}</h3><p className="mt-1 text-xs leading-5 text-slate-500">Los pagos de {pagos.mesPeriodo} estarán disponibles en estas fechas.</p>
-      <div className="relative mt-5 space-y-5 pl-8 text-xs before:absolute before:bottom-3 before:left-[7px] before:top-3 before:w-0.5 before:bg-blue-200">{[[pagos.asegurado, 'Pago del asegurado', montoAsegurado || null], [pagos.anticipo, 'Pago del 40% de la comisión', pagosComision?.anticipo], [pagos.restante, 'Pago del 60% restante', pagosComision?.restante]].map(([fecha, descripcion, monto]) => <div key={fecha} className="relative"><span className="absolute -left-8 top-1 h-3.5 w-3.5 rounded-full border-[3px] border-blue-600 bg-white" /><div className="flex items-start justify-between gap-3"><div><b className="text-sm text-slate-900">{fecha}</b><p className="mt-0.5 text-slate-500">{descripcion}</p></div>{monto != null && <b className="shrink-0 text-sm text-slate-900">{dinero(monto)}</b>}</div></div>)}</div>
+      <div className="relative mt-5 space-y-5 pl-8 text-xs before:absolute before:bottom-3 before:left-[7px] before:top-3 before:w-0.5 before:bg-blue-200">{[[pagos.asegurado, 'Pago del asegurado', montoAsegurado || null], [pagos.anticipo, 'Pago del 40% de la comisión', pagosComision?.anticipo], [pagos.restante, 'Pago del 60% restante', pagosComision?.restante]].map(([fecha, descripcion, monto]) => <div key={descripcion} className="relative"><span className="absolute -left-8 top-1 h-3.5 w-3.5 rounded-full border-[3px] border-blue-600 bg-white" /><div className="flex items-start justify-between gap-3"><div><b className="text-sm text-slate-900">{fecha}</b><p className="mt-0.5 text-slate-500">{descripcion}</p></div>{monto != null && <b className="shrink-0 text-sm text-slate-900">{dinero(monto)}</b>}</div></div>)}</div>
       <div className="mt-4 flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-[10px] font-semibold leading-4 text-amber-800"><LockKeyhole className="h-4 w-4 shrink-0" />Esta vista es informativa. No realiza movimientos de dinero.</div><button type="button" onClick={() => setMostrarRetiro(false)} className="mt-4 w-full rounded-xl bg-slate-950 py-3 text-xs font-black text-white">Entendido</button>
     </div></div>}
   </div>;

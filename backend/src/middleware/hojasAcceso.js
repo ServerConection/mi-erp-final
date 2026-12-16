@@ -127,9 +127,31 @@ const exigeNivel = (minimo) => async (req, res, next) => {
   }
 };
 
+/**
+ * Descargar el archivo a Excel: ni asesores ni supervisores, aunque el archivo
+ * sea suyo. En la tabla usuarios los asesores tienen perfil USUARIO (no
+ * 'ASESOR'), por eso no alcanzaba con el middleware noAsesor.
+ * OJO: la misma regla está en useHojas.js (frontend) para ocultar los botones.
+ */
+const perfilPuedeDescargar = (perfil) => {
+  const p = String(perfil || '').trim().toUpperCase();
+  return p !== '' && !/^(ASESOR|USUARIO|SUPERVISOR)/.test(p);
+};
+
+const puedeDescargarHoja = (req, res, next) => {
+  if (!perfilPuedeDescargar(req.user?.perfil)) {
+    return res.status(403).json({
+      success: false,
+      error: 'Tu perfil no tiene permiso para descargar archivos compartidos.'
+    });
+  }
+  next();
+};
+
 module.exports = {
   accesoHojas,
   puedeCrearHoja,
+  puedeDescargarHoja,
   exigeNivel,
   resolverAcceso,
   alcanza,

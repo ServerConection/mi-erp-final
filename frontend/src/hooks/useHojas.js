@@ -186,3 +186,11 @@ export function descargar(blob, nombre) {
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+/** Ni asesores (perfil USUARIO) ni supervisores descargan. El servidor aplica la misma regla. */
+export function perfilPuedeDescargar() {
+  try {
+    const p = String(JSON.parse(localStorage.getItem('userProfile') || '{}')?.perfil || '').trim().toUpperCase();
+    return p !== '' && !/^(ASESOR|USUARIO|SUPERVISOR)/.test(p);
+  } catch { return false; }
+}

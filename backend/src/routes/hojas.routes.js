@@ -14,8 +14,8 @@ const express = require('express');
 const multer  = require('multer');
 const router  = express.Router();
 
-const { verificarToken, noAsesor } = require('../middleware/auth');
-const { accesoHojas, puedeCrearHoja, exigeNivel } = require('../middleware/hojasAcceso');
+const { verificarToken } = require('../middleware/auth');
+const { accesoHojas, puedeCrearHoja, puedeDescargarHoja, exigeNivel } = require('../middleware/hojasAcceso');
 
 const hojas = require('../controllers/hojas.controller');
 const datos = require('../controllers/hojasDatos.controller');
@@ -38,7 +38,11 @@ router.use(verificarToken, accesoHojas);
 // Express lo toma como si "filtros" o "auditoria" fueran el id de una hoja.
 router.get('/usuarios',  hojas.usuariosDisponibles);
 router.get('/filtros',   hojas.opcionesFiltro);
-router.get('/auditoria', hojas.auditoria);
+// La auditoría en CSV trae los valores de las celdas: misma regla que el Excel.
+// Verla en pantalla sigue permitido.
+router.get('/auditoria', (req, res, next) => (
+  req.query.formato === 'csv' ? puedeDescargarHoja(req, res, next) : next()
+), hojas.auditoria);
 
 // ── Hojas ─────────────────────────────────────────────────────────────────────
 router.get   ('/',        hojas.listar);
@@ -64,10 +68,10 @@ router.put   ('/:hojaId/celdas',         exigeNivel('EDITOR'), datos.guardarCeld
 
 // ── Excel e historial ─────────────────────────────────────────────────────────
 // Descargar saca la base completa del ERP a un Excel que ya vive fuera de
-// nuestro control. Un asesor puede LEER y EDITAR lo que le compartieron, pero
+// nuestro control. Asesores y supervisores pueden LEER y EDITAR, pero
 // no llevarse el archivo entero. El bloqueo va en el servidor, no escondiendo
 // el botón: esconderlo solo evita el clic, no la petición.
-router.get ('/:hojaId/exportar',  noAsesor, exigeNivel('LECTOR'), datos.exportar);
+router.get ('/:hojaId/exportar',  puedeDescargarHoja, exigeNivel('LECTOR'), datos.exportar);
 router.post('/:hojaId/importar',  exigeNivel('EDITOR'), subida.single('archivo'), datos.importar);
 router.get ('/:hojaId/historial', exigeNivel('LECTOR'), datos.historial);
 

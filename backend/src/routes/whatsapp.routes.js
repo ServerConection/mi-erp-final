@@ -23,6 +23,7 @@ const statsCtrl    = require('../controllers/wa_stats.controller');
 const presentationCtrl = require('../controllers/wa_presentations.controller');
 const atcConfigCtrl = require('../controllers/wa_atc_config.controller');
 const usoCtrl       = require('../controllers/wa_uso.controller');
+const tableroCtrl   = require('../controllers/wa_tablero.controller');
 
 // Upload de archivos multimedia
 const uploadsDir = process.env.WA_UPLOADS_DIR || path.join(__dirname, '../../wa_uploads');
@@ -41,6 +42,9 @@ router.use(verificarToken);
 router.get ('/uso/reporte', usoCtrl.reporte);
 router.post('/uso/acceso',  usoCtrl.registrarAcceso);
 router.post('/uso/accion',  usoCtrl.registrarAccion);
+
+// Mi Tablero WaBot: mensajes de chat por asesor y por hora.
+router.get ('/tablero',     tableroCtrl.tablero);
 
 // ── LÍNEAS ────────────────────────────────────────────────────
 // OJO: /lines/dashboard va ANTES de /lines/:id, si no Express lo captura como id

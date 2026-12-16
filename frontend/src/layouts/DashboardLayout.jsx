@@ -385,21 +385,21 @@ const ALL_MENU_ITEMS = [
   // ── Indicadores ──────────────────────────────────────────────────────────
   { name: "Indicadores", path: null, icon: "📊", isGroup: true, groupId: "indicadores" },
   { name: "Indicadores NOVONET",        path: "/indicadores",              icon: "📊", permiso: "Indicadores",      isChild: true, group: "indicadores" },
-  { name: "🔬 Reporte Detalle NOVONET", path: "/reporte-detalle-novonet",  icon: "🔬", permiso: "Indicadores",      isChild: true, group: "indicadores" },
+  { name: " Reporte Detalle NOVONET", path: "/reporte-detalle-novonet",  icon: "🔬", permiso: "Indicadores",      isChild: true, group: "indicadores" },
   { name: "Comparativa Sup.",           path: "/comparativa-supervisores", icon: "📈", permiso: "Indicadores",      isChild: true, group: "indicadores" },
   { name: "Indicadores VELSA",          path: "/indicadores-velsa",        icon: "📊", permiso: "IndicadoresVelsa", isChild: true, group: "indicadores" },
-  { name: "🔬 Reporte Detalle VELSA",   path: "/reporte-detalle-velsa",    icon: "🔬", permiso: "IndicadoresVelsa", isChild: true, group: "indicadores" },
+  { name: " Reporte Detalle VELSA",   path: "/reporte-detalle-velsa",    icon: "🔬", permiso: "IndicadoresVelsa", isChild: true, group: "indicadores" },
   { name: 'Indicadores Semillero', path: '/indicadores-semillero', icon: '🌱', isChild: true, group: 'indicadores' },
-  { name: "🔬 Reporte Detalle SEMILLERO", path: "/reporte-detalle-semillero", icon: "🔬", permiso: "Indicadores", isChild: true, group: "indicadores" },
+  { name: " Reporte Detalle SEMILLERO", path: "/reporte-detalle-semillero", icon: "🔬", permiso: "Indicadores", isChild: true, group: "indicadores" },
   { name: "Indicadores VENTAENLINEA", path: "/indicadores-ventaenlinea", icon: "🛒", accessCheck: accesoVentaenlinea, isChild: true, group: "indicadores" },
-  { name: "🔬 Reporte Detalle VENTAENLINEA", path: "/reporte-detalle-ventaenlinea", icon: "🔬", accessCheck: accesoVentaenlinea, isChild: true, group: "indicadores" },
+  { name: " Reporte Detalle VENTAENLINEA", path: "/reporte-detalle-ventaenlinea", icon: "🔬", accessCheck: accesoVentaenlinea, isChild: true, group: "indicadores" },
 
   // BitrixLive: todos los perfiles EXCEPTO ASESOR y CONSULTOR (acceso frecuente → fuera de grupo)
-  { name: "🟢 Bitrix Live",     path: "/bitrix-live",  icon: "🟢",
+  { name: " Bitrix Live",     path: "/bitrix-live",  icon: "🟢",
     accessCheck: (p, _e, usuario) => esJasimbana(usuario) || (p !== 'ASESOR' && p !== 'CONSULTOR') },
 
   // Mis negociaciones (deals Bitrix): solo administradores.
-  { name: "🤝 Mis negociaciones", path: "/mis-negociaciones", icon: "🤝", accessCheck: (p) => isAdmin(p) },
+  { name: " Mis negociaciones", path: "/mis-negociaciones", icon: "🤝", accessCheck: (p) => isAdmin(p) },
 
   // ── Vista Asesor ─────────────────────────────────────────────────────────
   { name: "Vista Asesor", path: null, icon: "👤", isGroup: true, groupId: "vista-asesor" },
@@ -424,11 +424,11 @@ const ALL_MENU_ITEMS = [
   // ── Ventas ───────────────────────────────────────────────────────────────
   { name: "Ventas", path: null, icon: "📝", isGroup: true, groupId: "ventas" },
   { name: "Ventas Formulario", path: "/ventas",      icon: "📝", permiso: "VentasFormulario", isChild: true, group: "ventas" },
-  { name: "🆕 Ingresar Venta", path: "/nueva-venta",  icon: "💼",
+  { name: " Ingresar Venta", path: "/nueva-venta",  icon: "💼",
     accessCheck: (p) => p !== 'ASESOR' && p !== 'CONSULTOR', isChild: true, group: "ventas" },
-  { name: "📋 Mis ventas pendientes", path: "/mis-ventas-pendientes", icon: "📋",
+  { name: " Mis ventas pendientes", path: "/mis-ventas-pendientes", icon: "📋",
     accessCheck: (p) => p !== 'CONSULTOR', isChild: true, group: "ventas" },
-  { name: "📊 Catálogo de planes", path: "/catalogo-planes", icon: "📊",
+  { name: " Catálogo de planes", path: "/catalogo-planes", icon: "📊",
     accessCheck: (p) => p !== 'ASESOR' && p !== 'CONSULTOR', isChild: true, group: "ventas" },
 
   // ── Backoffice ───────────────────────────────────────────────────────────
@@ -437,7 +437,7 @@ const ALL_MENU_ITEMS = [
   // están como 'USUARIO' (no 'ASESOR'), los 93 vendedores veían este menú.
   // Debe coincidir con PERFILES_BACKOFFICE de backend/src/routes/backoffice.routes.js.
   { name: "Backoffice", path: null, icon: "🔍", isGroup: true, groupId: "backoffice" },
-  { name: "🖥️ Core Backoffice", path: "/vista-backoffice", icon: "🖥️",
+  { name: " Core Backoffice", path: "/vista-backoffice", icon: "🖥️",
     accessCheck: (p) => ['ADMINISTRADOR', 'ATC'].includes(p),
     isChild: true, group: "backoffice" },
 
@@ -499,14 +499,15 @@ const ALL_MENU_ITEMS = [
 
   // ── Broadcast por canal — acceso según empresa + perfil ─────────────────
   { name: "Broadcast", path: null, icon: "📡", isGroup: true, groupId: "broadcast" },
-  { name: "📡 Broadcast NOVONET", path: "/broadcast-novonet", icon: "📡",
+  { name: " Broadcast NOVONET", path: "/broadcast-novonet", icon: "📡",
     accessCheck: (p, e) => forEmpresa(p, e, 'NOVONET'), isChild: true, group: "broadcast" },
-  { name: "📡 Broadcast VELSA",   path: "/broadcast-velsa",   icon: "📡",
+  { name: " Broadcast VELSA",   path: "/broadcast-velsa",   icon: "📡",
     accessCheck: (p, e) => forEmpresa(p, e, 'VELSA'), isChild: true, group: "broadcast" },
 
   // ── WaBot Masivos (grupo colapsable) ───────────────────────────────────────
   { name: "WaBot Masivos",  path: null, icon: "🤖", isGroup: true, groupId: "wabot",
     accessCheck: (p) => p !== 'CONSULTOR' },
+  { name: "Mi Tablero WaBot", path: "/whatsapp/mi-tablero", icon: "📊", isChild: true, group: "wabot", accessCheck: (p) => p !== 'CONSULTOR' },
   { name: "Líneas",      path: "/whatsapp/lineas",    icon: "📱", isChild: true, group: "wabot", accessCheck: (p) => p !== 'CONSULTOR' },
   { name: "Inbox",       path: "/whatsapp/inbox",     icon: "💬", isChild: true, group: "wabot", accessCheck: (p) => p !== 'CONSULTOR' },
   { name: "Campañas",    path: "/whatsapp/campanas",  icon: "📣", isChild: true, group: "wabot", accessCheck: (p) => p !== 'CONSULTOR' },
@@ -536,18 +537,18 @@ const ALL_MENU_ITEMS = [
   // ── Archivos compartidos (planillas colaborativas) ──────────────────────────
   // Visible para todos menos CONSULTOR: quien no tenga archivos compartidos
   // simplemente verá la lista vacía, y en cuanto le compartan uno aparece solo.
-  { name: "📗 Archivos Compartidos", path: "/archivos-compartidos", icon: "📗",
+  { name: " Archivos Compartidos", path: "/archivos-compartidos", icon: "📗",
     accessCheck: (p) => p !== 'CONSULTOR' },
 
   // ── Soporte Desarrollo (mesa de ayuda) ─────────────────────────────────────
-  { name: "🛟 Soporte Desarrollo", path: RUTA_SOPORTE, icon: "🛟", accessCheck: () => true },
+  { name: " Soporte Desarrollo", path: RUTA_SOPORTE, icon: "🛟", accessCheck: () => true },
 
   // ── Carpeta Compartida (manuales y documentos) ─────────────────────────────
   // Todos la ven y descargan; solo ADMINISTRADOR sube (lo valida el backend).
-  { name: "📁 Carpeta Compartida", path: RUTA_CARPETA_COMPARTIDA, icon: "📁", accessCheck: () => true },
+  { name: " Carpeta Compartida", path: RUTA_CARPETA_COMPARTIDA, icon: "📁", accessCheck: () => true },
 
   // ── Asistente de datos del ERP ──────────────────────────────────────────────
-  { name: "🧠 Asistente ERP", path: "/asistente", icon: "🧠", accessCheck: (p) => p !== 'CONSULTOR' },
+  { name: " Asistente ERP", path: "/asistente", icon: "🧠", accessCheck: (p) => p !== 'CONSULTOR' },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────

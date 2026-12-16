@@ -10,7 +10,6 @@ const {
 
 const { verificarToken } = require('../middleware/auth');
 const pool = require('../config/db');
-const { esEtapaVentaSubida } = require('../shared/bitrixEtapas');
 
 // Sync manual — sí requiere auth (acción que modifica datos)
 router.post('/sync',        verificarToken, triggerSync);
@@ -48,7 +47,8 @@ router.get('/validar-venta/:idBitrix', verificarToken, async (req, res) => {
               created_at_ecuador, created_at
        FROM bitrix_webhook_leads
        WHERE bitrix_id::text = $1
-       ORDER BY created_at DESC NULLS LAST`,
+       ORDER BY created_at DESC NULLS LAST
+       LIMIT 1`,
       [idBitrix]
     );
 
@@ -60,24 +60,8 @@ router.get('/validar-venta/:idBitrix', verificarToken, async (req, res) => {
       });
     }
 
-    // El mismo número puede existir en más de una cuenta Bitrix. Como la
-    // validación ya no es por empresa, basta con que una coincidencia esté en
-    // VENTA SUBIDA.
-    const lead = result.rows.find(esEtapaVentaSubida) || result.rows[0];
+    const lead = result.rows[0];
     const etapa = lead.etapa_bitrix || lead.etapa;
-    // `etapa` se persiste como slug (venta_subida) y `etapa_bitrix` como
-    // nombre visible (VENTA SUBIDA). La validacion anterior comparaba el slug
-    // literalmente con el nombre visible y rechazaba negocios validos.
-    const esVentaSubida = esEtapaVentaSubida(lead);
-
-    if (!esVentaSubida) {
-      return res.json({
-       success: false,
-       existe: true,
-       etapaValida: false,
-       error: `El ID Bitrix #${idBitrix} existe, pero no está en etapa VENTA SUBIDA.`
-      });
-    }
 
     res.json({
       success: true,
@@ -88,7 +72,6 @@ router.get('/validar-venta/:idBitrix', verificarToken, async (req, res) => {
        etapa,
        source: lead.source,
        creadoEl: lead.created_at_ecuador || lead.created_at,
-       etapaValida: true,
        existeEnTabla: true
       }
     });

@@ -334,6 +334,10 @@ const PERMISOS_CORPORATIVOS = new Set([
 const tienePermisoCorporativo = (perfil, permiso) =>
   ['ADMINISTRADOR', 'DATOS'].includes(String(perfil || '').trim().toUpperCase())
   && PERMISOS_CORPORATIVOS.has(permiso);
+const esPerfilGerencia = (perfil = '') => {
+  const valor = String(perfil).trim().toUpperCase();
+  return valor === 'GERENCIA' || valor === 'GERENTE' || /^GEREN(?:CIA|TE)[ _-]/.test(valor);
+};
 const isAnalGer   = (p)    => p === 'ANALISTA' || p === 'GERENCIA' || isPerfilDatos(p);
 const forEmpresa  = (p, e, emp) => isAdmin(p) || isPerfilDatos(p) || (isAnalGer(p) && e === emp);
 const esEmpresaVentaenlinea = (empresa = '') => empresa.replace(/[^A-Z0-9]/g, '') === 'VENTAENLINEA';
@@ -711,6 +715,10 @@ export default function DashboardLayout() {
       return;
     }
 
+    // Redes Agencia es visible para todas las variantes de GERENCIA/GERENTE,
+    // incluso durante una sesión iniciada antes de actualizar los permisos.
+    if (itemActual.path === '/redes-agencia' && esPerfilGerencia(p)) return;
+
     if (itemActual.accessCheck) {
       if (!itemActual.accessCheck(p, e, user?.usuario || user?.username)) navigate('/');
     } else if (itemActual.permiso) {
@@ -773,6 +781,7 @@ export default function DashboardLayout() {
       const e = (user?.empresa || '').toUpperCase();
       return item.accessCheck(p, e, user?.usuario || user?.username);
     }
+    if (item.path === '/redes-agencia' && esPerfilGerencia(perfil)) return true;
     if (tienePermisoCorporativo(perfil, item.permiso)) return true;
     return !item.permiso || permisos.includes(item.permiso);
   };

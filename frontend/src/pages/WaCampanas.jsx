@@ -18,6 +18,13 @@ const authH = (json = true) => {
   if (json) h["Content-Type"] = "application/json";
   return h;
 };
+const usuarioActual = () => {
+  try { return JSON.parse(localStorage.getItem("userProfile") || "{}"); } catch { return {}; }
+};
+const esAdministrador = () => String(usuarioActual().perfil || "").trim().toUpperCase() === "ADMINISTRADOR";
+const fechaAuditoria = (value) => value ? new Intl.DateTimeFormat("es-EC", {
+  timeZone: "America/Guayaquil", dateStyle: "short", timeStyle: "medium",
+}).format(new Date(value)) : "—";
 
 const STATUS_BADGE = {
   draft:     "bg-slate-100 text-slate-500",
@@ -45,10 +52,11 @@ const RCPT_BADGE = {
   delivered: "bg-green-100 text-green-700",
   read:      "bg-emerald-100 text-emerald-700",
   failed:    "bg-red-100 text-red-500",
+  skipped:   "bg-amber-100 text-amber-700",
 };
 const RCPT_LABEL = {
   pending: "Pendiente", sending: "Enviando", sent: "Enviado",
-  delivered: "Entregado", read: "Leído", failed: "Fallido",
+  delivered: "Entregado", read: "Leído", failed: "Fallido", skipped: "Saltado",
 };
 
 // Días de la semana para el picker de horario de envío. Se muestran en
@@ -92,6 +100,9 @@ export default function WaCampanas() {
   const [variants, setVariants]     = useState([{ label: "Variante 1", message_text: "" }]);
   const [saving, setSaving]         = useState(false);
   const [detail, setDetail]         = useState(null); // campaign con variantes
+  const [audit, setAudit]           = useState(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const PUEDE_AUDITAR = esAdministrador();
   const [search, setSearch]         = useState("");
   const [creationDates, setCreationDates] = useState({ desde: "", hasta: "" });
   const [uploadingIdx, setUploadingIdx] = useState(null); // índice de variante subiendo imagen
@@ -330,6 +341,20 @@ export default function WaCampanas() {
     });
   };
 
+  const openAudit = async (camp) => {
+    setAuditLoading(true);
+    try {
+      const r = await fetch(`${API}/campaigns/${camp.id}/audit`, { headers: authH(false) });
+      const d = await r.json();
+      if (!r.ok || !d.success) throw new Error(d.error || "No se pudo cargar la auditoría");
+      setAudit(d.data);
+    } catch (e) {
+      alert(e.message || "No se pudo cargar la auditoría");
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
   const filtered = (Array.isArray(campaigns) ? campaigns : []).filter(c =>
     (c.name || "").toLowerCase().includes(search.toLowerCase()) && matchesCreationDate(c.created_at, creationDates)
   );
@@ -408,6 +433,13 @@ export default function WaCampanas() {
                     className="text-xs border border-slate-200 hover:border-blue-300 hover:text-blue-500 px-3 py-1.5 rounded-lg transition-colors">
                     Ver
                   </button>
+                  {PUEDE_AUDITAR && (
+                    <button onClick={() => openAudit(camp)} disabled={auditLoading}
+                      title="Detalle administrativo para auditoría"
+                      className="text-xs border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50">
+                      🔎 Detalle
+                    </button>
+                  )}
                   <button onClick={() => openDuplicate(camp)} title="Duplicar con otra base"
                     className="text-xs border border-slate-200 hover:border-purple-300 hover:text-purple-500 px-3 py-1.5 rounded-lg transition-colors">
                     ⧉ Duplicar
@@ -839,12 +871,158 @@ export default function WaCampanas() {
           </div>
         </div>
       )}
+      {audit && <CampaignAuditModal data={audit} onClose={() => setAudit(null)} />}
     </div>
   );
 }
 
 // Bot opcional: responde en las líneas de la campaña SOLO a los números de la
 // campaña y solo mientras esté activa (hasta su cierre de 20:00–20:30).
+function CampaignAuditModal({ data, onClose }) {
+  const camp = data.campaign || {};
+  const recipients = Array.isArray(data.recipients) ? data.recipients : [];
+  const messages = Array.isArray(data.messages) ? data.messages : [];
+  const [text, setText] = useState("");
+  const [status, setStatus] = useState("");
+  const q = text.trim().toLowerCase();
+  const visible = recipients.filter(r => (!status || r.status === status) && (!q
+    || String(r.wa_number || "").toLowerCase().includes(q)
+    || String(r.name || "").toLowerCase().includes(q)));
+  const estados = [...new Set(recipients.map(r => r.status).filter(Boolean))].sort();
+  const count = key => Number((data.stats_by_status || []).find(x => x.status === key)?.count || 0);
+  const envios = recipients.map(r => r.sent_at).filter(Boolean).map(Date.parse).filter(Number.isFinite);
+  const limitesEnvio = envios.reduce((acc, ts) => [Math.min(acc[0], ts), Math.max(acc[1], ts)], [Infinity, -Infinity]);
+  const primerEnvio = envios.length ? new Date(limitesEnvio[0]) : null;
+  const ultimoEnvio = envios.length ? new Date(limitesEnvio[1]) : null;
+  const dias = Array.isArray(camp.send_days) && camp.send_days.length
+    ? camp.send_days.map(d => DIAS_SEMANA.find(x => x.value === d)?.label || d).join(", ") : "Todos";
+  const ventana = camp.send_hour_from == null ? "Jornada general (07:00–21:00)"
+    : `${String(camp.send_hour_from).padStart(2, "0")}:00–${String(camp.send_hour_to).padStart(2, "0")}:00`;
+  const resumen = [
+    ["Destinatarios", camp.total_recipients], ["Enviados", camp.sent_count],
+    ["Entregados", camp.delivered_count], ["Leídos", camp.read_count],
+    ["Fallidos", camp.failed_count], ["Pendientes", count("pending") + count("sending")],
+    ["Saltados", count("skipped")],
+  ];
+
+  const exportCsv = () => {
+    const safe = value => {
+      let s = value == null ? "" : String(value);
+      if (/^[=+\-@]/.test(s)) s = `'${s}`;
+      return `"${s.replaceAll('"', '""')}"`;
+    };
+    const cols = [
+      ["Número", "wa_number"], ["Nombre", "name"], ["Estado", "status"],
+      ["Línea", "line_name"], ["Teléfono línea", "line_phone"], ["Variante", "variant_label"],
+      ["Hora envío", "sent_at"], ["Hora entrega", "delivered_at"], ["Hora lectura", "read_at"],
+      ["Intentos", "attempts"], ["Error", "error"], ["ID mensaje WhatsApp", "wa_msg_id"],
+    ];
+    const rows = recipients.map(r => cols.map(([, key]) => safe(key.endsWith("_at") ? fechaAuditoria(r[key]) : r[key])).join(";"));
+    const csv = `\uFEFF${cols.map(([label]) => safe(label)).join(";")}\n${rows.join("\n")}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `auditoria_${String(camp.name || camp.id).replace(/[^a-z0-9_-]+/gi, "_")}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-3">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-7xl max-h-[94vh] overflow-y-auto">
+        <div className="sticky top-0 z-20 bg-white p-5 border-b border-slate-200 flex items-start justify-between gap-4">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-indigo-600">Detalle administrativo de auditoría</div>
+            <h3 className="text-lg font-bold text-slate-800 mt-1">{camp.name}</h3>
+            <p className="text-xs text-slate-500 mt-1">ID: {camp.id}</p>
+          </div>
+          <div className="flex gap-2">
+            <button onClick={exportCsv} className="text-xs bg-slate-800 hover:bg-slate-700 text-white px-3 py-2 rounded-lg">⬇ Exportar CSV</button>
+            <button onClick={onClose} className="text-slate-400 hover:text-slate-700 px-2">✕</button>
+          </div>
+        </div>
+        <div className="p-5 space-y-5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            {resumen.map(([label, value]) => <div key={label} className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-center">
+              <div className="text-xl font-bold text-slate-800">{Number(value || 0).toLocaleString("es-EC")}</div>
+              <div className="text-xs text-slate-500">{label}</div>
+            </div>)}
+          </div>
+
+          <section className="border border-slate-200 rounded-xl overflow-hidden">
+            <h4 className="font-semibold text-sm text-slate-700 bg-slate-50 px-4 py-3">Trazabilidad de la campaña</h4>
+            <dl className="grid sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-3 p-4 text-sm">
+              <AuditField label="Estado" value={STATUS_LABEL[camp.status] || camp.status} />
+              <AuditField label="Creada por" value={`${camp.owner_name || camp.owner_username || "—"}${camp.owner_company ? ` · ${camp.owner_company}` : ""}`} />
+              <AuditField label="Fecha de creación" value={fechaAuditoria(camp.created_at)} />
+              <AuditField label="Hora programada" value={fechaAuditoria(camp.scheduled_at)} />
+              <AuditField label="Inicio real" value={fechaAuditoria(camp.started_at)} />
+              <AuditField label="Finalización real" value={fechaAuditoria(camp.finished_at)} />
+              <AuditField label="Primer envío" value={fechaAuditoria(primerEnvio)} />
+              <AuditField label="Último envío" value={fechaAuditoria(ultimoEnvio)} />
+              <AuditField label="Cierre de medición" value={fechaAuditoria(camp.cierre_at)} />
+              <AuditField label="Lista/base" value={camp.list_name || "—"} />
+              <AuditField label="Días permitidos" value={dias} />
+              <AuditField label="Ventana de envío" value={ventana} />
+              <AuditField label="Líneas" value={(camp.lines || []).map(l => `${l.name}${l.phone_number ? ` (${l.phone_number})` : ""}`).join(", ") || "—"} />
+              <AuditField label="Modo de línea" value={etiquetaModo(camp.modo_responsable || "libre")} />
+              <AuditField label="Retraso" value={`${camp.min_delay_secs ?? 0}–${camp.max_delay_secs ?? 0} segundos`} />
+              <AuditField label="Lotes" value={`${camp.batch_size ?? 0} destinatarios / pausa ${camp.batch_pause_secs ?? 0} s`} />
+              <AuditField label="Bot" value={camp.bot_name || "Sin bot"} />
+              <AuditField label="Plantilla" value={camp.template_name || "—"} />
+            </dl>
+          </section>
+
+          <section className="border border-slate-200 rounded-xl overflow-hidden">
+            <h4 className="font-semibold text-sm text-slate-700 bg-slate-50 px-4 py-3">Variantes ({messages.length})</h4>
+            <div className="grid md:grid-cols-2 gap-3 p-4">
+              {messages.length ? messages.map((m, i) => <div key={m.id} className="rounded-lg border border-slate-200 p-3">
+                <div className="text-xs font-semibold text-indigo-600 mb-1">{m.label || `Variante ${i + 1}`}</div>
+                <div className="text-sm text-slate-700 whitespace-pre-wrap max-h-32 overflow-y-auto">{m.message_text || "Sin texto"}</div>
+                {m.media_url && <div className="text-xs text-slate-500 mt-2">Adjunto: {m.media_caption || m.media_type || "archivo"}</div>}
+              </div>) : <p className="text-sm text-slate-400">La campaña no registra variantes.</p>}
+            </div>
+          </section>
+
+          <section className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="bg-slate-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div><h4 className="font-semibold text-sm text-slate-700">Auditoría por destinatario</h4>
+                <p className="text-xs text-slate-500">{visible.length} de {recipients.length} registros · horas de Ecuador</p></div>
+              <div className="flex gap-2">
+                <input value={text} onChange={e => setText(e.target.value)} placeholder="Buscar número o nombre" className="border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white" />
+                <select value={status} onChange={e => setStatus(e.target.value)} className="border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white">
+                  <option value="">Todos los estados</option>{estados.map(x => <option key={x} value={x}>{RCPT_LABEL[x] || x}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="max-h-[420px] overflow-auto">
+              <table className="w-full text-xs whitespace-nowrap">
+                <thead className="sticky top-0 bg-white shadow-sm text-left text-slate-500"><tr>
+                  {["Número / nombre", "Estado", "Línea", "Variante", "Hora de envío", "Entrega", "Lectura", "Intentos", "Error / ID WhatsApp"].map(h => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}
+                </tr></thead>
+                <tbody>{visible.map(r => <tr key={r.id} className="border-t border-slate-100 align-top">
+                  <td className="px-3 py-2"><div className="font-medium text-slate-700">+{r.wa_number}</div><div className="text-slate-400">{r.name || "—"}</div></td>
+                  <td className="px-3 py-2"><span className={`px-2 py-0.5 rounded-full ${RCPT_BADGE[r.status] || RCPT_BADGE.pending}`}>{RCPT_LABEL[r.status] || r.status}</span></td>
+                  <td className="px-3 py-2 text-slate-600"><div>{r.line_name || "—"}</div><div className="text-slate-400">{r.line_phone || ""}</div></td>
+                  <td className="px-3 py-2 text-slate-600">{r.variant_label || "—"}</td>
+                  <td className="px-3 py-2 text-slate-600">{fechaAuditoria(r.sent_at)}</td><td className="px-3 py-2 text-slate-600">{fechaAuditoria(r.delivered_at)}</td>
+                  <td className="px-3 py-2 text-slate-600">{fechaAuditoria(r.read_at)}</td><td className="px-3 py-2 text-center text-slate-600">{r.attempts ?? 0}</td>
+                  <td className="px-3 py-2 max-w-[260px] whitespace-normal"><div className="text-red-500">{r.error || ""}</div><div className="text-slate-400 break-all">{r.wa_msg_id || "—"}</div></td>
+                </tr>)}</tbody>
+              </table>
+              {!visible.length && <div className="p-8 text-center text-sm text-slate-400">No hay registros para este filtro.</div>}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AuditField({ label, value }) {
+  return <div><dt className="text-xs text-slate-400 mb-0.5">{label}</dt><dd className="text-slate-700 break-words">{value ?? "—"}</dd></div>;
+}
+
 function SelectorBotCampana({ bots, value, onChange }) {
   return (
     <div>

@@ -1393,9 +1393,9 @@ export default function NuevaVenta() {
       });
       const data = await res.json();
 
-       if (!res.ok || !data.success || !data.existe || data.etapaValida === false) {
+       if (!res.ok || !data.success || !data.existe) {
         setOrigenVentaLocked(false);
-        const mensaje = data.error || `El ID Bitrix #${idBitrixNormalizado} no existe o no está en etapa VENTA SUBIDA.`;
+        const mensaje = data.error || `El ID Bitrix #${idBitrixNormalizado} no existe en bitrix_webhook_leads.`;
         setAlert({ tipo: "err", msg: mensaje });
         setModalError({ titulo: "ID Bitrix no válido", mensaje });
         return false;
@@ -1405,7 +1405,7 @@ export default function NuevaVenta() {
         setOrigenVentaLocked(!!origen);
         const empresa = String(data.data.empresa || "").toUpperCase();
         const fechaCreacion = data.data.creadoEl ? new Date(data.data.creadoEl).toLocaleDateString() : "sin fecha";
-        const mensajeOk = `✓ Lead verificado en etapa VENTA SUBIDA (Empresa: ${empresa}, Creado: ${fechaCreacion})${origen ? ` · Origen: ${origen}` : ""}`;
+        const mensajeOk = `✓ ID Bitrix verificado (Empresa: ${empresa}, Creado: ${fechaCreacion})${origen ? ` · Origen: ${origen}` : ""}`;
         setAlert({
           tipo: "ok",
           msg: mensajeOk
@@ -1436,7 +1436,7 @@ export default function NuevaVenta() {
       return;
     }
 
-    // La venta final exige un ID existente cuya etapa actual sea VENTA SUBIDA.
+    // La venta final exige que el ID exista en bitrix_webhook_leads.
     if (accion === "CARGAR") {
       const esValido = await validarIdBitrix(form.id_bitrix);
       if (!esValido) {

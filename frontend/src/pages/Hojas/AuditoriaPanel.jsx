@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Download, History, X } from 'lucide-react';
-import { hojasApi, descargar } from '../../hooks/useHojas';
+import { hojasApi, descargar, perfilPuedeDescargar } from '../../hooks/useHojas';
 import { Cargando, ErrorBox, Vacio } from './ui';
 
 const SIN_FILTROS = { desde: '', hasta: '', usuarioId: '', accion: '' };
@@ -102,13 +102,13 @@ export default function AuditoriaPanel({ onVolver }) {
           </div>
         </div>
 
-        <button
+        {perfilPuedeDescargar() && <button
           onClick={bajarCsv}
           disabled={bajando || registros.length === 0}
           className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-600 transition hover:border-slate-300 disabled:opacity-50"
         >
           <Download className="w-4 h-4" /> {bajando ? 'Preparando…' : 'Descargar'}
-        </button>
+        </button>}
       </div>
 
       {/* Filtros */}

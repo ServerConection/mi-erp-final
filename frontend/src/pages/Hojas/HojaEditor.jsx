@@ -19,7 +19,7 @@ import {
   Share2, Trash2, Upload, Users,
 } from 'lucide-react';
 import {
-  hojasApi, useSocketHoja, puedeEditar, esDueno, descargar,
+  hojasApi, useSocketHoja, puedeEditar, esDueno, descargar, perfilPuedeDescargar,
 } from '../../hooks/useHojas';
 import { Avatar, Cargando, ErrorBox, Modal, NivelBadge, Vacio, Aviso } from './ui';
 import Celda from './Celda';
@@ -71,12 +71,9 @@ export default function HojaEditor({ hojaId, onVolver }) {
     catch { return null; }
   }, []);
 
-  // Los asesores no descargan el archivo. El servidor lo rechaza igual
+  // Ni asesores (perfil USUARIO) ni supervisores descargan el archivo. El servidor lo rechaza igual
   // (ver hojas.routes.js); acá solo se evita mostrar un botón que va a fallar.
-  const puedeDescargar = useMemo(() => {
-    try { return JSON.parse(localStorage.getItem('userProfile') || '{}')?.perfil !== 'ASESOR'; }
-    catch { return false; }
-  }, []);
+  const puedeDescargar = useMemo(() => perfilPuedeDescargar(), []);
 
   const { avisarFoco } = useSocketHoja(hojaId, {
     // Un cambio que YO hice ya está pintado: ignoro el eco de mi propio evento.

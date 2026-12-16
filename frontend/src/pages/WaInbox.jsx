@@ -275,9 +275,11 @@ export default function WaInbox({ dealId = null, fixedLineName = "", initialConv
     return () => clearTimeout(timer);
   }, [lineFilter, loadConvs]);
 
-  const loadMessages = useCallback(async (convId, { scroll = true } = {}) => {
+  const loadMessages = useCallback(async (convId, { scroll = true, apertura = false } = {}) => {
     try {
-      const r = await fetch(`${API}/conversations/${convId}/messages`, { headers: authH(false) });
+      // apertura=1 solo cuando el usuario abre el chat: alimenta el reporte
+      // "Apertura de chats". Los refrescos y recargas no cuentan.
+      const r = await fetch(`${API}/conversations/${convId}/messages${apertura ? "?apertura=1" : ""}`, { headers: authH(false) });
       const d = await r.json();
       if (selectedRef.current?.id === convId) setMessages(asArray(d).filter(msg => !isLegacySyntheticCall(msg)));
       if (scroll) setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
@@ -367,8 +369,15 @@ export default function WaInbox({ dealId = null, fixedLineName = "", initialConv
     return () => { socket.off("conversation:new", onConversation); socket.off("message:new", onMessage); socket.off("message:status", onStatus); socket.off("conversation:merged", onMerged); socket.off("connect", onConnect); };
   }, [dealId, loadConvs, singleDealConversation]);
 
+  // Ultimo chat que se registro como abierto. Cambiar el estado del chat
+  // (tomar, devolver al bot, vincular Bitrix) crea un objeto "selected" nuevo
+  // con el mismo id: eso recarga los mensajes pero NO es una apertura nueva.
+  const aperturaRef = useRef(null);
   useEffect(() => {
-    if (selected) loadMessages(selected.id);
+    if (!selected) { aperturaRef.current = null; return; }
+    const esApertura = String(aperturaRef.current) !== String(selected.id);
+    aperturaRef.current = selected.id;
+    loadMessages(selected.id, { apertura: esApertura });
   }, [selected]);
 
   // Modo negociación: si hay exactamente una conversación (la única que se

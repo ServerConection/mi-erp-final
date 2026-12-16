@@ -23,6 +23,7 @@ const statsCtrl    = require('../controllers/wa_stats.controller');
 const presentationCtrl = require('../controllers/wa_presentations.controller');
 const atcConfigCtrl = require('../controllers/wa_atc_config.controller');
 const usoCtrl       = require('../controllers/wa_uso.controller');
+const chatOpensCtrl = require('../controllers/wa_chat_opens.controller');
 
 // Upload de archivos multimedia
 const uploadsDir = process.env.WA_UPLOADS_DIR || path.join(__dirname, '../../wa_uploads');
@@ -41,6 +42,8 @@ router.use(verificarToken);
 router.get ('/uso/reporte', usoCtrl.reporte);
 router.post('/uso/acceso',  usoCtrl.registrarAcceso);
 router.post('/uso/accion',  usoCtrl.registrarAccion);
+router.get ('/chat-opens/report', chatOpensCtrl.reporte);
+router.get ('/chat-opens/detail', chatOpensCtrl.detalle);
 
 // ── LÍNEAS ────────────────────────────────────────────────────
 // OJO: /lines/dashboard va ANTES de /lines/:id, si no Express lo captura como id

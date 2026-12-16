@@ -536,6 +536,8 @@ const ALL_MENU_ITEMS = [
     accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
   { name: "Uso y cobertura", path: "/whatsapp/uso", icon: "📈", isChild: true, group: "wabot",
     accessCheck: (p) => ['ADMINISTRADOR', 'GERENCIA', 'GERENTE', 'DATOS', 'ANALISTA', 'SUPERVISOR', 'COORDINADOR'].includes((p || '').toUpperCase()) },
+  { name: "Apertura de chats", path: "/whatsapp/apertura-chats", icon: "👁️", isChild: true, group: "wabot",
+    accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
 
   // ── Archivos compartidos (planillas colaborativas) ──────────────────────────
   // Visible para todos menos CONSULTOR: quien no tenga archivos compartidos

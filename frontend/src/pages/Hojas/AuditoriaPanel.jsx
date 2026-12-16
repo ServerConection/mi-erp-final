@@ -70,6 +70,15 @@ export default function AuditoriaPanel({ onVolver }) {
   const cambiar = (campo, valor) => setFiltros(f => ({ ...f, [campo]: valor }));
   const activos = Object.values(filtros).filter(Boolean).length;
 
+  // Los asesores (perfil USUARIO o ASESOR) no descargan; el servidor también
+  // lo rechaza (ver hojas.routes.js).
+  const puedeDescargar = (() => {
+    try {
+      const perfil = String(JSON.parse(localStorage.getItem('userProfile') || '{}')?.perfil || '').trim().toUpperCase();
+      return !['ASESOR', 'USUARIO'].includes(perfil);
+    } catch { return false; }
+  })();
+
   const bajarCsv = async () => {
     setBajando(true);
     try {
@@ -102,13 +111,13 @@ export default function AuditoriaPanel({ onVolver }) {
           </div>
         </div>
 
-        <button
+        {puedeDescargar && <button
           onClick={bajarCsv}
           disabled={bajando || registros.length === 0}
           className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-600 transition hover:border-slate-300 disabled:opacity-50"
         >
           <Download className="w-4 h-4" /> {bajando ? 'Preparando…' : 'Descargar'}
-        </button>
+        </button>}
       </div>
 
       {/* Filtros */}

@@ -312,6 +312,16 @@ CREATE TABLE IF NOT EXISTS conversation_reads (
 );
 CREATE INDEX IF NOT EXISTS idx_conv_reads_user ON conversation_reads(user_id);
 
+-- Historial de aperturas del Inbox (una fila por apertura).
+CREATE TABLE IF NOT EXISTS conversation_open_events (
+  id BIGSERIAL PRIMARY KEY,
+  conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_conv_open_events_user_date ON conversation_open_events(user_id, opened_at DESC);
+CREATE INDEX IF NOT EXISTS idx_conv_open_events_date ON conversation_open_events(opened_at DESC);
+
 -- Puertos de proxy retirados / quemados (2026-08)
 -- Cada puerto sticky del proveedor equivale a una IP fija. Si un número fue
 -- bloqueado por WhatsApp usando cierta IP, esa IP queda marcada y NO se vuelve

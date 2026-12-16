@@ -71,10 +71,14 @@ export default function HojaEditor({ hojaId, onVolver }) {
     catch { return null; }
   }, []);
 
-  // Los asesores no descargan el archivo. El servidor lo rechaza igual
-  // (ver hojas.routes.js); acá solo se evita mostrar un botón que va a fallar.
+  // Los asesores (perfil USUARIO o ASESOR) no descargan el archivo. El
+  // servidor lo rechaza igual (ver hojas.routes.js); acá solo se evita
+  // mostrar un botón que va a fallar.
   const puedeDescargar = useMemo(() => {
-    try { return JSON.parse(localStorage.getItem('userProfile') || '{}')?.perfil !== 'ASESOR'; }
+    try {
+      const perfil = String(JSON.parse(localStorage.getItem('userProfile') || '{}')?.perfil || '').trim().toUpperCase();
+      return !['ASESOR', 'USUARIO'].includes(perfil);
+    }
     catch { return false; }
   }, []);
 

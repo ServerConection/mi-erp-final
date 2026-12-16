@@ -140,13 +140,19 @@ export function instalarInterceptorSesion() {
         const esRutaExcluida = RUTAS_LOGIN_EXCLUIDAS.some(r => url.includes(r));
         const habiaSesion = !!localStorage.getItem('token');
 
-        if (
-          respuesta.status === 401 &&
-          !esRutaExcluida &&
-          habiaSesion &&
-          esNuestroBackend(url)
-        ) {
-          cerrarSesionPorTokenExpirado('Tu sesión expiró. Inicia sesión de nuevo.');
+        if (respuesta.status === 401 && !esRutaExcluida && habiaSesion && esNuestroBackend(url)) {
+          // Un 401 aislado por una ruta mal configurada no demuestra que toda
+          // la sesion haya expirado. Solo cerramos cuando el backend confirma
+          // que el JWT ya no sirve o que su usuario dejo de existir.
+          let detalle = '';
+          try { detalle = String((await respuesta.clone().json())?.error || '').toLowerCase(); } catch (_) { /* sin JSON */ }
+          const tokenInservible = detalle.includes('token expirado')
+            || detalle.includes('token invalido')
+            || detalle.includes('token inválido')
+            || detalle.includes('usuario no encontrado');
+          if (tokenInservible) {
+            cerrarSesionPorTokenExpirado('Tu sesión expiró. Inicia sesión de nuevo.');
+          }
         }
       } catch (_) { /* nunca romper el fetch original por esto */ }
 

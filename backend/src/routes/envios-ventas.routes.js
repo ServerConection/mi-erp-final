@@ -28,7 +28,6 @@ const { subirArchivo, obtenerArchivo, rutaInterna, configurado, estado } = requi
 const { validarArchivo, mimeSeguroPorExtension } = require('../utils/fileSignature');
 const { crearRateLimit } = require('../utils/rateLimit');
 const { notificarNuevaVenta } = require('../services/ventaEmail.service');
-const { esEtapaVentaSubida } = require('../shared/bitrixEtapas');
 
 // Todas las rutas requieren token válido
 router.use(verificarToken);
@@ -174,14 +173,13 @@ async function validarBitrixParaCarga(idBitrix) {
   const id = t(idBitrix);
   if (!id) return 'El ID Bitrix es requerido para cargar la venta.';
   const { rows } = await pool.query(
-    `SELECT bitrix_id, etapa, etapa_bitrix
+    `SELECT bitrix_id
      FROM public.bitrix_webhook_leads
      WHERE bitrix_id::text = $1
-     ORDER BY created_at DESC NULLS LAST`,
+     LIMIT 1`,
     [id]
   );
   if (!rows.length) return `El ID Bitrix #${id} no existe en bitrix_webhook_leads.`;
-  if (!rows.some(esEtapaVentaSubida)) return `El ID Bitrix #${id} existe, pero no está en etapa VENTA SUBIDA.`;
   return null;
 }
 

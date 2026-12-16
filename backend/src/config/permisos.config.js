@@ -221,7 +221,15 @@ const PERMISOS_POR_EMPRESA_PERFIL = {
 
 function obtenerPermisosUsuario(empresa, perfil) {
   const empresaNorm = empresa?.toUpperCase();
-  const perfilNorm = perfil?.toUpperCase();
+  const perfilRecibido = String(perfil || '').trim().toUpperCase();
+  // Las cuentas históricas usan GERENCIA, GERENTE y cargos derivados como
+  // GERENCIA COMERCIAL, GERENTE GENERAL o GERENCIA_FINANCIERA. Todos heredan
+  // el mismo catálogo funcional de GERENCIA de su empresa.
+  const perfilNorm = perfilRecibido === 'GERENCIA'
+    || perfilRecibido === 'GERENTE'
+    || /^GEREN(?:CIA|TE)[ _-]/.test(perfilRecibido)
+    ? 'GERENCIA'
+    : perfilRecibido;
 
   if (perfilNorm === 'ADMINISTRADOR') {
     return Object.values(MODULOS);

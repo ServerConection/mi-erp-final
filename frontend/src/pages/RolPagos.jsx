@@ -58,6 +58,31 @@ function CampoMonto({ concepto, editable, onGuardar }) {
   );
 }
 
+/** Estado del primer pago (asegurado + 40%). Cerrarlo guarda lo pagado; las ventas siguen recalculándose. */
+function PrimerPago({ info, empresa, mes, ocupado, onAccion }) {
+  if (!info?.disponible) return null;
+  if (!info.tabla) return <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 print:hidden">Para cerrar el primer pago falta ejecutar <b>COMISIONES_DOS_PAGOS.sql</b> en la base.</div>;
+  const fecha = info.cerrado_en ? new Date(info.cerrado_en).toLocaleString('es-EC', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Guayaquil' }) : '';
+  const accionar = (accion) => {
+    const texto = accion === 'cerrar'
+      ? `¿Cerrar el primer pago de ${empresa}, ${nombreMes(mes)}? Se guardará el asegurado y el 40% de cada asesor como pagados.`
+      : `¿Anular el cierre de ${empresa}, ${nombreMes(mes)}? El rol dejará de descontar lo guardado. Hazlo solo si ese pago no se realizó.`;
+    if (window.confirm(texto)) onAccion(accion);
+  };
+  return (
+    <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 text-sm print:hidden ${info.cerrado ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
+      <div>{info.cerrado
+        ? <><b>Primer pago cerrado: {dinero(info.total)}</b> · {fecha} · {info.cerrado_por || '—'}. Lo que se regularice después entra en el segundo pago.</>
+        : info.mes_terminado
+          ? <><b>Primer pago sin cerrar.</b> Ciérralo al enviar el asegurado y el 40% a Contabilidad.</>
+          : <><b>Mes en curso.</b> El primer pago se podrá cerrar cuando termine el mes.</>}</div>
+      {info.cerrado
+        ? <button type="button" disabled={ocupado} onClick={() => accionar('anular')} className="rounded-lg border border-emerald-300 bg-white px-4 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">Anular cierre</button>
+        : <button type="button" disabled={ocupado || !info.mes_terminado} onClick={() => accionar('cerrar')} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50">{ocupado ? 'Guardando…' : 'Cerrar primer pago'}</button>}
+    </div>
+  );
+}
+
 function RolAsesor({ rol, mes, editable, onGuardar }) {
   const ingresos = rol.conceptos.filter((c) => c.lado === 'ingreso');
   const descuentos = rol.conceptos.filter((c) => c.lado === 'descuento');
@@ -72,7 +97,7 @@ function RolAsesor({ rol, mes, editable, onGuardar }) {
         <div className="text-right">
           <div className="text-[11px] font-bold uppercase text-slate-400">Ventas activas regularizadas</div>
           <div className="text-3xl font-black text-emerald-600">{rol.ventas_activas}</div>
-          <div className="text-[11px] text-slate-500">de {rol.activas_totales} activas · tramo {rol.tramo || '—'}{rol.asegurado_aplicado ? ' · con asegurado' : ''}</div>
+          <div className="text-[11px] text-slate-500">de {rol.activas_totales} activas · tramo {rol.tramo || '—'}{rol.asegurado_aplicado ? ` · con asegurado de ${dinero(rol.asegurado_monto)}` : ''}</div>
         </div>
       </div>
       <div className="mt-4 grid gap-5 md:grid-cols-2">
@@ -91,7 +116,7 @@ function RolAsesor({ rol, mes, editable, onGuardar }) {
         <span className="text-sm font-black uppercase text-slate-700">Valor a pagar</span>
         <span className={`text-3xl font-black ${rol.valor_a_pagar < 0 ? 'text-red-600' : 'text-slate-900'}`}>{dinero(rol.valor_a_pagar)}</span>
       </div>
-      <p className="mt-3 text-[11px] text-slate-500">Solo ventas REGULARIZADAS del mes por fecha de activación. Con asegurado, los $550 cubren las primeras 35 ventas y la comisión es solo desde la venta 36; el asegurado ya se pagó, por eso se descuenta como asegurado pagado. El 40% pagado es sobre la comisión. Retención 8% (se devuelve en el mes 14): NOVONET solo sobre la comisión; VELSA sobre asegurado y comisión. Tarjeta recaudada: NOVONET $5, VELSA $3. El impulso se cuenta sobre todas las activas regularizadas.</p>
+      <p className="mt-3 text-[11px] text-slate-500">Solo ventas REGULARIZADAS del mes por fecha de activación. Con asegurado, los $550 cubren las primeras 35 ventas (asesor nuevo de NOVONET: $300 por las primeras 20) y la comisión es lo que va encima. El asegurado y el 40% se descuentan porque ya se pagaron en el primer pago. Retención 8% (se devuelve en el mes 14): NOVONET solo sobre la comisión; VELSA sobre asegurado y comisión. Tarjeta recaudada: VELSA $3; NOVONET $5 y, desde diciembre 2026, $3 si el plan es de tercera edad. El impulso se cuenta sobre todas las activas regularizadas.</p>
     </div>
   );
 }
@@ -107,6 +132,7 @@ export default function RolPagos() {
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
   const [recarga, setRecarga] = useState(0);
+  const [ocupado, setOcupado] = useState(false);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -148,6 +174,20 @@ export default function RolPagos() {
     } catch (e) { setAviso(e.message); }
   };
 
+  const enviar = async (ruta, method, datos) => {
+    setAviso(''); setOcupado(true);
+    try {
+      const r = await fetch(`${API}/api/comisiones/rol/${ruta}`, {
+        method, headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify({ empresa, mes, ...datos }),
+      });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
+      setRecarga((x) => x + 1);
+    } catch (e) { setAviso(e.message); } finally { setOcupado(false); }
+  };
+  // Solo se muestran controles de cierre si los datos en pantalla son de la empresa y mes elegidos.
+  const vigente = data && data.empresa === empresa && data.mes === mes;
+
   return (
     <div className="min-h-full bg-slate-50 p-4 md:p-7">
       <div className="mx-auto max-w-7xl space-y-5">
@@ -177,6 +217,8 @@ export default function RolPagos() {
         {aviso && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">{aviso}</div>}
         {data && !data.tabla_ajustes && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 print:hidden">Los valores automáticos ya se ven. Para guardar bono TC, chargeback y demás ajustes falta ejecutar <b>ROL_PAGOS_AJUSTES.sql</b> en la base.</div>}
 
+        {vigente && <PrimerPago info={data.primer_pago} empresa={empresa} mes={mes} ocupado={ocupado || loading} onAccion={(accion) => enviar('primer-pago', 'POST', { accion })} />}
+
         <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
           <aside className="rounded-2xl border bg-white p-3 shadow-sm print:hidden">
             <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar asesor o código…" className="mb-2 w-full rounded-lg border px-3 py-2 text-sm" />
@@ -196,7 +238,13 @@ export default function RolPagos() {
           <section>
             {rol ? (
               <>
-                <div className="mb-3 flex justify-end print:hidden">
+                <div className="mb-3 flex items-center justify-end gap-4 print:hidden">
+                  {vigente && empresa === 'NOVONET' && data.primer_pago?.disponible && data.primer_pago?.tabla && (
+                    <label className="mr-auto flex items-center gap-2 text-sm font-semibold text-slate-700">
+                      <input type="checkbox" checked={Boolean(rol.es_nuevo)} disabled={ocupado || loading} onChange={(e) => enviar('nuevo', 'PUT', { usuario: rol.usuario, nuevo: e.target.checked })} />
+                      Asesor nuevo: asegurado de $300 desde 20 ventas
+                    </label>
+                  )}
                   <button type="button" onClick={() => window.print()} className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-bold text-white hover:bg-slate-700">Imprimir / PDF</button>
                 </div>
                 <RolAsesor rol={rol} mes={mes} editable={Boolean(data?.tabla_ajustes)} onGuardar={guardar} />

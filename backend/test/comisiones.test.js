@@ -18,7 +18,8 @@ assert.match(fuente, /b\.activas_regularizadas - a\.activas_regularizadas/);
 assert.doesNotMatch(fuente, /ORDER BY ultima_fecha_ingreso_telcos DESC/);
 assert.equal(puedeAccederAdministracion('ADMINISTRADOR'), true);
 assert.equal(puedeAccederAdministracion('administrador'), true);
-for (const p of ['gerencia', 'GERENTE', 'GERENCIA COMERCIAL', 'GERENTE GENERAL', 'GERENCIA_FINANCIERA', 'SUPERVISOR','ATC','ANALISTA','USUARIO','ASESOR','']) assert.equal(puedeAccederAdministracion(p), false, p);
+for (const p of ['gerencia', 'GERENTE', 'GERENCIA COMERCIAL', 'GERENTE GENERAL', 'GERENCIA_FINANCIERA']) assert.equal(puedeAccederAdministracion(p), true, p); // con acceso desde oct-2026
+for (const p of ['SUPERVISOR','ATC','ANALISTA','USUARIO','ASESOR','']) assert.equal(puedeAccederAdministracion(p), false, p);
 assert.match(fuente, /AND NOT \(\$\{NO_ES_PLAN\}\)/); // SOLO SERVICIO ADICIONAL no se paga
 console.log('OK comisiones: envios_ventas, fechas independientes y acceso');
 
@@ -166,3 +167,51 @@ const rep = _test.marcarLoginsRepetidos([
 assert.deepEqual(rep.map((v) => [v.reg, Boolean(v.revisar), v.login_duplicado]),
   [['REGULARIZADO', true, false], ['LOGIN REPETIDO', true, true], ['REGULARIZADO', true, false], ['REGULARIZADO', false, false]]);
 console.log('OK comisiones: login repetido');
+
+// ── Dos pagos y reglas desde diciembre 2026 ──
+const V = (n, t1, categoria = 'TABLA', dia = 1, tipo = 'HOME') => Array.from({ length: n }, (_, i) => ({ usuario: 'n', reg: 'REGULARIZADO', t1, t2: t1 + 2, categoria, tipo, fecha_orden: `2026-12-${String(dia + i).padStart(2, '0')}` }));
+const nuevoSet = new Set(['n']);
+const nuevo = (vs) => _test.calcularAsesores(vs, _test.REGLAS, nuevoSet)[0];
+// 20 a tabla + 3 PYME + 2 comisión (caso real de nov-2026): $300 + PYME + comisión aparte
+const caso1 = [...V(20, 10), ...V(1, 25.6, 'PYME', 21), ...V(2, 18.35, 'PYME', 22), ...V(2, 7.33, 'COMISION', 24)];
+assert.equal(nuevo(caso1).valor_disponible, 376.96);
+assert.equal(nuevo(caso1).asegurado_monto, 300);
+// 16 a tabla + 3 comisión + 1 PYME = 20 → completa con comisión: $300
+const caso2 = [...V(16, 10), ...V(3, 7, 'COMISION', 17), ...V(1, 25, 'PYME', 20)];
+assert.deepEqual([nuevo(caso2).valor_disponible, nuevo(caso2).asegurado_aplicado, nuevo(caso2).meta_asegurado], [300, true, 20]);
+// 19 ventas: no llega, se paga por tabla; "No vender" no completa las 20
+assert.deepEqual([nuevo(V(19, 10)).asegurado_aplicado, nuevo(V(19, 10)).valor_disponible], [false, 190]);
+assert.equal(nuevo([...V(19, 10), ...V(1, 0, 'NO_VENDER', 20)]).asegurado_aplicado, false);
+// Nuevo que llega a 35 gana el asegurado normal; y quien NO es nuevo no cambia
+assert.deepEqual([nuevo(V(35, 10)).asegurado_monto, nuevo(V(35, 10)).valor_disponible], [550, 550]);
+assert.deepEqual([_test.calcularAsesores(caso1)[0].asegurado_aplicado, _test.calcularAsesores(V(20, 10))[0].valor_disponible], [false, 200]);
+for (const vs of [caso1, caso2, V(22, 14.899), V(37, 10)]) assert.equal(_test.detalleAsesor(vs, 'n', _test.REGLAS, true).total_pagado, nuevo(vs).valor_disponible);
+// Rol del nuevo: el asegurado es 300, no 550
+const rolNv = _test.armarRol(nuevo(caso1), {}, _test.REGLAS, 'NOVONET', { mes: '2026-12' });
+const cN = (r, k) => r.conceptos.find((c) => c.clave === k);
+assert.deepEqual([cN(rolNv, 'asegurado').valor, cN(rolNv, 'comision_total').valor, cN(rolNv, 'anticipo_40').valor], [300, 76.96, 30.78]);
+
+// Tarjetas de 3ra edad: solo NOVONET y desde diciembre
+const tcs = { tc_recaudadas: 10, tc_tercera_edad: 2 };
+const dic = _test.armarRol(filaRol, tcs, _test.REGLAS, 'NOVONET', { mes: '2026-12' });
+assert.deepEqual([cN(dic, 'tc_recaudadas').valor, cN(dic, 'tc_tercera_edad').valor], [50, 6]);
+assert.equal(cN(_test.armarRol(filaRol, tcs, _test.REGLAS, 'NOVONET', { mes: '2026-11' }), 'tc_tercera_edad'), undefined);
+assert.equal(cN(_test.armarRol(filaRol, tcs, _test.REGLAS, 'VELSA', { mes: '2026-12' }), 'tc_tercera_edad'), undefined);
+
+// Primer pago: se descuenta lo pagado, no el 40% del nuevo total
+const f100 = { ...filaRol, valor_disponible: 100 }, f150 = { ...filaRol, valor_disponible: 150 };
+const base0 = { plan_celular: 0, retencion: 0 };
+const [p1] = _test.filasPrimerPago([_test.armarRol(f100, base0, _test.REGLAS, 'NOVONET', { mes: '2026-12' })]);
+assert.deepEqual([p1.asegurado, p1.anticipo_40], [0, 40]);
+assert.equal(_test.armarRol(f150, base0, _test.REGLAS, 'NOVONET', { mes: '2026-12' }).valor_a_pagar, 90); // sin cerrar, como hoy
+const pagos = new Map([[p1.usuario, p1], ['salio', { usuario: 'salio', nombre_asesor: 'S', codigo_asesor: '1', asegurado: 0, anticipo_40: 25 }]]);
+const aj = new Map([[p1.usuario, base0], ['salio', base0], ['tarde', base0]]);
+const seg = _test.armarRoles([f150, { ...f100, usuario: 'tarde' }, { ...f100, usuario: 'SIN ASIGNAR' }], aj, _test.REGLAS, 'NOVONET', '2026-12', pagos);
+assert.deepEqual(seg.map((r) => [r.usuario, r.valor_a_pagar]), [[p1.usuario, 110], ['tarde', 100], ['salio', -25]]);
+// Llega a 35 después del primer pago: cobra los $550 completos menos lo ya pagado
+const llego = _test.armarRol({ ...filaRol, asegurado_aplicado: true, valor_disponible: 550 }, base0, _test.REGLAS, 'NOVONET', { mes: '2026-12', primerPago: { asegurado: 0, anticipo_40: 190 } });
+assert.equal(llego.valor_a_pagar, 360);
+// Meses: las reglas nuevas no tocan los anteriores
+assert.deepEqual([_test.rigeReglasDic('2026-11'), _test.rigeReglasDic('2026-12'), _test.rigeReglasDic('2027-01')], [false, true, true]);
+assert.deepEqual([_test.mesTerminado('2026-12', '2026-12'), _test.mesTerminado('2026-12', '2027-01')], [false, true]);
+console.log('OK comisiones: dos pagos, asesor nuevo y tarjetas de tercera edad');

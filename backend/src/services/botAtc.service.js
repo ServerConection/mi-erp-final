@@ -22,6 +22,7 @@ const pool = require('../config/db');
 const bot = require('./botVendedor.service');
 const { bitrixCallNovonet } = require('./bitrix.service');
 const poolErp = require('../config/dbErp');
+const { lineasDeOtraInstancia } = require('../shared/waEstadoLineas');
 
 const CATEGORIA = String(process.env.RECONCILIACION_BITRIX_CATEGORIA || '19');
 const MAX_ANTIGUEDAD_MS = 5 * 60 * 1000;
@@ -707,7 +708,7 @@ async function revisar() {
 // ─── Atencion a CONTACTO NUEVO (el bot escribe primero) ──────────────────────
 let ultimaDeteccion = 0; const ultimoEnvioLinea = new Map(); let ultimoEstadoSal = { msg: '', en: 0 };
 async function estadoSaliente(msg) {
-  if (msg === ultimoEstadoSal.msg && Date.now() - ultimoEstadoSal.en < 5 * 60 * 1000) return;
+  if (msg === ultimoEstadoSal.msg && Date.now() - ultimoEstadoSal.en < 60 * 1000) return;
   ultimoEstadoSal = { msg, en: Date.now() };
   await pool.query(
     `INSERT INTO public.batc_config (clave, valor, actualizado_por, actualizado_en) VALUES ('saliente_estado', $1, 'wabot', NOW())
@@ -944,6 +945,11 @@ async function salienteTick(cfg) {
   if (!cfg.salienteLineas.length) return estadoSaliente('Falta elegir la línea desde la que escribe el bot.');
   if (!bot.enHorario(cfg.saliente_inicio, cfg.saliente_fin)) return estadoSaliente(`En espera: fuera del horario ${cfg.saliente_inicio} a ${cfg.saliente_fin}.`);
   const conectadas = cfg.salienteLineas.filter((l) => gestor.getStatus(l) === 'connected');
+  if (!conectadas.length) {
+    // Si otra instancia atiende alguna de estas lineas, el aviso lo da ella: este proceso no sabe si esta conectada.
+    const ajenas = await lineasDeOtraInstancia();
+    if (cfg.salienteLineas.some((l) => ajenas.has(l))) return;
+  }
   if (!conectadas.length) return estadoSaliente(`Ninguna de las ${cfg.salienteLineas.length} línea(s) elegidas está conectada en WABOT.`);
   if (Date.now() - ultimaDeteccion > 60 * 1000) {
     ultimaDeteccion = Date.now();

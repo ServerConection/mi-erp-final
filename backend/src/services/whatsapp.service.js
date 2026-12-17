@@ -12,12 +12,14 @@ const pool = require('../config/db');
 const path = require('path');
 const fs   = require('fs');
 const { restoreLines } = require('./waBootRestore');
+const { lineasDeOtraInstancia, corregirEstados } = require('../shared/waEstadoLineas');
 
 let baileysManager = null;
 let campaignEngine = null;
 let timeoutService = null;
 let scheduler      = null;
 let atcNotifications = null;
+let timerEstados = null;
 
 // Ejecuta la migración del módulo (idempotente: CREATE TABLE IF NOT EXISTS)
 // Así no depende de correrla manualmente desde una PC local.
@@ -113,6 +115,13 @@ const iniciarWhatsApp = async (appInstance) => {
     try { require('./botVendedorNocturno.service').iniciar(baileysManager); } catch (e) { console.error('[BOT-NOCTURNO] no inicio:', e.message); }
     // Bot ATC: vence los 90 s sin respuesta y reintenta mover etapas en Bitrix.
     try { require('./botAtc.service').iniciar(baileysManager); } catch (e) { console.error('[BOT-ATC] no inicio:', e.message); }
+    // Si otro proceso pisó el estado de una línea que está conectada aquí, se corrige.
+    timerEstados = setInterval(() => {
+      corregirEstados(baileysManager)
+        .then((n) => { if (n) console.log(`[WA] Estado corregido en ${n} línea(s) conectadas`); })
+        .catch((e) => console.warn('[WA] No se pudo corregir el estado de las líneas:', e.message));
+    }, 60 * 1000);
+    timerEstados.unref?.();
     // Inbox -> comentarios internos de NOVONET. También se inicia en el monolito.
     require('./inboxBitrixNotes.service').getInboxBitrixNotes().start();
 
@@ -140,7 +149,7 @@ const iniciarWhatsApp = async (appInstance) => {
     if (process.env.WA_SKIP_BOOT_RESTORE === 'true') {
       console.log('[WA] Restauración de líneas al arranque desactivada (WA_SKIP_BOOT_RESTORE)');
     } else {
-      const { rows } = await pool.query(
+      const { rows: todas } = await pool.query(
         `SELECT id, name, status FROM lines
           WHERE deleted_at IS NULL
           ORDER BY last_connected DESC NULLS LAST`
@@ -149,6 +158,13 @@ const iniciarWhatsApp = async (appInstance) => {
       // El disco es la fuente de verdad: sin creds.json no hay sesión que reusar
       // y conectar solo serviría para pedir un QR que nadie está mirando.
       const pgAuth = (process.env.WA_AUTH_STORE || 'disco').toLowerCase() === 'pg';
+      // Líneas que otra instancia tiene vivas: este proceso no les cambia el estado.
+      // En modo 'pg' sí se intentan restaurar (connect() respeta el lease y reintenta:
+      // es lo que pasa en cada deploy). En modo 'disco' no hay lease que lo frene, así
+      // que ni se intentan: serían dos sockets con la misma sesión.
+      const ajenas = await lineasDeOtraInstancia();
+      const rows = pgAuth ? todas : todas.filter(l => !ajenas.has(String(l.id)));
+      if (ajenas.size) console.warn(`[WA] ${ajenas.size} línea(s) las atiende otra instancia: no se toca su estado`);
       const sesionesPg = pgAuth ? (await pool.query(
         "SELECT line_id, data FROM wa_auth_state WHERE key_id='creds'"
       )).rows : [];
@@ -162,10 +178,10 @@ const iniciarWhatsApp = async (appInstance) => {
       });
       // Un QR o socket de un proceso anterior ya no existe. Conservar la línea,
       // pero quitar estados transitorios que no pueden completarse tras el deploy.
-      for (const l of rows.filter(r => !conSesion.includes(r) && ['connecting', 'qr_ready', 'connected'].includes(r.status))) {
+      for (const l of rows.filter(r => !conSesion.includes(r) && !ajenas.has(String(r.id)) && ['connecting', 'qr_ready', 'connected'].includes(r.status))) {
         await pool.query("UPDATE lines SET status='error' WHERE id=$1", [l.id]);
       }
-      for (const l of conSesion) await pool.query("UPDATE lines SET status='connecting' WHERE id=$1", [l.id]);
+      for (const l of conSesion.filter(r => !ajenas.has(String(r.id)))) await pool.query("UPDATE lines SET status='connecting' WHERE id=$1", [l.id]);
 
       const tope = parseInt(process.env.WA_BOOT_RESTORE_MAX || '0', 10);
       const aRestaurar = tope > 0 ? conSesion.slice(0, tope) : conSesion;
@@ -217,6 +233,7 @@ const getBaileysManager = () => baileysManager;
 const getCampaignEngine = () => campaignEngine;
 
 const detenerWhatsApp = async () => {
+  if (timerEstados) { clearInterval(timerEstados); timerEstados = null; }
   atcNotifications?.stop?.();
   scheduler?.stop?.();
   timeoutService?.stop?.();

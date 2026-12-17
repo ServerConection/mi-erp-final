@@ -4,6 +4,15 @@ import { getSocketCompartido } from "../utils/socketCompartido";
 import { puedeAccederGestionables, puedeAccederBolsaLeads } from '../utils/accesoGestionables';
 import { rutaPermitidaAnalista, rutaPermitidaAtc } from '../utils/accesoAnalista';
 import { puedeAccederAdministracion, puedeAccederBilletera, puedeAccederComisiones, puedeAccederHorarios, puedeVerMenuAdministracion } from '../utils/accesoAdministracion';
+import { registrarVisita, obtenerFavoritos, EVENTO_FAVORITOS } from '../utils/favoritosModulos';
+import {
+  BarChart3, Microscope, RadioTower, TrendingUp, Sprout, Bot, FolderKanban, User,
+  CheckCircle2, Circle, Flag, Clock3, Phone, FileText, ClipboardList, Coins, Users,
+  IdCard, Stethoscope, Receipt, Brain, Handshake, Activity, LifeBuoy, ShoppingCart,
+  Monitor, Bell, SearchCheck, Search, Shuffle, Tv, Smartphone, Package, Megaphone,
+  BookOpen, FileSpreadsheet, Folder, Briefcase, CreditCard, MessageCircle, Home,
+  Target, Headset, PhoneCall, AlarmClock, Sparkles,
+} from "lucide-react";
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -364,6 +373,38 @@ const rutaPermitidaPerfilRestringido = (perfil, ruta) => {
   return perfil === 'ATC' && rutaPermitidaAtc(ruta);
 };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// ICONOS DEL MENÚ: emoji → icono de línea blanco (estilo corporativo, 2026-12-17)
+// ─────────────────────────────────────────────────────────────────────────────
+// Los ítems siguen guardando su emoji en `icon`; aquí solo se traduce al dibujar.
+// Se normaliza quitando el selector de variante (U+FE0F) para que "🗂️" y "🗂" coincidan.
+const normalizarEmoji = (e) => String(e || '').replace(/\uFE0F/g, '').trim();
+const ICONOS_MENU = Object.fromEntries(Object.entries({
+  '☎': PhoneCall, '🏠': Home, '🕘': Clock3, '⏰': AlarmClock, '📞': Phone,
+  '📊': BarChart3, '🔬': Microscope, '📈': TrendingUp, '🌱': Sprout, '🛒': ShoppingCart,
+  '🟢': Activity, '🤝': Handshake, '👤': User, '✔': CheckCircle2, '📺': Tv,
+  '📡': RadioTower, '🚩': Flag, '📝': FileText, '💼': Briefcase, '📋': ClipboardList,
+  '🔍': Search, '🖥': Monitor, '📦': Package, '🟣': Circle, '🔀': Shuffle,
+  '💰': Coins, '🔎': SearchCheck, '🗂': FolderKanban, '👥': Users, '💳': CreditCard,
+  '🧾': Receipt, '🩺': Stethoscope, '🎯': Target, '📘': BookOpen, '🔔': Bell,
+  '🤖': Bot, '📱': Smartphone, '💬': MessageCircle, '📣': Megaphone, '🪪': IdCard,
+  '🎧': Headset, '📗': FileSpreadsheet, '🛟': LifeBuoy, '📁': Folder, '🧠': Brain,
+  '✨': Sparkles,
+}).map(([emoji, Icono]) => [normalizarEmoji(emoji), Icono]));
+
+// Dibuja el icono del menú en blanco. Si un emoji nuevo no está en la tabla,
+// se muestra como silueta blanca para no romper el estilo de un solo color.
+function IconoMenu({ emoji, size = 18, activo = false }) {
+  const Icono = ICONOS_MENU[normalizarEmoji(emoji)];
+  const color = activo ? "#ffffff" : "rgba(255,255,255,.82)";
+  if (Icono) return <Icono size={size} strokeWidth={2} color={color} style={{ flexShrink: 0 }} />;
+  return (
+    <span style={{ fontSize: size * 0.95, lineHeight: 1, flexShrink: 0, filter: "grayscale(1) brightness(0) invert(1)", opacity: activo ? 1 : 0.82 }}>
+      {emoji}
+    </span>
+  );
+}
+
 // Lista de IDs de grupos colapsables — se usa para inicializar openGroups
 const GROUP_IDS = [
   "indicadores", "vista-asesor", "seguimiento", "redes", "ventas",
@@ -372,15 +413,12 @@ const GROUP_IDS = [
 ];
 
 const ALL_MENU_ITEMS = [
-  { name: 'Llamadas', path: '/llamadas', icon: '☎', accessCheck: p => !!p && !['ASESOR', 'USUARIO'].includes(p.trim().toUpperCase()) },
+  // Menú ordenado por categorías (2026-12-17). Cada `isSeparator` dibuja el título
+  // de su categoría; si el usuario no ve ningún módulo de ella, el título se oculta.
   { name: "Inicio", path: "/", icon: "🏠", permiso: null },
 
-  // ── NOVONET ACCESS (asistencia / conexión) — visible para todos los perfiles
-  { name: "NOVONET ACCESS", path: RUTA_NOVONET_ACCESS, icon: "🕘", accessCheck: () => true },
-  // Horarios semanales: supervisores consultan; administradores y gerencia también editan.
-  { name: "Horarios", path: "/horarios", icon: "⏰", accessCheck: (p, _e, usuario) => puedeAccederHorarios(p, usuario) },
-  // Piloto de llamadas WhatsApp Desktop ocultas: solo administradores.
-  { name: "Piloto Llamadas", path: "/piloto-llamadas", icon: "📞", accessCheck: (p) => isAdmin(p) },
+  { isSeparator: true, name: "sep-analitica", label: "Analítica & Reportes" },
+  { name: 'Llamadas', path: '/llamadas', icon: '☎', accessCheck: p => !!p && !['ASESOR', 'USUARIO'].includes(p.trim().toUpperCase()) },
 
   // ── Indicadores ──────────────────────────────────────────────────────────
   { name: "Indicadores", path: null, icon: "📊", isGroup: true, groupId: "indicadores" },
@@ -398,6 +436,18 @@ const ALL_MENU_ITEMS = [
   { name: " Bitrix Live",     path: "/bitrix-live",  icon: "🟢",
     accessCheck: (p, _e, usuario) => esJasimbana(usuario) || (p !== 'ASESOR' && p !== 'CONSULTOR') },
 
+  // ── Redes ────────────────────────────────────────────────────────────────
+  // Reactivados (Redes, 2026-08-19). Habían quedado ocultos desde gerencia,
+  // 2026-08, dejando solo WinTracker visible.
+  { name: "WinTracker", path: "/redes-wintracker", icon: "📺", permiso: "Redes" },
+  { name: "Redes Agencia", path: "/redes-agencia", icon: "📡", permiso: "Redes" },
+  { name: "Redes NOVONET", path: "/redes",       icon: "🚩", permiso: "Redes" },
+  { name: "Redes VELSA",   path: "/redes-velsa", icon: "🚩", permiso: "RedesVelsa" },
+
+  { isSeparator: true, name: "sep-ventas", label: "Ventas & Seguimiento" },
+  // NEXO IA: copiloto comercial. Antes solo estaba en el dashboard; misma ruta, sin restricción de perfil.
+  { name: "NEXO IA", path: "/nexo-ia", icon: "✨", accessCheck: () => true },
+
   // Mis negociaciones (deals Bitrix): solo administradores.
   { name: " Mis negociaciones", path: "/mis-negociaciones", icon: "🤝", accessCheck: (p) => isAdmin(p) },
 
@@ -412,14 +462,6 @@ const ALL_MENU_ITEMS = [
   { name: "Seguimiento NOVONET", path: "/seguimiento-ventas", icon: "✔️", permiso: "SeguimientoVentas", isChild: true, group: "seguimiento" },
   { name: "Seguimiento VELSA",   path: "/seguimiento-velsa",  icon: "✔️", permiso: "SeguimientoVelsa",  isChild: true, group: "seguimiento" },
   { name: "Seguimiento SEMILLERO", path: "/seguimiento-semillero", icon: "🌱", isChild: true, group: "seguimiento" },
-
-  // ── Redes ────────────────────────────────────────────────────────────────
-  // Reactivados (Redes, 2026-08-19). Habían quedado ocultos desde gerencia,
-  // 2026-08, dejando solo WinTracker visible.
-  { name: "WinTracker", path: "/redes-wintracker", icon: "📺", permiso: "Redes" },
-  { name: "Redes Agencia", path: "/redes-agencia", icon: "📡", permiso: "Redes" },
-  { name: "Redes NOVONET", path: "/redes",       icon: "🚩", permiso: "Redes" },
-  { name: "Redes VELSA",   path: "/redes-velsa", icon: "🚩", permiso: "RedesVelsa" },
 
   // ── Ventas ───────────────────────────────────────────────────────────────
   { name: "Ventas", path: null, icon: "📝", isGroup: true, groupId: "ventas" },
@@ -449,6 +491,14 @@ const ALL_MENU_ITEMS = [
   // { name: "Resumenes", path: null, icon: "📦", isGroup: true, groupId: "resumenes" },
   // { name: "Resumen NOVONET", path: "/resumen-novonet", icon: "📊", permiso: "ResumenNovonet", isChild: true, group: "resumenes" },
   // { name: "Resumen VELSA",   path: "/resumen-velsa",   icon: "🟣", permiso: "ResumenVelsa",   isChild: true, group: "resumenes" },
+
+  { isSeparator: true, name: "sep-equipo", label: "Equipo & Operación" },
+  // ── NOVONET ACCESS (asistencia / conexión) — visible para todos los perfiles
+  { name: "NOVONET ACCESS", path: RUTA_NOVONET_ACCESS, icon: "🕘", accessCheck: () => true },
+  // Horarios semanales: supervisores consultan; administradores y gerencia también editan.
+  { name: "Horarios", path: "/horarios", icon: "⏰", accessCheck: (p, _e, usuario) => puedeAccederHorarios(p, usuario) },
+  // Piloto de llamadas WhatsApp Desktop ocultas: solo administradores.
+  { name: "Piloto Llamadas", path: "/piloto-llamadas", icon: "📞", accessCheck: (p) => isAdmin(p) },
 
   // Asesores comisionistas: control de conexión para la toma de leads.
   { name: "Reparto de Gestionables", path: "/gestionables-asesores", icon: "📋",
@@ -497,6 +547,7 @@ const ALL_MENU_ITEMS = [
   // Formularios fue retirado únicamente del menú lateral. Las rutas y sus
   // interfaces se mantienen intactas para no eliminar su implementación.
 
+  { isSeparator: true, name: "sep-comunicacion", label: "Comunicación & WhatsApp" },
   // ── Broadcast por canal — acceso según empresa + perfil ─────────────────
   { name: "Broadcast", path: null, icon: "📡", isGroup: true, groupId: "broadcast" },
   { name: " Broadcast NOVONET", path: "/broadcast-novonet", icon: "📡",
@@ -534,6 +585,7 @@ const ALL_MENU_ITEMS = [
   { name: "Uso y cobertura", path: "/whatsapp/uso", icon: "📈", isChild: true, group: "wabot",
     accessCheck: (p) => ['ADMINISTRADOR', 'GERENCIA', 'GERENTE', 'DATOS', 'ANALISTA', 'SUPERVISOR', 'COORDINADOR'].includes((p || '').toUpperCase()) },
 
+  { isSeparator: true, name: "sep-herramientas", label: "Herramientas" },
   // ── Archivos compartidos (planillas colaborativas) ──────────────────────────
   // Visible para todos menos CONSULTOR: quien no tenga archivos compartidos
   // simplemente verá la lista vacía, y en cuanto le compartan uno aparece solo.
@@ -721,6 +773,20 @@ export default function DashboardLayout() {
     }
   }, [location.pathname, permisos, user, navigate]);
 
+  // ── Favoritos: suma una visita cada vez que el usuario entra a un módulo del menú ──
+  const usuarioFavoritos = user?.usuario || user?.username || '';
+  const [, setFavTick] = useState(0);
+  useEffect(() => {
+    if (!usuarioFavoritos) return;
+    const esModulo = ALL_MENU_ITEMS.some(m => !m.isSeparator && !m.isGroup && m.path === location.pathname);
+    if (esModulo) registrarVisita(usuarioFavoritos, location.pathname);
+  }, [location.pathname, usuarioFavoritos]);
+  useEffect(() => {
+    const refrescar = () => setFavTick(t => t + 1);
+    window.addEventListener(EVENTO_FAVORITOS, refrescar);
+    return () => window.removeEventListener(EVENTO_FAVORITOS, refrescar);
+  }, []);
+
   const handleLogout = () => {
     if (socketSingleton) {
       socketSingleton.disconnect();
@@ -783,7 +849,8 @@ export default function DashboardLayout() {
     ALL_MENU_ITEMS.filter(i => i.isChild && passaAcceso(i)).map(i => i.group)
   );
 
-  const menuItems = ALL_MENU_ITEMS.filter(item => {
+  const menuItemsConTitulos = ALL_MENU_ITEMS.filter(item => {
+    if (item.isSeparator) return true; // los títulos vacíos se quitan abajo
     if (item.isGroup) {
       if (item.accessCheck) {
         const p = (user?.perfil  || '').toUpperCase();
@@ -797,8 +864,18 @@ export default function DashboardLayout() {
     ? { ...item, name: ((user?.empresa || "").trim().toUpperCase() === "VELSA" || (user?.perfil || "").trim().toUpperCase() === "CAPACITACION_DE") ? "VELSA ACCESS" : "NOVONET ACCESS" }
     : item);
 
+  // Quita el título de una categoría cuando el usuario no ve ningún módulo de ella.
+  const menuItems = menuItemsConTitulos.filter((item, idx) => {
+    if (!item.isSeparator) return true;
+    const siguiente = menuItemsConTitulos[idx + 1];
+    return !!siguiente && !siguiente.isSeparator;
+  });
+
   // Solo ítems navegables (sin separadores) para búsqueda de título/icono
   const navItems = menuItems.filter(item => !item.isSeparator);
+
+  // Los 6 módulos más visitados entre los que el usuario puede ver hoy (sin "Inicio").
+  const favoritos = obtenerFavoritos(usuarioFavoritos, navItems.filter(i => !i.isGroup), 6);
 
   return (
     <>
@@ -908,12 +985,50 @@ export default function DashboardLayout() {
             className="flex-1 dl-sidebar-scrollbar overflow-y-auto"
             style={{ padding: isDesktopCollapsed ? "1rem 0.5rem" : "1rem 0.75rem" }}
           >
-            {/* Separador de sección */}
-            {!isDesktopCollapsed && (
-              <p style={{ fontSize: "0.58rem", fontWeight: 800, color: "#7c8db5", textTransform: "uppercase", letterSpacing: "0.14em", padding: "0 0.5rem", marginBottom: "0.5rem" }}>
-                Navegación
-              </p>
+            {/* ── Favoritos: 6 módulos más visitados por el usuario ── */}
+            {favoritos.length > 0 && (
+              <div style={{ marginBottom: "0.9rem" }}>
+                {!isDesktopCollapsed && (
+                  <p style={{ fontSize: "0.58rem", fontWeight: 800, color: "#7c8db5", textTransform: "uppercase", letterSpacing: "0.14em", padding: "0 0.5rem", marginBottom: "0.5rem" }}>
+                    Favoritos
+                  </p>
+                )}
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  {favoritos.map((item) => {
+                    const isActive = location.pathname === item.path;
+                    return (
+                      <button
+                        key={`fav-${item.path}`}
+                        onClick={() => { navigate(item.path); setSidebarOpen(false); }}
+                        title={isDesktopCollapsed ? item.name.trim() : undefined}
+                        className={`w-full flex items-center dl-nav-btn ${isActive ? "dl-active" : ""}`}
+                        style={{
+                          borderRadius: 10,
+                          padding: isDesktopCollapsed ? "0.6rem 0" : "0.52rem 0.75rem",
+                          justifyContent: isDesktopCollapsed ? "center" : "flex-start",
+                          gap: isDesktopCollapsed ? 0 : 10,
+                          borderLeft: isActive ? "3px solid #60a5fa" : "3px solid transparent",
+                          color: isActive ? "#ffffff" : "#cbd5e1",
+                          fontWeight: isActive ? 700 : 500,
+                          cursor: "pointer",
+                          background: isActive ? "rgba(59,130,246,.16)" : "transparent",
+                        }}
+                      >
+                        <IconoMenu emoji={item.icon} size={isDesktopCollapsed ? 22 : 17} activo={isActive} />
+                        {!isDesktopCollapsed && (
+                          <span className="dl-nav-label truncate" style={{ fontSize: "0.8rem", letterSpacing: ".01em" }}>
+                            {item.name.trim()}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ height: 1, background: "rgba(255,255,255,.08)", margin: isDesktopCollapsed ? "10px 4px 0" : "10px 0.5rem 0" }} />
+              </div>
             )}
+
+            {/* El título "Navegación" se retiró: ahora cada categoría tiene su propio título. */}
 
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               {menuItems.map((item) => {
@@ -924,11 +1039,11 @@ export default function DashboardLayout() {
                   );
                   return (
                     <div key={item.name} style={{
-                      fontSize: "0.58rem", fontWeight: 800, color: "#5b6b91",
+                      fontSize: "0.58rem", fontWeight: 800, color: "#7c8db5",
                       textTransform: "uppercase", letterSpacing: "0.14em",
-                      padding: "0.6rem 0.5rem 0.2rem",
+                      padding: "0.85rem 0.5rem 0.3rem",
                     }}>
-                      WhatsApp
+                      {item.label}
                     </div>
                   );
                 }
@@ -956,9 +1071,7 @@ export default function DashboardLayout() {
                         background: groupActive ? "rgba(59,130,246,.16)" : "transparent",
                       }}
                     >
-                      <span style={{ fontSize: isDesktopCollapsed ? "1.35rem" : "1.05rem", lineHeight: 1, flexShrink: 0 }}>
-                        {item.icon}
-                      </span>
+                      <IconoMenu emoji={item.icon} size={isDesktopCollapsed ? 22 : 17} activo={groupActive} />
                       {!isDesktopCollapsed && (
                         <>
                           <span className="dl-nav-label truncate" style={{ fontSize: "0.8rem", letterSpacing: ".01em" }}>
@@ -1000,9 +1113,7 @@ export default function DashboardLayout() {
                     {isChild && !isDesktopCollapsed && (
                       <span style={{ color: "#5b6b91", fontSize: "0.65rem", flexShrink: 0, marginRight: -4 }}>└</span>
                     )}
-                    <span style={{ fontSize: isDesktopCollapsed ? "1.35rem" : isChild ? "0.9rem" : "1.05rem", lineHeight: 1, flexShrink: 0, filter: isActive ? "none" : "saturate(.8)" }}>
-                      {item.icon}
-                    </span>
+                    <IconoMenu emoji={item.icon} size={isDesktopCollapsed ? 22 : isChild ? 15 : 17} activo={isActive} />
                     {!isDesktopCollapsed && (
                       <span className="dl-nav-label truncate" style={{ fontSize: isChild ? "0.75rem" : "0.8rem", letterSpacing: ".01em" }}>
                         {item.name}

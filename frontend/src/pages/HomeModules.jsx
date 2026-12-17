@@ -32,15 +32,15 @@ const getUserInfo = () => {
   }
 };
 
-// Acentos de color por categoría — clases Tailwind consistentes con el sistema de diseño
-const ACCENTS = {
-  azul:    { icon: "text-blue-600",    chip: "bg-blue-50 text-blue-700 border-blue-100",       glow: "group-hover:shadow-[0_12px_32px_-8px_rgba(37,99,235,0.35)]" },
-  verde:   { icon: "text-emerald-600", chip: "bg-emerald-50 text-emerald-700 border-emerald-100", glow: "group-hover:shadow-[0_12px_32px_-8px_rgba(16,185,129,0.35)]" },
-  naranja: { icon: "text-orange-600",  chip: "bg-orange-50 text-orange-700 border-orange-100",  glow: "group-hover:shadow-[0_12px_32px_-8px_rgba(249,115,22,0.35)]" },
-  morado:  { icon: "text-violet-600",  chip: "bg-violet-50 text-violet-700 border-violet-100",  glow: "group-hover:shadow-[0_12px_32px_-8px_rgba(139,92,246,0.35)]" },
-  rosa:    { icon: "text-rose-600",    chip: "bg-rose-50 text-rose-700 border-rose-100",        glow: "group-hover:shadow-[0_12px_32px_-8px_rgba(225,29,72,0.35)]" },
-  cian:    { icon: "text-cyan-600",    chip: "bg-cyan-50 text-cyan-700 border-cyan-100",        glow: "group-hover:shadow-[0_12px_32px_-8px_rgba(8,145,178,0.35)]" },
-  ambar:   { icon: "text-amber-600",   chip: "bg-amber-50 text-amber-700 border-amber-100",     glow: "group-hover:shadow-[0_12px_32px_-8px_rgba(217,119,6,0.35)]" },
+// Estilo corporativo único: icono blanco sobre azul marino (mismo tono del encabezado).
+// Reemplaza los acentos de color por módulo/categoría (2026-12-17).
+// El campo `accent` de cada módulo se conserva en los datos, pero ya no se usa para pintar.
+const CORPORATIVO = {
+  // Azul más claro que el encabezado para que los iconos no se pierdan con él (2026-12-17).
+  // #6F8BC4 (cercano a #7E99CC) mantiene contraste ≥ 3:1 con el icono blanco.
+  iconBox: "bg-[#6F8BC4] text-white border border-[#5F7BB5] shadow-sm",
+  chip:    "bg-slate-100 text-[#13295a] border-slate-200",
+  glow:    "hover:shadow-[0_12px_32px_-8px_rgba(15,33,71,0.30)]",
 };
 
 const CATEGORIES = {
@@ -250,6 +250,17 @@ export default function HomeModules() {
     return out;
   }, [filtered]);
 
+  // Categorías con al menos un módulo visible (respeta permisos y búsqueda activa).
+  const categoriasDisponibles = useMemo(
+    () => Object.keys(CATEGORIES).filter((k) => grouped[k]?.length > 0),
+    [grouped]
+  );
+
+  // Accesos rápidos del encabezado: baja suavemente hasta la sección elegida.
+  const irACategoria = (catKey) => {
+    document.getElementById(`cat-${catKey}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Buenos días" : hour < 19 ? "Buenas tardes" : "Buenas noches";
 
@@ -283,6 +294,25 @@ export default function HomeModules() {
             />
           </div>
         </div>
+
+        {/* Accesos rápidos por categoría (debajo del buscador) */}
+        {categoriasDisponibles.length > 0 && (
+          <div className="relative mt-6 pt-5 border-t border-white/10 flex flex-wrap md:justify-end gap-2">
+            {categoriasDisponibles.map((catKey) => (
+              <button
+                key={catKey}
+                type="button"
+                onClick={() => irACategoria(catKey)}
+                className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/10 px-3.5 py-1.5 text-[12.5px] font-medium text-slate-100 hover:bg-white/20 hover:border-white/25 transition-colors"
+              >
+                {CATEGORIES[catKey].label}
+                <span className="rounded-full bg-white/15 px-1.5 text-[11px] text-slate-300">
+                  {grouped[catKey].length}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Grupos por categoría */}
@@ -290,11 +320,10 @@ export default function HomeModules() {
         const items = grouped[catKey];
         if (!items || items.length === 0) return null;
         const cat = CATEGORIES[catKey];
-        const accent = ACCENTS[cat.accent];
         return (
-          <section key={catKey} className="mb-9">
+          <section key={catKey} id={`cat-${catKey}`} className="mb-9 scroll-mt-24">
             <div className="flex items-center gap-2.5 mb-4">
-              <span className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ${accent.chip}`}>
+              <span className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ${CORPORATIVO.chip}`}>
                 {cat.label}
               </span>
               <span className="text-[12px] text-slate-400">{items.length} módulo{items.length !== 1 ? "s" : ""}</span>
@@ -303,15 +332,14 @@ export default function HomeModules() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {items.map((mod) => {
-                const a = ACCENTS[mod.accent];
                 const Icon = mod.icon;
                 return (
                   <div
                     key={mod.path}
                     onClick={() => navigate(mod.path)}
-                    className={`group relative p-6 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-300 transition-all duration-300 cursor-pointer shadow-card ${a.glow} hover:-translate-y-1 overflow-hidden`}
+                    className={`group relative p-6 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-300 transition-all duration-300 cursor-pointer shadow-card ${CORPORATIVO.glow} hover:-translate-y-1 overflow-hidden`}
                   >
-                    <div className={`w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center mb-4 ${a.icon} group-hover:scale-110 transition-transform duration-300 border border-slate-200/70`}>
+                    <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${CORPORATIVO.iconBox} group-hover:scale-110 transition-transform duration-300`}>
                       <Icon size={22} strokeWidth={2} />
                     </div>
 

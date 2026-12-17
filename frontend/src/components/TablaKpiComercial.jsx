@@ -82,6 +82,23 @@ const colorSemaforo = (col, real, meta) => {
   return 'text-rose-600';
 };
 
+// ── Tamaños de letra (2026-12-17) ────────────────────────────────────────────
+// 'normal' = como siempre (9 px). 'grande' = valores más legibles con jerarquía:
+// Real resalta (13 px negrita), Pto queda secundario en gris (11 px), nombres 12 px.
+// Las clases van escritas completas para que Tailwind las detecte.
+const TAMANOS = {
+  normal: {
+    tabla: 'text-[9px]', celda: 'px-2 py-1.5', pto: '', conteo: '', real: '',
+    nombre: '', colNombre: 'min-w-[170px]', head: '', filaGrupo: 'py-1.5',
+    total: 'py-2', totalNombre: 'text-[9px]', alto: 'max-h-[600px]',
+  },
+  grande: {
+    tabla: 'text-[11px]', celda: 'px-3 py-2', pto: 'text-[11px]', conteo: 'text-[12px]', real: 'text-[13px] !font-black',
+    nombre: 'text-[12px]', colNombre: 'min-w-[240px]', head: 'text-[10px]', filaGrupo: 'py-2',
+    total: 'py-2.5', totalNombre: 'text-[11px]', alto: 'max-h-[720px]',
+  },
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 export default function TablaKpiComercial({
   titulo,
@@ -94,7 +111,10 @@ export default function TablaKpiComercial({
   // Respuesta completa de /api/kpi-comercial ({ empresa, fechaDesde, fechaHasta,
   // asesores }) — la usa solo el Excel para título, periodo y metas %.
   contexto = null,
+  // 'normal' | 'grande' — 'grande' solo se usa hoy en KPI POR ASESOR (Indicadores).
+  tamano = 'normal',
 }) {
+  const T = TAMANOS[tamano] || TAMANOS.normal;
   const [abiertos, setAbiertos] = useState({});
   const scrollSuperiorRef = useRef(null);
   const scrollTablaRef = useRef(null);
@@ -146,24 +166,24 @@ export default function TablaKpiComercial({
   const celdas = (f, destacado = false) => COLUMNAS.flatMap((c) => {
     const real = n(f[c.campo]);
     const meta = metaMostrada(c, f, divisorMeta);
-    const base = `text-center px-2 py-1.5 whitespace-nowrap tabular-nums ${destacado ? 'font-black' : 'font-semibold'}`;
+    const base = `text-center ${T.celda} whitespace-nowrap tabular-nums ${destacado ? 'font-black' : 'font-semibold'}`;
     const out = [];
     if (meta !== null) {
       out.push(
-        <td key={`${c.campo}-pto`} className={`${base} text-slate-400 bg-slate-50/60 border-r border-slate-100`}>
+        <td key={`${c.campo}-pto`} className={`${base} ${T.pto} text-slate-400 bg-slate-50/60 border-r border-slate-100`}>
           {fmt(c, meta)}
         </td>
       );
     }
     if (c.conteo) {
       out.push(
-        <td key={`${c.campo}-n`} className={`${base} text-slate-700 border-r border-slate-100`}>
+        <td key={`${c.campo}-n`} className={`${base} ${T.conteo} text-slate-700 border-r border-slate-100`}>
           {fmt({ tipo: 'num' }, f[c.conteo])}
         </td>
       );
     }
     out.push(
-      <td key={`${c.campo}-real`} className={`${base} ${colorSemaforo(c, real, meta)} border-r border-slate-200`}>
+      <td key={`${c.campo}-real`} className={`${base} ${T.real} ${colorSemaforo(c, real, meta)} border-r border-slate-200`}>
         {fmt(c, real)}
       </td>
     );
@@ -172,16 +192,16 @@ export default function TablaKpiComercial({
 
   const filaTotal = total && (
     <tr className="bg-slate-800 text-white border-b-2 border-slate-900">
-      <td className="px-3 py-2 sticky left-0 bg-slate-800 z-20 font-black text-[9px] whitespace-nowrap">
+      <td className={`px-3 ${T.total} sticky left-0 bg-slate-800 z-20 font-black ${T.totalNombre} whitespace-nowrap`}>
         {total.nombre || 'TOTAL'}
       </td>
       {COLUMNAS.flatMap((c) => {
         const real = n(total[c.campo]);
         const meta = metaMostrada(c, total, divisorMeta);
         const out = [];
-        if (meta !== null) out.push(<td key={`t-${c.campo}-p`} className="text-center px-2 py-2 text-slate-400 font-bold tabular-nums">{fmt(c, meta)}</td>);
-        if (c.conteo) out.push(<td key={`t-${c.campo}-n`} className="text-center px-2 py-2 font-black tabular-nums">{fmt({ tipo: 'num' }, total[c.conteo])}</td>);
-        out.push(<td key={`t-${c.campo}-r`} className="text-center px-2 py-2 font-black tabular-nums border-r border-slate-700">{fmt(c, real)}</td>);
+        if (meta !== null) out.push(<td key={`t-${c.campo}-p`} className={`text-center px-2 ${T.total} ${T.pto} text-slate-400 font-bold tabular-nums`}>{fmt(c, meta)}</td>);
+        if (c.conteo) out.push(<td key={`t-${c.campo}-n`} className={`text-center px-2 ${T.total} ${T.conteo} font-black tabular-nums`}>{fmt({ tipo: 'num' }, total[c.conteo])}</td>);
+        out.push(<td key={`t-${c.campo}-r`} className={`text-center px-2 ${T.total} ${T.real} font-black tabular-nums border-r border-slate-700`}>{fmt(c, real)}</td>);
         return out;
       })}
     </tr>
@@ -206,12 +226,12 @@ export default function TablaKpiComercial({
       <div ref={scrollSuperiorRef} onScroll={(e) => { if (scrollTablaRef.current) scrollTablaRef.current.scrollLeft = e.currentTarget.scrollLeft; }} className="overflow-x-auto overflow-y-hidden border-b border-slate-200">
         <div style={{ width: anchoTabla, height: 8 }} />
       </div>
-      <div ref={scrollTablaRef} onScroll={(e) => { if (scrollSuperiorRef.current) scrollSuperiorRef.current.scrollLeft = e.currentTarget.scrollLeft; }} className="overflow-x-auto max-h-[600px]">
-        <table ref={tablaRef} className="w-full text-[9px] border-collapse">
+      <div ref={scrollTablaRef} onScroll={(e) => { if (scrollSuperiorRef.current) scrollSuperiorRef.current.scrollLeft = e.currentTarget.scrollLeft; }} className={`overflow-x-auto ${T.alto}`}>
+        <table ref={tablaRef} className={`w-full ${T.tabla} border-collapse`}>
           <thead className="sticky top-0 z-30">
             {/* Fila 1: nombre del indicador */}
-            <tr className="bg-slate-100 text-slate-700 font-black uppercase">
-              <th rowSpan={2} className="px-3 py-2 text-left sticky left-0 bg-slate-100 z-40 border-r border-slate-300 min-w-[170px]">
+            <tr className={`bg-slate-100 text-slate-700 font-black uppercase ${T.head}`}>
+              <th rowSpan={2} className={`px-3 py-2 text-left sticky left-0 bg-slate-100 z-40 border-r border-slate-300 ${T.colNombre}`}>
                 Entidad
               </th>
               {COLUMNAS.map((c) => (
@@ -222,7 +242,7 @@ export default function TablaKpiComercial({
               ))}
             </tr>
             {/* Fila 2: Pto / Real */}
-            <tr className="bg-slate-50 text-slate-500 font-bold uppercase">
+            <tr className={`bg-slate-50 text-slate-500 font-bold uppercase ${T.head}`}>
               {COLUMNAS.flatMap((c) => {
                 const out = [];
                 if (c.meta) out.push(<th key={`${c.campo}-hp`} className="px-2 py-1 text-center border-r border-slate-100">Pto</th>);
@@ -239,7 +259,7 @@ export default function TablaKpiComercial({
 
             {!agrupado && filasOrdenadas.map((f, i) => (
               <tr key={f.nombre || i} className={`border-b border-slate-100 ${i % 2 ? 'bg-slate-50/40' : 'bg-white'} hover:bg-blue-50/50`}>
-                <td className={`px-3 py-1.5 font-black text-slate-700 sticky left-0 z-10 border-r border-slate-200 whitespace-nowrap ${i % 2 ? 'bg-slate-50' : 'bg-white'}`}>
+                <td className={`px-3 py-1.5 font-black text-slate-700 sticky left-0 z-10 border-r border-slate-200 whitespace-nowrap ${T.nombre} ${i % 2 ? 'bg-slate-50' : 'bg-white'}`}>
                   {f.nombre}
                 </td>
                 {celdas(f)}
@@ -252,12 +272,12 @@ export default function TablaKpiComercial({
                 <tr key={`g-${sup}`}
                     onClick={() => setAbiertos(p => ({ ...p, [sup]: !abierto }))}
                     className="bg-blue-900 text-white cursor-pointer hover:bg-blue-800 border-b border-blue-700">
-                  <td className="px-3 py-1.5 font-black sticky left-0 bg-blue-900 z-10 whitespace-nowrap">
+                  <td className={`px-3 ${T.filaGrupo} font-black sticky left-0 bg-blue-900 z-10 whitespace-nowrap ${T.nombre}`}>
                     {abierto ? '▾' : '▸'} {sup}
                     <span className="ml-2 font-bold text-blue-200">({hijos.length})</span>
                   </td>
                   <td colSpan={COLUMNAS.reduce((s, c) => s + anchoColumna(c), 0)}
-                      className="px-3 py-1.5 text-blue-200 font-bold">
+                      className={`px-3 ${T.filaGrupo} text-blue-200 font-bold ${T.nombre}`}>
                     Leads: {hijos.reduce((s, h) => s + n(h.leads_total), 0).toLocaleString('es-EC')}
                     {'  ·  '}Gestionables: {hijos.reduce((s, h) => s + n(h.leads_gestion), 0).toLocaleString('es-EC')}
                     {'  ·  '}Ingresos CRM: {hijos.reduce((s, h) => s + n(h.ingresos_crm), 0).toLocaleString('es-EC')}
@@ -265,7 +285,7 @@ export default function TablaKpiComercial({
                 </tr>,
                 ...(abierto ? hijos.map((f, i) => (
                   <tr key={`${sup}-${f.nombre || i}`} className={`border-b border-slate-100 ${i % 2 ? 'bg-slate-50/40' : 'bg-white'} hover:bg-blue-50/50`}>
-                    <td className={`px-3 py-1.5 pl-7 font-bold text-slate-600 sticky left-0 z-10 border-r border-slate-200 whitespace-nowrap ${i % 2 ? 'bg-slate-50' : 'bg-white'}`}>
+                    <td className={`px-3 py-1.5 pl-7 font-bold text-slate-600 sticky left-0 z-10 border-r border-slate-200 whitespace-nowrap ${T.nombre} ${i % 2 ? 'bg-slate-50' : 'bg-white'}`}>
                       ↳ {f.nombre}
                     </td>
                     {celdas(f)}

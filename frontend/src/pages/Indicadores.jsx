@@ -8,6 +8,7 @@ import { useCargaDiferida, EstilosCarga, BarraCarga } from "../components/Feedba
 import { fetchConSesion } from "../utils/sesion";
 import { registrarFiltrosModulo, usarAuditoriaModulo } from '../utils/registrarAccesoModulo.js';
 import TablaOrigenesEtapas from '../components/TablaOrigenesEtapas';
+import SeccionPlegable from '../components/SeccionPlegable';
 import { TOOLTIPS_INDICADORES as TIP } from "../utils/indicadoresTooltips";
 import { calcularStatsIndicadores } from "../utils/indicadoresStats";
 import { ValorBarra } from "../utils/etiquetaBarra";
@@ -352,14 +353,14 @@ function MultiSelectCanal({ value = [], onChange, options = [], accentColor = "b
   const opcionesVisibles = searchable && busqueda.trim()
     ? options.filter(opt => normalizarBusqueda(opt).includes(normalizarBusqueda(busqueda.trim())))
     : options;
-  const btnCls = `w-full text-left bg-slate-50 border border-slate-200 rounded-lg px-3 py-[9px] text-[9px] font-bold text-slate-600 flex justify-between items-center gap-1 hover:border-${accentColor}-300 transition-colors`;
+  const btnCls = `w-full text-left bg-white border border-slate-300 rounded-lg px-3 py-[9px] text-[9px] font-bold text-slate-900 flex justify-between items-center gap-1 hover:border-${accentColor}-300 transition-colors`;
   return (
     <div ref={ref} className="relative">
       <button onClick={() => setOpen(o => !o)} className={btnCls}>
         <span className="truncate" title={value.length ? value.join(', ') : placeholder}>
           {value.length === 0 ? placeholder : value.length === 1 ? value[0] : `${value.length} SELECCIONADAS`}
         </span>
-        <span className={`text-${accentColor}-400 text-[8px] shrink-0`}>{open ? '▲' : '▼'}</span>
+        <span className="text-slate-500 text-[8px] shrink-0">{open ? '▲' : '▼'}</span>
       </button>
       {open && (
         // w-max: el desplegable se ensancha al contenido en vez de quedar atado
@@ -633,6 +634,11 @@ export default function ReporteComercialCore({
   // Tablas KPI comerciales (estructura pedida por gerencia). Aisladas: si el
   // endpoint falla, las tablas salen vacías y el resto del dashboard sigue.
   const [kpiComercial, setKpiComercial] = useState({ supervisores: [], asesores: [], total: null });
+  // Contador de la sección plegable "Leads por origen y etapa" (mismo criterio que agruparOrigenesEtapas).
+  const numOrigenes = useMemo(
+    () => new Set((data.origenesEtapasDia || []).map(f => f.origen || 'SIN ORIGEN')).size,
+    [data.origenesEtapasDia]
+  );
   // Monitoreo: SOLO lo creado hoy (Bitrix o Jotform), con meta diaria
   const [kpiDiario, setKpiDiario] = useState({ supervisores: [], asesores: [], total: null });
   const [filtros, setFiltros]           = useState({ fechaDesde: getPrimerDiaMesEcuador(), fechaHasta: getFechaHoyEcuador(), asesor: [], supervisor: "", estadoNetlife: "", estadoRegularizacion: "", etapaCRM: [], etapaJotform: "", canal: [], idBitrix: "", gestionables: "", fechaActivacionDesde: "", fechaActivacionHasta: "" });
@@ -2033,7 +2039,7 @@ ${asesoresPDF.length>0?`
           <div className="relative z-30 bg-white/80 backdrop-blur-sm rounded-2xl shadow-sm mb-8 overflow-visible border border-slate-200/80" style={{boxShadow:'0 1px 3px rgba(0,0,0,.06),0 4px 16px rgba(37,99,235,.04)'}}>
             <div className="p-6 grid grid-cols-1 md:grid-cols-3 lg:grid-cols-9 gap-4 items-end">
               <div className="lg:col-span-2 flex flex-col gap-2">
-                <label className="text-[9px] font-black text-blue-400 italic tracking-widest uppercase">PERÍODO DE CONSULTA</label>
+                <label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">PERÍODO DE CONSULTA</label>
                 <div className="flex bg-white border border-slate-300 rounded-2xl p-1.5 shadow-inner">
                   <input type="date" className="bg-transparent text-slate-800 text-center text-[11px] font-bold outline-none w-full"
                     value={filtros.fechaDesde} onChange={e => updateFiltro('fechaDesde', e.target.value)} />
@@ -2043,8 +2049,8 @@ ${asesoresPDF.length>0?`
                 </div>
               </div>
               <div className="lg:col-span-2 flex flex-col gap-2">
-                <label className="text-[9px] font-black text-purple-400 italic tracking-widest uppercase" title="Filtro opcional e independiente. Si lo dejas vacío no afecta nada (se sigue filtrando solo por fecha de creación). Si seleccionas un período aquí, se agrega como filtro adicional sobre la fecha en que se activó el servicio.">📅 FECHA ACTIVACIÓN (OPCIONAL)</label>
-                <div className="flex bg-white border border-purple-300 rounded-2xl p-1.5 shadow-inner">
+                <label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase" title="Filtro opcional e independiente. Si lo dejas vacío no afecta nada (se sigue filtrando solo por fecha de creación). Si seleccionas un período aquí, se agrega como filtro adicional sobre la fecha en que se activó el servicio.">📅 FECHA ACTIVACIÓN (OPCIONAL)</label>
+                <div className="flex bg-white border border-slate-300 rounded-2xl p-1.5 shadow-inner">
                   <input type="date" className="bg-transparent text-slate-800 text-center text-[11px] font-bold outline-none w-full"
                     value={filtros.fechaActivacionDesde} onChange={e => updateFiltro('fechaActivacionDesde', e.target.value)} />
                   <div className="text-slate-400 px-2 font-black self-center">-</div>
@@ -2054,13 +2060,13 @@ ${asesoresPDF.length>0?`
                     <button
                       title="Quitar filtro de fecha de activación"
                       onClick={() => { updateFiltro('fechaActivacionDesde', ''); updateFiltro('fechaActivacionHasta', ''); }}
-                      className="text-purple-400 hover:text-purple-600 font-black px-1"
+                      className="text-slate-400 hover:text-red-500 font-black px-1"
                     >✕</button>
                   )}
                 </div>
               </div>
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-slate-500 italic uppercase">ASESOR</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">ASESOR</label>
                 <MultiSelectCanal
                   value={filtros.asesor}
                   onChange={vals => updateFiltro('asesor', vals)}
@@ -2071,7 +2077,7 @@ ${asesoresPDF.length>0?`
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-slate-500 italic uppercase">SUPERVISOR</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">SUPERVISOR</label>
                 <select className={selectCls} value={filtros.supervisor} onChange={e => updateFiltro('supervisor', e.target.value)}>
                   <option value="">TODOS</option>
                   {[...new Set((allSupervisores || []).map(s => s.nombre_grupo).filter(n => n && n !== 'SIN ASIGNAR'))].sort().map((nombre, i) => (
@@ -2080,7 +2086,7 @@ ${asesoresPDF.length>0?`
                 </select>
               </div>
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-slate-500 italic uppercase">ETAPA CRM</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">ETAPA CRM</label>
                 <MultiSelectCanal
                   value={filtros.etapaCRM}
                   onChange={vals => updateFiltro('etapaCRM', vals)}
@@ -2090,7 +2096,7 @@ ${asesoresPDF.length>0?`
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-slate-500 italic uppercase">NETLIFE</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">NETLIFE</label>
                 <select className={selectCls} value={filtros.estadoNetlife} onChange={e => updateFiltro('estadoNetlife', e.target.value)}>
                   <option value="">TODOS</option>
                   <option value="ACTIVO">ACTIVO</option>
@@ -2098,14 +2104,14 @@ ${asesoresPDF.length>0?`
                 </select>
               </div>
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-slate-500 italic uppercase">ETAPA JOTFORM</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">ETAPA JOTFORM</label>
                 <select className={selectCls} value={filtros.etapaJotform} onChange={e => updateFiltro('etapaJotform', e.target.value)}>
                   <option value="">TODAS</option>
                   {ETAPAS_JOTFORM.map((etapa, i) => <option key={i} value={etapa}>{etapa}</option>)}
                 </select>
               </div>
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-slate-500 italic uppercase">REGULARIZACIÓN</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">REGULARIZACIÓN</label>
                 <select className={selectCls} value={filtros.estadoRegularizacion} onChange={e => updateFiltro('estadoRegularizacion', e.target.value)}>
                   <option value="">TODOS</option>
                   <option value="POR REGULARIZAR">POR REGULARIZAR</option>
@@ -2113,7 +2119,7 @@ ${asesoresPDF.length>0?`
                 </select>
               </div>
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-cyan-400 italic uppercase">⚙️ GESTIONABLES</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">⚙️ GESTIONABLES</label>
                 <select className={selectCls} value={filtros.gestionables || ''} onChange={e => updateFiltro('gestionables', e.target.value)}>
                   <option value="">TODOS</option>
                   <option value="si">SOLO GESTIONABLES</option>
@@ -2121,7 +2127,7 @@ ${asesoresPDF.length>0?`
                 </select>
               </div>
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-emerald-400 italic uppercase">📡 CAMPAÑA/ORIGEN</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">📡 CAMPAÑA/ORIGEN</label>
                 {/* Lista las agrupaciones fijas (ARTS, VIDIKA...) MÁS todos los
                     orígenes reales presentes en la data. Antes solo mostraba
                     las 6 agrupaciones hardcodeadas. */}
@@ -2137,11 +2143,11 @@ ${asesoresPDF.length>0?`
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-orange-400 italic uppercase">🔎 ID BITRIX</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">🔎 ID BITRIX</label>
                 <input
                   type="text"
                   placeholder="Ej: 12345"
-                  className="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-[10px] font-bold text-white outline-none focus:border-orange-400 transition-colors w-full"
+                  className="bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-[10px] font-bold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-400 transition-colors w-full"
                   value={filtros.idBitrix}
                   onChange={(e) => updateFiltro("idBitrix", e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { setFiltrosAplicados(filtros); fetchDashboard(filtros); } }}
@@ -2162,8 +2168,9 @@ ${asesoresPDF.length>0?`
             aria-busy={cargandoVisible}
           >
 
-          {/* KPIs Mini */}
-          <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-10 gap-3 mb-6">
+          {/* KPIs Mini — plegable (componente compartido). Plegado no se dibuja ninguna tarjeta. */}
+          <SeccionPlegable id="kpis" empresa={empresa} titulo="Indicadores clave" contador={24} claseCuerpo="px-4 pb-4">
+          <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-10 gap-3">
             {/* ──────────────────────────────────────────────────────────────
                 ORDEN Y ETIQUETAS definidos por gerencia.
                 Fuente: "Copia de INFORMACION COMERCIAL PARA ERP AGOSTO.xlsx",
@@ -2181,7 +2188,8 @@ ${asesoresPDF.length>0?`
             <KpiMini index={4} label="Efectividad"   meta={METAS_COMERCIALES.efectVsGestion}  real={`${stats.efectividad}%`}                color="border-l-purple-500" tooltip={TIP.efectividad} />
             <KpiMini index={20} label="Efectividad efectiva" value={`${stats.efectividadEfectiva}%`} color="border-l-emerald-500" tooltip={TIP.efectividadEfectiva} />
             <KpiMini index={21} label="Efectividad ácida" value={`${stats.efectividadAcida}%`} color="border-l-rose-600" tooltip={TIP.efectividadAcida} />
-            <KpiMini index={5} label="Descarte %"           meta={METAS_COMERCIALES.descarte}        real={`${stats.descartePorc}%`}               color="border-l-rose-500" tooltip={TIP.descarte} />
+            {/* invertido: en descarte, menos es mejor (verde si está en la meta o por debajo). */}
+            <KpiMini index={5} label="Descarte %"           meta={METAS_COMERCIALES.descarte}        real={`${stats.descartePorc}%`}               color="border-l-rose-500" tooltip={TIP.descarte} invertido />
             <KpiMini index={6} label="Ingresos CRM"         meta={METAS_COMERCIALES.ingresosCRM}     real={stats.ingresosCRM}                      color="border-l-blue-500" tooltip={TIP.ventasCRM} />
             <KpiMini index={7} label="Ingresos CRM día"     meta={METAS_COMERCIALES.ingresosCRMDia}  real={stats.ventasDelDia}                     color="border-l-green-600" tooltip={TIP.ventasDelDia} />
             {/* PENDIENTE BACKEND: ventas_dia_form devuelve hoy el mismo valor que
@@ -2204,22 +2212,22 @@ ${asesoresPDF.length>0?`
             <KpiMini index={18} label="% Planes ≤600 Mbps" meta={METAS_COMERCIALES.planesHasta600} real={`${stats.planesHasta600}%`} color="border-l-lime-500" tooltip={TIP.planesHasta600} />
             <KpiMini index={18} label="Por Regularizar" value={stats.regularizar}                                                     color="border-l-pink-500" tooltip={TIP.porRegularizar} />
           </div>
+          </SeccionPlegable>
 
-          {/* Tarjetas Etapas Jotform */}
-          <div className="bg-white border border-slate-200 shadow-sm p-6 mb-6 rounded-2xl">
-            <h3 className="text-[10px] font-black text-slate-400 uppercase mb-5 tracking-widest flex items-center gap-2 italic">
-              <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
-              Etapas Jotform
-              <span className="ml-1 bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full text-[8px] font-black">
-                {(data.estadosNetlife || []).length} ETAPAS
+          {/* Tarjetas Etapas Jotform — plegable. El aviso de filtro activo queda
+              visible en la barra aunque la sección esté plegada. */}
+          <SeccionPlegable
+            id="etapas-jotform"
+            empresa={empresa}
+            titulo="Etapas Jotform"
+            contador={`${(data.estadosNetlife || []).length} ETAPAS`}
+            extra={filtros.etapaJotform && (
+              <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full text-[8px] font-black uppercase whitespace-nowrap">
+                FILTRO ACTIVO: {filtros.etapaJotform}
+                <button onClick={() => updateFiltro('etapaJotform', '')} className="ml-1 text-blue-400 hover:text-red-500">✕</button>
               </span>
-              {filtros.etapaJotform && (
-                <span className="ml-2 bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full text-[8px] font-black uppercase">
-                  FILTRO ACTIVO: {filtros.etapaJotform}
-                  <button onClick={() => updateFiltro('etapaJotform', '')} className="ml-1 text-blue-400 hover:text-red-500">✕</button>
-                </span>
-              )}
-            </h3>
+            )}
+          >
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
               {(data.estadosNetlife || []).map((e, i) => (
                 <div
@@ -2241,12 +2249,12 @@ ${asesoresPDF.length>0?`
                 <div className="col-span-full text-center text-slate-400 text-[10px] py-6 uppercase">SIN DATOS PARA EL PERÍODO SELECCIONADO</div>
               )}
             </div>
-          </div>
+          </SeccionPlegable>
 
           {/* Gráficas */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
             {/* ── NUEVO: activaciones reales por j_fecha_activacion_netlife ── */}
-            <ExpandableChart title={`ACTIVACIONES NETLIFE POR DÍA — TOTAL: ${totalActivacionesDia}`} className="bg-white p-6 rounded-2xl border border-violet-200 shadow-md" modalHeight={580}>
+            <ExpandableChart title={`ACTIVACIONES NETLIFE POR DÍA — TOTAL: ${totalActivacionesDia}`} className="flex flex-col bg-white p-6 rounded-2xl border border-violet-200 shadow-md" modalHeight={580}>
               <h3 className="text-[10px] font-black text-violet-600 mb-4 italic tracking-widest flex items-center gap-2 flex-wrap uppercase">
                 <span className="w-2 h-2 bg-violet-500 rounded-full animate-pulse shrink-0"></span>
                 ACTIVACIONES POR FECHA DE ACTIVACIÓN NETLIFE
@@ -2309,10 +2317,12 @@ ${asesoresPDF.length>0?`
                 )}
               </div>
 
-              <ChartArea h={260}><GraficoActivacionesDia /></ChartArea>
+              {/* mt-auto: la gráfica se pega al fondo de la tarjeta para que las dos
+                  gráficas de la fila queden al mismo ras (2026-12-17). */}
+              <div className="mt-auto"><ChartArea h={260}><GraficoActivacionesDia /></ChartArea></div>
             </ExpandableChart>
 
-            <ExpandableChart title={`PRODUCCIÓN POR DÍA (CERRADOS) — TOTAL: ${totalBarrasDia}`} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md" modalHeight={580}>
+            <ExpandableChart title={`PRODUCCIÓN POR DÍA (CERRADOS) — TOTAL: ${totalBarrasDia}`} className="flex flex-col bg-white p-6 rounded-2xl border border-slate-200 shadow-md" modalHeight={580}>
               <h3 className="text-[10px] font-black text-emerald-600 mb-4 italic tracking-widest flex items-center gap-2 flex-wrap uppercase">
                 <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse shrink-0"></span>
                 PRODUCCIÓN POR DÍA (CERRADOS)
@@ -2335,7 +2345,9 @@ ${asesoresPDF.length>0?`
                   </button>
                 )}
               </div>
-              <ChartArea h={260}><GraficoBarrasDia /></ChartArea>
+              {/* mt-auto: la gráfica se pega al fondo de la tarjeta para que las dos
+                  gráficas de la fila queden al mismo ras (2026-12-17). */}
+              <div className="mt-auto"><ChartArea h={260}><GraficoBarrasDia /></ChartArea></div>
             </ExpandableChart>
 
             <ExpandableChart title={`EMBUDO DE CONVERSIÓN — TOTAL: ${totalBaseEmbudo}`} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md" modalHeight={580}>
@@ -2357,27 +2369,49 @@ ${asesoresPDF.length>0?`
             </ExpandableChart>
           </div>
 
-          <TablaOrigenesEtapas filas={data.origenesEtapasDia} periodo={data.periodoOrigenes} loading={loading} />
+          {/* Secciones plegables (2026-12-17): plegadas no se dibujan. */}
+          <SeccionPlegable
+            id="origenes-etapas"
+            empresa={empresa}
+            titulo="Leads por origen y etapa"
+            contador={`${numOrigenes} ORÍGENES`}
+            conMarco={false}
+          >
+            <TablaOrigenesEtapas filas={data.origenesEtapasDia} periodo={data.periodoOrigenes} loading={loading} />
+          </SeccionPlegable>
           {/* Tablas */}
           {/* Tablas con la estructura pedida por gerencia (Excel dato.xlsx).
               Las viejas (HorizontalTable) siguen en el código y las usa Velsa. */}
-          <div className="mb-8">
+          <SeccionPlegable
+            id="kpi-supervisor"
+            empresa={empresa}
+            titulo="KPI por supervisor"
+            contador={`${(kpiComercial.supervisores || []).length} REGISTROS`}
+            conMarco={false}
+          >
             <TablaKpiComercial
               titulo="KPI POR SUPERVISOR"
               filas={kpiComercial.supervisores}
               total={kpiComercial.total}
               contexto={kpiComercial}
             />
-          </div>
-          <div className="mb-8">
+          </SeccionPlegable>
+          <SeccionPlegable
+            id="kpi-asesor"
+            empresa={empresa}
+            titulo="KPI por asesor"
+            contador={`${(kpiComercial.asesores || []).length} REGISTROS`}
+            conMarco={false}
+          >
             <TablaKpiComercial
               titulo="KPI POR ASESOR"
               filas={kpiComercial.asesores}
               total={kpiComercial.total}
               contexto={kpiComercial}
               agrupado={true}
+              tamano="grande"
             />
-          </div>
+          </SeccionPlegable>
 
           <div className="grid grid-cols-1 gap-4">
             <DataVisor

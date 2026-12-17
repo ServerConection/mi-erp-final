@@ -407,18 +407,49 @@ export function KpiCard180({
  * @param {string}  color     — clase border-l-xxx-xxx
  * @param {number}  [index=0]
  * @param {"slate"|"stone"} [variant="slate"]
+ * @param {boolean} [invertido=false] — true cuando MENOS es mejor (ej. Descarte %)
+ *
+ * SEMÁFORO (2026-12-17):
+ *   normal    → verde ≥ 97% de la meta · amarillo 70–96% · rojo < 70%
+ *   invertido → verde ≤ meta · amarillo hasta 30% por encima · rojo más de 30% por encima
+ *   sin meta (o meta 0) → color neutro: no hay contra qué comparar.
+ * El prop `color` ya no pinta la tarjeta; se mantiene para no romper las llamadas.
  */
-export function KpiMini({ label, value, meta, real, color, index = 0, variant = "slate", tooltip }) {
+const SEMAFORO_MINI = {
+  verde:    { from: "#16a34a", to: "#4ade80", etiqueta: "✓ OK" },
+  amarillo: { from: "#d97706", to: "#fbbf24", etiqueta: "● Cerca" },
+  rojo:     { from: "#dc2626", to: "#f87171", etiqueta: "↓ Bajo" },
+  neutro:   { from: "#475569", to: "#94a3b8", etiqueta: "" },
+};
+
+function nivelSemaforoMini(realNum, metaNum, invertido) {
+  if (metaNum === null || realNum === null || !Number.isFinite(realNum) || !Number.isFinite(metaNum) || metaNum <= 0) return "neutro";
+  if (invertido) {
+    if (realNum <= metaNum)       return "verde";
+    if (realNum <= metaNum * 1.3) return "amarillo";
+    return "rojo";
+  }
+  const pct = (realNum / metaNum) * 100;
+  if (pct >= 97) return "verde";
+  if (pct >= 70) return "amarillo";
+  return "rojo";
+}
+
+export function KpiMini({ label, value, meta, real, index = 0, variant = "slate", tooltip, invertido = false }) {
   const N       = NEUTRAL[variant] || NEUTRAL.slate;
   const metaNum = meta !== undefined ? parseFloat(String(meta).replace("%", "")) : null;
   const realNum = real !== undefined ? parseFloat(String(real).replace("%", "")) : null;
-  const p       = metaNum > 0 && realNum !== null ? clamp(Math.round((realNum / metaNum) * 100)) : 0;
-  const cumple  = metaNum !== null && realNum !== null && p >= 97;
-  const c       = COLOR_MAP_MINI[color] || COLOR_MAP_MINI["border-l-blue-600"];
+  const nivel   = meta !== undefined ? nivelSemaforoMini(realNum, metaNum, invertido) : "neutro";
+  const c       = SEMAFORO_MINI[nivel];
+  // Barra: en normales, avance hacia la meta; en invertidos, llena mientras se respete el tope.
+  const p = metaNum > 0 && Number.isFinite(realNum)
+    ? clamp(Math.round(invertido
+        ? (realNum <= 0 ? 100 : (metaNum / realNum) * 100)
+        : (realNum / metaNum) * 100))
+    : 0;
+  const textoPie = invertido ? `meta ≤ ${meta}` : `${p}% de meta`;
 
-  const barGrad = cumple
-    ? `linear-gradient(90deg, ${c.from}, ${c.to})`
-    : "linear-gradient(90deg, #fbbf24, #f97316)";
+  const barGrad = `linear-gradient(90deg, ${c.from}, ${c.to})`;
 
   return (
     <div
@@ -433,7 +464,7 @@ export function KpiMini({ label, value, meta, real, color, index = 0, variant = 
         // se pierde el redondeo visual al quitarlo de aquí.
         display:       "flex",
         flexDirection: "column",
-        borderTop:     `3px solid ${c.from}`,
+        // Borde neutro: el semáforo va solo en la barra (2026-12-17).
         border:        `1px solid ${N.border}`,
         transition:    "transform .18s cubic-bezier(.4,0,.2,1), box-shadow .18s cubic-bezier(.4,0,.2,1)",
         animationDelay: `${index * 45}ms`,
@@ -458,7 +489,7 @@ export function KpiMini({ label, value, meta, real, color, index = 0, variant = 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 4 }}>
             <div>
               <div style={{ fontSize: 7, fontWeight: 700, color: N.subtext, textTransform: "uppercase", letterSpacing: ".06em" }}>REAL</div>
-              <div style={{ fontSize: 16, fontWeight: 900, lineHeight: 1.1, color: cumple ? c.from : "#f59e0b" }}>{real}</div>
+              <div style={{ fontSize: 16, fontWeight: 900, lineHeight: 1.1, color: N.text }}>{real}</div>
             </div>
             <div style={{ textAlign: "right" }}>
               <div style={{ fontSize: 7, fontWeight: 700, color: N.subtext, textTransform: "uppercase", letterSpacing: ".06em" }}>META</div>
@@ -466,7 +497,7 @@ export function KpiMini({ label, value, meta, real, color, index = 0, variant = 
             </div>
           </div>
         ) : (
-          <div style={{ fontSize: 20, fontWeight: 900, lineHeight: 1.1, color: c.from, marginTop: 2 }}>{value}</div>
+          <div style={{ fontSize: 20, fontWeight: 900, lineHeight: 1.1, color: N.text, marginTop: 2 }}>{value}</div>
         )}
       </div>
 
@@ -479,11 +510,11 @@ export function KpiMini({ label, value, meta, real, color, index = 0, variant = 
             />
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
-            <span style={{ fontSize: 7, color: N.subtext, fontWeight: 700, letterSpacing: ".04em" }}>
-              {p}% de meta
+            <span style={{ fontSize: 7, color: N.label, fontWeight: 700, letterSpacing: ".04em" }}>
+              {textoPie}
             </span>
-            <span style={{ fontSize: 8, fontWeight: 900, color: cumple ? c.from : "#f59e0b" }}>
-              {cumple ? "✓ OK" : "↑ Falta"}
+            <span style={{ fontSize: 8, fontWeight: 900, color: c.from }}>
+              {c.etiqueta}
             </span>
           </div>
         </div>

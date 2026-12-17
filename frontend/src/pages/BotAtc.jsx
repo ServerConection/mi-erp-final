@@ -26,6 +26,8 @@ const ESTADOS = {
   PENDIENTE: { nombre: "Escuchando…", color: "bg-blue-100 text-blue-700" },
   EVALUANDO: { nombre: "Evaluando…", color: "bg-blue-100 text-blue-700" },
   POR_ENVIAR: { nombre: "Por escribir", color: "bg-slate-100 text-slate-600" },
+  ENVIADO: { nombre: "Primer mensaje enviado", color: "bg-violet-100 text-violet-700" },
+  OMITIDO: { nombre: "Ya se le escribió", color: "bg-slate-200 text-slate-700" },
   ERROR: { nombre: "Error", color: "bg-red-100 text-red-700" },
 };
 const ETAPA_ESTADO = { hecho: "✅ Movido", pendiente: "⏳ Moviendo", sin_deal: "Sin deal", omitido: "No se movió", error: "❌ Error" };
@@ -257,6 +259,11 @@ function PestanaMensajes() {
             <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${cfg.saliente_activo === "true" ? "translate-x-5" : "translate-x-0.5"}`} />
           </button>
         </div>
+        <label className="flex items-start gap-2 bg-violet-50 border border-violet-200 rounded-lg p-3">
+          <input type="checkbox" className="mt-1" checked={cfg.solo_primer_mensaje === "true"} onChange={(e) => cambiar("solo_primer_mensaje", e.target.checked ? "true" : "false")} />
+          <span><b className="text-violet-800">Solo primer mensaje (atiende una IA externa)</b>
+            <span className="block text-xs text-violet-700">El bot envía un mensaje por cliente y no hace nada más: no clasifica, no responde, no mueve etapas y el lead se reparte enseguida. En las líneas elegidas abajo también callan el bot vendedor y los flujos. Funciona solo con esta atención encendida.</span></span>
+        </label>
         {cfg.saliente_estado?.valor && <div className="text-xs bg-slate-50 border rounded-lg px-2 py-1"><b>Estado en WABOT:</b> {cfg.saliente_estado.valor} <span className="text-slate-400">({fecha(cfg.saliente_estado.actualizado_en)})</span></div>}
         <div className="grid md:grid-cols-2 gap-3">
           <label className="block md:col-span-2"><span className="font-semibold text-slate-700">Leads a los que escribe</span>

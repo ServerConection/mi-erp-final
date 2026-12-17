@@ -42,7 +42,7 @@ router.put('/config', async (req, res) => {
   try {
     const b = req.body || {};
     const valores = {};
-    for (const k of Object.keys(atc.DEFECTOS)) if (b[k] !== undefined) valores[k] = String(b[k]).slice(0, 4000);
+    for (const k of Object.keys(atc.DEFECTOS)) if (b[k] !== undefined) valores[k] = String(b[k]).slice(0, k === 'saliente_variantes' ? 20000 : 4000); // las 30 variantes pasan de 4000
     for (const k of ['pregunta', 'plantilla']) if (valores[k] !== undefined && !valores[k].trim()) return fallo(res, new Error(`El mensaje "${k}" no puede quedar vacío`), 400);
     if (valores.modo !== undefined && !['recomendar', 'aplicar'].includes(valores.modo)) return fallo(res, new Error('Modo inválido'), 400);
     if (valores.saliente_linea !== undefined) {
@@ -62,6 +62,7 @@ router.put('/config', async (req, res) => {
     }
     if (valores.saliente_fuente !== undefined && !['bolsa', 'novonet'].includes(valores.saliente_fuente)) return fallo(res, new Error('Fuente inválida'), 400);
     if (valores.saliente_activo !== undefined) valores.saliente_activo = String(valores.saliente_activo === 'true');
+    if (valores.solo_primer_mensaje !== undefined) valores.solo_primer_mensaje = String(valores.solo_primer_mensaje === 'true');
     if (valores.saliente_plantilla !== undefined) valores.saliente_plantilla = String(valores.saliente_plantilla !== 'false');
     if (valores.segundos !== undefined) {
       const n = parseInt(valores.segundos, 10);
@@ -126,7 +127,7 @@ router.get('/sesiones', async (req, res) => {
   try {
     await atc.asegurarTablas();
     const dias = Math.min(90, Math.max(1, parseInt(req.query.dias, 10) || 7));
-    const estado = ['POR_ENVIAR', 'PENDIENTE', 'EVALUANDO', 'ATC', 'VENTAS', 'NO_DETECTADO', 'ERROR'].includes(req.query.estado) ? req.query.estado : null;
+    const estado = ['POR_ENVIAR', 'PENDIENTE', 'EVALUANDO', 'ATC', 'VENTAS', 'NO_DETECTADO', 'ENVIADO', 'OMITIDO', 'ERROR'].includes(req.query.estado) ? req.query.estado : null;
     const filas = await pool.query(
       `SELECT s.id, s.conversation_id, s.estado, s.metodo, s.respuesta, s.telefono, s.bitrix_id,
               s.etapa_objetivo, s.etapa_anterior, s.etapa_estado, s.etapa_detalle, s.inicio, s.resuelto_en,

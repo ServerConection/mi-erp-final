@@ -48,7 +48,10 @@ router.put('/config', async (req, res) => {
     if (valores.saliente_linea !== undefined) {
       const ids = valores.saliente_linea.split(',').map((x) => x.trim()).filter(Boolean);
       if (ids.some((x) => !/^[0-9a-f-]{36}$/i.test(x))) return fallo(res, new Error('Línea inválida'), 400);
-      valores.saliente_linea = [...new Set(ids)].join(',');
+      // Se descartan las lineas borradas: no salen en la pantalla y no habria como desmarcarlas.
+      const { rows: vivas } = await pool.query('SELECT id::text AS id FROM lines WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL', [ids]);
+      const existe = new Set(vivas.map((l) => l.id));
+      valores.saliente_linea = [...new Set(ids.map((x) => x.toLowerCase()))].filter((x) => existe.has(x)).join(',');
     }
     for (const k of ['saliente_inicio', 'saliente_fin']) {
       if (valores[k] !== undefined && (bot.aMinutos(valores[k]) === null || bot.aMinutos(valores[k]) >= 1440)) return fallo(res, new Error('Hora inválida, usa HH:MM'), 400);

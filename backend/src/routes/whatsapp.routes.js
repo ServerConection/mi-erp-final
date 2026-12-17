@@ -45,6 +45,9 @@ router.post('/uso/accion',  usoCtrl.registrarAccion);
 router.get ('/chat-opens/report', chatOpensCtrl.reporte);
 router.get ('/chat-opens/detail', chatOpensCtrl.detalle);
 
+// Mi Tablero WaBot: mensajes de chat por asesor y por hora.
+router.get ('/tablero',     tableroCtrl.tablero);
+
 // ── LÍNEAS ────────────────────────────────────────────────────
 // OJO: /lines/dashboard va ANTES de /lines/:id, si no Express lo captura como id
 router.get   ('/lines/dashboard', linesCtrl.dashboard);

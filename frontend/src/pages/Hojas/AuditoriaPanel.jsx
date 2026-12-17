@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Download, History, X } from 'lucide-react';
-import { hojasApi, descargar } from '../../hooks/useHojas';
+import { hojasApi, descargar, perfilPuedeDescargar } from '../../hooks/useHojas';
 import { Cargando, ErrorBox, Vacio } from './ui';
 
 const SIN_FILTROS = { desde: '', hasta: '', usuarioId: '', accion: '' };

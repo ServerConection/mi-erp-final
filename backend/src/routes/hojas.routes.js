@@ -78,7 +78,7 @@ router.put   ('/:hojaId/celdas',         exigeNivel('EDITOR'), datos.guardarCeld
 
 // ── Excel e historial ─────────────────────────────────────────────────────────
 // Descargar saca la base completa del ERP a un Excel que ya vive fuera de
-// nuestro control. Un asesor puede LEER y EDITAR lo que le compartieron, pero
+// nuestro control. Asesores y supervisores pueden LEER y EDITAR, pero
 // no llevarse el archivo entero. El bloqueo va en el servidor, no escondiendo
 // el botón: esconderlo solo evita el clic, no la petición.
 router.get ('/:hojaId/exportar',  sinDescargaAsesor, exigeNivel('LECTOR'), datos.exportar);

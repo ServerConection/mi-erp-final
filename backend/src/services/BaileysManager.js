@@ -36,6 +36,12 @@ const AUTH_STORE = (process.env.WA_AUTH_STORE || 'disco').toLowerCase()
 // sin proxy VÁLIDO puede conectar directo (saldría por la IP del servidor,
 // que es justo lo que el proxy existe para evitar). Función pura para poder
 // probarla sin abrir sockets ni tocar la base de datos.
+// Reintentos automáticos de reconexión: 5s, 10s, 20s, 40s, 80s. Agotados,
+// la línea pasa a 'error' y se detiene (antes seguía cada 2 min para siempre).
+// El contador se reinicia al conectar o cuando una persona pulsa "Conectar".
+const MAX_REINTENTOS = 5
+const esperaReintento = (intento) => 5000 * Math.pow(2, intento)
+
 function proxyPermiteConectar(line, proxyRequerido) {
   if (!proxyRequerido) return true
   return !!(line?.proxy_enabled && line?.proxy_config?.host && line?.proxy_config?.port)
@@ -351,7 +357,10 @@ class BaileysManager {
     // paraQr: la conexión la pidió una persona desde el módulo de líneas para
     // escanear un código, no es un reintento automático. Cambia una sola cosa:
     // el emparejamiento no sale por el proxy (ver más abajo).
-    const { paraQr = false } = opciones
+    const { paraQr = false, automatico = false } = opciones
+    // Conexión pedida por una persona (o al arrancar el servidor): la línea
+    // vuelve a tener sus 5 reintentos automáticos completos.
+    if (!automatico) delete this.reconnectAttempts[lineId]
     // Cargar el LidMap UNA sola vez (antes: query a la DB en cada reconexión
     // mientras estuviera vacío → carga innecesaria durante tormentas de reconexión)
     if (!this._lidMapLoaded) {
@@ -603,7 +612,15 @@ class BaileysManager {
       this._updateLineStatus(lineId, status)
       this.io.emit('line:status', { lineId, status })
       this.io.emit(`line:status:${lineId}`, { lineId, status })
-      if (state.creds.registered && !this.reconnectTimers[lineId]) {
+      const intentosWd = this.reconnectAttempts[lineId] || 0
+      if (state.creds.registered && intentosWd >= MAX_REINTENTOS) {
+        console.warn(`[Line ${lineId}] ⛔ Sin conexión tras ${MAX_REINTENTOS} reintentos (watchdog) → pasa a "error". Pulsa "Conectar" para reintentar.`)
+        delete this.reconnectAttempts[lineId]
+        this._updateLineStatus(lineId, 'error')
+        this.io.emit('line:status', { lineId, status: 'error' })
+        this.io.emit(`line:status:${lineId}`, { lineId, status: 'error' })
+      } else if (state.creds.registered && !this.reconnectTimers[lineId]) {
+        this.reconnectAttempts[lineId] = intentosWd + 1
         this.reconnectTimers[lineId] = setTimeout(async () => {
           delete this.reconnectTimers[lineId]
           // El socket no respondió en 60s: lo normal es que el proxy de la
@@ -617,8 +634,8 @@ class BaileysManager {
           } catch (e) {
             console.warn(`[Line ${lineId}] No se pudo rotar el proxy tras watchdog: ${e.message}`)
           }
-          this.connect(lineId).catch(e => console.warn(`[Line ${lineId}] watchdog retry:`, e.message))
-        }, 120000)
+          this.connect(lineId, null, { automatico: true }).catch(e => console.warn(`[Line ${lineId}] watchdog retry:`, e.message))
+        }, esperaReintento(intentosWd))
       }
     }, 60000)
     if (this.instances[lineId]._watchdog.unref) this.instances[lineId]._watchdog.unref()
@@ -742,7 +759,7 @@ class BaileysManager {
         // En ambos NO se auto-reconecta: reconectar en bucle ahoga la base de datos
         // y AUMENTA el riesgo de bloqueo. El resto reconecta con espera creciente y tope.
         const fatal = statusCode === DisconnectReason.loggedOut || statusCode === 403
-        const MAX_RETRIES = 5
+        const MAX_RETRIES = MAX_REINTENTOS
         const attempts = this.reconnectAttempts[lineId] || 0
         const shouldReconnect = !fatal
         // 405 = versión de WhatsApp rechazada → pedir una nueva en el próximo intento
@@ -818,6 +835,16 @@ class BaileysManager {
           this.io.emit(`line:status:${lineId}`, { lineId, status: 'disconnected' })
           return
         }
+        // Línea ya vinculada que agotó sus 5 reintentos: se detiene en 'error'.
+        // Las credenciales NO se borran: al pulsar "Conectar" reusa la sesión.
+        if (!esperandoQr && attempts >= MAX_RETRIES) {
+          console.warn(`[Line ${lineId}] ⛔ Sin conexión tras ${MAX_RETRIES} reintentos → pasa a "error" y se detiene. Pulsa "Conectar" para reintentar.`)
+          delete this.reconnectAttempts[lineId]
+          this._updateLineStatus(lineId, 'error')
+          this.io.emit('line:status', { lineId, status: 'error' })
+          this.io.emit(`line:status:${lineId}`, { lineId, status: 'error' })
+          return
+        }
         if (statusCode === 408 && attempts >= 1 && !esperandoQr) {
           try {
             const nueva = await rotarProxyDeLinea(lineId, 'timeout_408')
@@ -831,12 +858,12 @@ class BaileysManager {
         this.io.emit('line:status', { lineId, status: 'connecting' })
         this.io.emit(`line:status:${lineId}`, { lineId, status: 'connecting' })
 
-        // Reconexión con backoff exponencial: 5s, 10s, 20s, 40s, 80s (tope 2 min)
-        this.reconnectAttempts[lineId] = Math.min(attempts + 1, MAX_RETRIES)
-        const delay = Math.min(5000 * Math.pow(2, attempts), 120000)
+        // Reconexión con backoff exponencial: 5s, 10s, 20s, 40s, 80s (luego 'error')
+        this.reconnectAttempts[lineId] = attempts + 1
+        const delay = esperaReintento(attempts)
         this.reconnectTimers[lineId] = setTimeout(() => {
           delete this.reconnectTimers[lineId]
-          this.connect(lineId).catch(err => console.warn(`[Line ${lineId}] Reintento falló:`, err.message))
+          this.connect(lineId, null, { automatico: true }).catch(err => console.warn(`[Line ${lineId}] Reintento falló:`, err.message))
         }, delay)
       }
     })

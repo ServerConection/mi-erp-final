@@ -19,7 +19,7 @@ import {
   Share2, Trash2, Upload, Users,
 } from 'lucide-react';
 import {
-  hojasApi, useSocketHoja, puedeEditar, esDueno, descargar,
+  hojasApi, useSocketHoja, puedeEditar, esDueno, descargar, perfilPuedeDescargar,
 } from '../../hooks/useHojas';
 import { Avatar, Cargando, ErrorBox, Modal, NivelBadge, Vacio, Aviso } from './ui';
 import Celda from './Celda';

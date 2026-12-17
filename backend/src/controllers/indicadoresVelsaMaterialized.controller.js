@@ -26,16 +26,26 @@ async function ejecutarLoteDashboardVelsa(tareas, concurrencia = 4) {
   return resultados;
 }
 
+// "3ra Edad %" = ventas ACTIVAS con descuento de tercera edad / total de
+// ventas ACTIVAS (2026-12-16, mismo criterio que NOVONET). Antes dividia para
+// todos los ingresos y no contaba las que vienen como "SÍ".
+function esDescuentoTerceraEdad(valor) {
+  const v = String(valor || '').trim().toUpperCase();
+  return v.includes('TERCERA EDAD') || v === 'SI' || v === 'SÍ';
+}
+
 function calcularMetasGlobalesVelsa(filas = []) {
   let totalTercera = 0;
+  let totalActivas = 0;
   let totalTarjeta = 0;
   for (const fila of filas) {
     if (esPagoTarjeta(fila.FORMA_PAGO)) totalTarjeta += 1;
     const activo = String(fila.ESTADO_NETLIFE || '').trim().toUpperCase() === 'ACTIVO';
-    const conPlan = String(fila.TIPO_PLAN || '').trim() !== '';
-    if (activo && conPlan && String(fila.APLICA_DESCUENTO || '').toUpperCase().includes('TERCERA EDAD')) totalTercera += 1;
+    if (!activo) continue;
+    totalActivas += 1;
+    if (esDescuentoTerceraEdad(fila.APLICA_DESCUENTO)) totalTercera += 1;
   }
-  return { totalTercera, totalTarjeta, totalJotform: filas.length };
+  return { totalTercera, totalActivas, totalTarjeta, totalJotform: filas.length };
 }
 const { fuenteDetalleJotform, columnasDetalleJotform, joinsDetalleJotform, calcularPlanesHasta600, calcularTerceraEdadProyectada, consultarDetalleJotform } = require('../shared/detalleJotformEnviosVentas');
 const {
@@ -489,7 +499,7 @@ const queryKPI = (columna, filters) => {
       AND ${JF_DATE} BETWEEN $1::date AND $2::date
     ) AS tarjeta_credito,
     COUNT(*) FILTER (
-      WHERE mv.aplica_descuento ILIKE '%TERCERA EDAD%'
+      WHERE (UPPER(BTRIM(COALESCE(mv.aplica_descuento, ''))) LIKE '%TERCERA EDAD%' OR UPPER(BTRIM(COALESCE(mv.aplica_descuento, ''))) IN ('SI', 'SÍ'))
       AND ${VENTA_SERVICIO_VELSA_MV}
       AND ${JF_DATE} BETWEEN $1::date AND $2::date
     ) AS tercera_edad,
@@ -1018,8 +1028,8 @@ LIMIT 6000
       return res.json({
         ...cached,
         ...calcularPlanesHasta600(resNetVivo.rows),
-        porcentajeTerceraEdad: metasVivas.totalJotform > 0
-          ? Number(((metasVivas.totalTercera / metasVivas.totalJotform) * 100).toFixed(2)) : 0,
+        porcentajeTerceraEdad: metasVivas.totalActivas > 0
+          ? Number(((metasVivas.totalTercera / metasVivas.totalActivas) * 100).toFixed(2)) : 0,
         porcentajeTarjeta: metasVivas.totalJotform > 0
           ? Number(((metasVivas.totalTarjeta / metasVivas.totalJotform) * 100).toFixed(2)) : 0,
         dataNetlife: resNetVivo.rows,
@@ -1061,8 +1071,9 @@ LIMIT 6000
 
     const metasGlobales = calcularMetasGlobalesVelsa(resNetlife.rows);
     // Todos los porcentajes comerciales usan Ingresos Tot. Jot como base.
-    const porcentajeTerceraEdad = metasGlobales.totalJotform > 0
-      ? Number(((metasGlobales.totalTercera / metasGlobales.totalJotform) * 100).toFixed(2)) : 0;
+    // 3ra Edad: base = ventas ACTIVAS (ver calcularMetasGlobalesVelsa).
+    const porcentajeTerceraEdad = metasGlobales.totalActivas > 0
+      ? Number(((metasGlobales.totalTercera / metasGlobales.totalActivas) * 100).toFixed(2)) : 0;
     const porcentajeTarjeta = metasGlobales.totalJotform > 0
       ? Number(((metasGlobales.totalTarjeta / metasGlobales.totalJotform) * 100).toFixed(2)) : 0;
     const { totalPlanesHasta600, porcentajePlanesHasta600 } = calcularPlanesHasta600(resNetlife.rows);
@@ -1225,7 +1236,7 @@ async function getReporte180Velsa(req, res) {
           / NULLIF(COUNT(DISTINCT mv.id_crm) FILTER (WHERE mv.fecha_creacion_crm::date BETWEEN $1::date AND $2::date AND ${esGestionableExpr('mv.etapa_crm')}),0)
         ,0)*100,2) AS pct_efectividad,
         ROUND(COALESCE(
-          COUNT(*) FILTER (WHERE mv.aplica_descuento ILIKE '%TERCERA EDAD%' AND ${VENTA_SERVICIO_VELSA_MV} AND (mv.fecha_registro_jotform - INTERVAL '5 hours')::date BETWEEN $1::date AND $2::date)::numeric
+          COUNT(*) FILTER (WHERE (UPPER(BTRIM(COALESCE(mv.aplica_descuento, ''))) LIKE '%TERCERA EDAD%' OR UPPER(BTRIM(COALESCE(mv.aplica_descuento, ''))) IN ('SI', 'SÍ')) AND ${VENTA_SERVICIO_VELSA_MV} AND (mv.fecha_registro_jotform - INTERVAL '5 hours')::date BETWEEN $1::date AND $2::date)::numeric
           / NULLIF(COUNT(*) FILTER (WHERE ${VENTA_SERVICIO_VELSA_MV} AND (mv.fecha_registro_jotform - INTERVAL '5 hours')::date BETWEEN $1::date AND $2::date),0)
         ,0)*100,2) AS pct_tercera_edad
       FROM ${MV}

@@ -29,18 +29,28 @@ async function ejecutarLoteDashboard(tareas, concurrencia = 4) {
     return resultados;
 }
 
+// "3ra Edad %" = ventas ACTIVAS con descuento de tercera edad / total de
+// ventas ACTIVAS (2026-12-16). Antes dividia para todos los ingresos y solo
+// reconocia el texto exacto "SI POR TERCERA EDAD", dejando fuera las que
+// vienen como "SÍ" (la mayoria): mostraba 0,8% cuando el real era ~11%.
+// Mismo criterio de texto que calcularTerceraEdadProyectada.
+function esDescuentoTerceraEdad(valor) {
+    const v = String(valor || '').trim().toUpperCase();
+    return v.includes('TERCERA EDAD') || v === 'SI' || v === 'SÍ';
+}
+
 function calcularMetasGlobalesDesdeDetalle(filas = []) {
     let totalTerceraEdad = 0;
+    let totalActivas = 0;
     let totalTarjeta = 0;
     for (const fila of filas) {
         if (esPagoTarjeta(fila.FORMA_PAGO)) totalTarjeta += 1;
         const activo = String(fila.ESTADO_NETLIFE || '').trim().toUpperCase() === 'ACTIVO';
-        const conPlan = String(fila.TIPO_PLAN || '').trim() !== '';
-        if (activo && conPlan && String(fila.APLICA_DESCUENTO || '').trim().toUpperCase() === 'SI POR TERCERA EDAD') {
-            totalTerceraEdad += 1;
-        }
+        if (!activo) continue;
+        totalActivas += 1;
+        if (esDescuentoTerceraEdad(fila.APLICA_DESCUENTO)) totalTerceraEdad += 1;
     }
-    return { totalTerceraEdad, totalTarjeta, totalJotform: filas.length };
+    return { totalTerceraEdad, totalActivas, totalTarjeta, totalJotform: filas.length };
 }
 const { filtroOrigenBitrix, dealNovonet } = require('../shared/origenIndicadores');
 const { fuenteJotNovonet } = require('../shared/fuenteJotNovonet');
@@ -771,7 +781,8 @@ const getIndicadoresDashboard = async (req, res) => {
                     AND _jf_date BETWEEN $1::date AND $2::date
                 ) AS tarjeta_credito,
                 COUNT(*) FILTER (
-                    WHERE j_aplica_descuento_3ra_edad = 'SI POR TERCERA EDAD'
+                    -- 3ra edad: "SI", "SÍ" o "...TERCERA EDAD" (2026-12-16)
+                    WHERE (UPPER(BTRIM(COALESCE(j_aplica_descuento_3ra_edad, ''))) LIKE '%TERCERA EDAD%' OR UPPER(BTRIM(COALESCE(j_aplica_descuento_3ra_edad, ''))) IN ('SI', 'SÍ'))
                     AND _venta_servicio
                     AND _jf_date BETWEEN $1::date AND $2::date
                 ) AS tercera_edad,
@@ -1230,8 +1241,8 @@ const getIndicadoresDashboard = async (req, res) => {
             return res.json({
                 ...cached,
                 ...kpiPlanes,
-                porcentajeTerceraEdad: metasVivas.totalJotform > 0
-                    ? Number(((metasVivas.totalTerceraEdad / metasVivas.totalJotform) * 100).toFixed(2)) : 0,
+                porcentajeTerceraEdad: metasVivas.totalActivas > 0
+                    ? Number(((metasVivas.totalTerceraEdad / metasVivas.totalActivas) * 100).toFixed(2)) : 0,
                 porcentajeTarjeta: metasVivas.totalJotform > 0
                     ? Number(((metasVivas.totalTarjeta / metasVivas.totalJotform) * 100).toFixed(2)) : 0,
                 dataNetlife: resNetVivo.rows,
@@ -1485,8 +1496,9 @@ const getIndicadoresDashboard = async (req, res) => {
         const totalJotformTarjeta = metasGlobales.totalJotform;
 
         // Todos los porcentajes comerciales usan Ingresos Tot. Jot como base.
-        const porcentajeTerceraEdad = totalJotformTarjeta > 0
-            ? Number(((totalTerceraEdad / totalJotformTarjeta) * 100).toFixed(2)) : 0;
+        // 3ra Edad: base = ventas ACTIVAS (ver calcularMetasGlobalesDesdeDetalle).
+        const porcentajeTerceraEdad = metasGlobales.totalActivas > 0
+            ? Number(((totalTerceraEdad / metasGlobales.totalActivas) * 100).toFixed(2)) : 0;
         const porcentajeTarjeta = totalJotformTarjeta > 0
             ? Number(((totalTarjeta / totalJotformTarjeta) * 100).toFixed(2)) : 0;
         const { totalPlanesHasta600, porcentajePlanesHasta600 } = calcularPlanesHasta600(resNet.rows);
@@ -1873,7 +1885,7 @@ const getReporte180 = async (req, res) => {
                     ), 0), 0) * 100, 2) AS pct_efectividad,
                 ROUND(COALESCE(
                     COUNT(*) FILTER (
-                        WHERE mb.j_aplica_descuento_3ra_edad = 'SI POR TERCERA EDAD'
+                        WHERE (UPPER(BTRIM(COALESCE(mb.j_aplica_descuento_3ra_edad, ''))) LIKE '%TERCERA EDAD%' OR UPPER(BTRIM(COALESCE(mb.j_aplica_descuento_3ra_edad, ''))) IN ('SI', 'SÍ'))
                         AND ${ACTIVACION_CON_PLAN}
                         AND public.parse_fecha_flex(mb.j_fecha_registro_sistema::text) BETWEEN $1::date AND $2::date
                     )::numeric

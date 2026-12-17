@@ -88,6 +88,7 @@ const WaPresentacion       = lazy(() => import("./pages/WaPresentacion"));
 const WaMiTablero          = lazy(() => import("./pages/WaMiTablero"));
 const UsoHerramientas      = lazy(() => import("./pages/UsoHerramientas"));
 const LlamadasWhatsApp     = lazy(() => import("./pages/LlamadasWhatsApp"));
+const ReporteAperturaChats = lazy(() => import("./pages/ReporteAperturaChats"));
 const AsistenteERP         = lazy(() => import("./pages/AsistenteERP"));
 const ReporteDetalle       = lazy(() => import("./pages/ReporteDetalle"));
 const BotAuditor           = lazy(() => import("./pages/BotAuditor"));
@@ -315,6 +316,7 @@ export default function App() {
             <Route path="whatsapp/presentacion"      element={<WaPresentacion />} />
             <Route path="whatsapp/uso"               element={<RolesAllowedRoute allowed={["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENTE", "DATOS", "ANALISTA", "COORDINADOR"]}><UsoHerramientas /></RolesAllowedRoute>} />
             <Route path="whatsapp/llamadas"         element={<AdminOnlyRoute><LlamadasWhatsApp /></AdminOnlyRoute>} />
+            <Route path="whatsapp/apertura-chats"   element={<AdminOnlyRoute><ReporteAperturaChats /></AdminOnlyRoute>} />
             <Route path="asistente"                 element={<AsistenteERP />} />
             <Route path="reporte-detalle-novonet"   element={<ReporteDetalle empresa="novonet" />} />
             <Route path="reporte-detalle-velsa"     element={<ReporteDetalle empresa="velsa" />} />

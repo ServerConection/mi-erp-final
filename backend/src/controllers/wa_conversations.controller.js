@@ -7,6 +7,7 @@ const { getWabotBitrixLookup, normalizePhoneEC } = require('../services/wabotBit
 const { protectedNumbers, isAdminOnlyNumber, privateOwners, isPrivateOwner, isAuditor, AUDITOR_EMPRESAS } = require('../services/waPrivacy')
 const { esMandoWabot, empresaVisibleWabot, empresasVisiblesWabot } = require('../shared/waAccesoEmpresa')
 const returnToBotAi = require('../services/returnToBotAi.service')
+const chatOpens = require('./wa_chat_opens.controller')
 
 // ── Bitrix: una credencial por empresa (mismo patrón que bitrix.controller.js) ──
 const BITRIX_WEBHOOKS = {
@@ -359,6 +360,17 @@ async function getMessages(req, res) {
     // visualizaciones, incluso para supervisión, gerencia y administración.
     // El listado de Inbox decide por separado si esa visita apaga el contador.
     const convIds = [...new Set([id, ...result.rows.map(r => r.conversation_id)])]
+    // Cargar los mensajes representa una apertura visible en el Inbox.
+    // La telemetria nunca debe bloquear el trabajo del Inbox si la base de
+    // datos no permite crear/escribir temporalmente la tabla del reporte.
+    // Solo cuenta como apertura cuando el usuario ABRE el chat (el Inbox manda
+    // ?apertura=1). Los refrescos automaticos cada 30 s, la recarga despues de
+    // enviar un mensaje o de cambiar el estado NO son aperturas nuevas.
+    if (String(req.query.apertura || '') === '1') {
+      await chatOpens.registrar(req.user.id, id).catch((error) => {
+        console.warn('[wa_conversations.getMessages] apertura no registrada:', error.message)
+      })
+    }
     await query(
       `INSERT INTO conversation_reads (conversation_id, user_id, last_read_at)
        SELECT unnest($1::uuid[]), $2, NOW()

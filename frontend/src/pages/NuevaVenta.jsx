@@ -5,6 +5,10 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import FotoCartel from "../components/FotoCartel";
+import {
+  PROVINCIAS_ECUADOR, CANTONES_POR_PROVINCIA, ALIAS_CANTON,
+  normalizarTexto, buscarProvincia, buscarCanton,
+} from "../data/ubicacionesEcuador";
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -59,21 +63,7 @@ const TIPOS_CUENTA_BANCARIA = [
   "CUENTA CORRIENTE", "CUENTA AHORROS",
   "CORRIENTE", "AHORRO",
 ];
-const PROVINCIAS_ECUADOR = [
-  "AZUAY", "BOLÍVAR", "CAÑAR", "CARCHI", "CHIMBORAZO", "COTOPAXI", "EL ORO",
-  "ESMERALDAS", "GALÁPAGOS", "GUAYAS", "IMBABURA", "LOJA", "LOS RÍOS",
-  "MANABÍ", "MORONA SANTIAGO", "NAPO", "ORELLANA", "PASTAZA", "PICHINCHA",
-  "SANTA ELENA", "SANTO DOMINGO DE LOS TSÁCHILAS", "SUCRE", "TUNGURAHUA",
-  "ZAMORA CHINCHIPE"
-];
-const CIUDADES_ECUADOR = [
-  "QUITO", "GUAYAQUIL", "CUENCA", "LOJA", "AMBATO", "DURÁN", "MANTA",
-  "PORTOVIEJO", "ROCAFUERTE", "MACHALA", "SANTA ELENA", "SALINAS",
-  "TULCÁN", "IBARRA", "LATACUNGA", "RIOBAMBA", "CHONE", "BABAHOYO",
-  "QUEVEDO", "PASTO", "AZOGUES", "SANTO DOMINGO", "BIBLIAN", "EL TRIUNFO",
-  "NARANJAL", "VINCES", "PLAYAS", "HUAQUILLAS", "YANTZAZA", "PUYO",
-  "MONTUBIO", "OTAVALO", "CATAMAYO", "PASAJE", "JIPIJAPA", "TENA"
-];
+// Provincias y ciudades (cantones) viven en src/data/ubicacionesEcuador.js
 const CICLO_FACTURACION_NUEVOS = "CICLO (I) DEL 1 AL 30 - 31 DE CADA MES";
 const COSTO_INSTALACION_BASE = "145.00";
 const CICLOS_FACT = [
@@ -358,6 +348,24 @@ const css = `
     border-color: ${O}; background-color: #fff;
     box-shadow: 0 0 0 3px rgba(255,107,0,.13);
   }
+  .nv-search { position: relative; }
+  .nv-search-btn { text-align: left; }
+  .nv-search-btn.vacio { color: #C4A898; }
+  .nv-search-btn.invalido { border-color: #FDA29B; background-color: #FEF3F2; }
+  .nv-search-list {
+    position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0;
+    max-height: 240px; overflow-y: auto; margin: 0; padding: 4px; list-style: none;
+    background: #fff; border: 1.5px solid #E8D5C8; border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(28,28,46,.12);
+  }
+  .nv-search-opt {
+    padding: 8px 10px; border-radius: 7px; cursor: pointer;
+    font-size: 13.5px; font-weight: 500; color: #1C1C2E;
+  }
+  .nv-search-opt.activa { background: #FFF1E6; }
+  .nv-search-opt.sel { font-weight: 700; color: ${O}; }
+  .nv-search-hint { color: #B09484; font-weight: 400; font-size: 12px; }
+  .nv-search-empty { padding: 8px 10px; font-size: 13px; color: #B09484; }
   .nv-textarea {
     width: 100%; border: 1.5px solid #E8D5C8; border-radius: 10px;
     padding: 10px 14px; font-size: 13.5px; font-weight: 500;
@@ -593,6 +601,104 @@ function FSel({ value, onChange, options, placeholder = "Seleccionar…", disabl
   );
 }
 
+// Select con buscador: solo deja elegir valores de `options` (no acepta texto libre).
+// options: [{ value, hint? }] — `hint` se muestra en gris y también entra en la búsqueda.
+function FSearch({ value, onChange, options, placeholder = "Seleccionar…", disabled = false, emptyText = "Sin resultados" }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const wrapRef = useRef(null);
+  const inputRef = useRef(null);
+  const listRef = useRef(null);
+
+  const filtradas = useMemo(() => {
+    const q = normalizarTexto(query);
+    if (!q) return options;
+    return options.filter(o => normalizarTexto(`${o.value} ${o.hint || ""}`).includes(q));
+  }, [options, query]);
+
+  const enCatalogo = !value || options.some(o => o.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const cerrar = (e) => { if (!wrapRef.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", cerrar);
+    return () => document.removeEventListener("mousedown", cerrar);
+  }, [open]);
+
+  useEffect(() => { setActive(0); }, [query, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    listRef.current?.children[active]?.scrollIntoView({ block: "nearest" });
+  }, [active, open]);
+
+  const abrir = () => {
+    if (disabled) return;
+    setQuery("");
+    setOpen(true);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const elegir = (v) => {
+    onChange(v);
+    setOpen(false);
+    setQuery("");
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setActive(i => Math.min(i + 1, filtradas.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive(i => Math.max(i - 1, 0)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (filtradas[active]) elegir(filtradas[active].value); }
+    else if (e.key === "Escape" || e.key === "Tab") { setOpen(false); }
+  };
+
+  return (
+    <div className="nv-search" ref={wrapRef}>
+      {!open ? (
+        <button
+          type="button"
+          className={`nv-select nv-search-btn${value ? "" : " vacio"}${enCatalogo ? "" : " invalido"}`}
+          onClick={abrir}
+          onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(); } }}
+          disabled={disabled}
+          style={disabled ? { background: "#F5EDE6", color: "#9A795F", cursor: "not-allowed" } : {}}
+        >
+          {value || placeholder}
+        </button>
+      ) : (
+        <input
+          ref={inputRef}
+          className="nv-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder="Escribe para buscar…"
+          autoComplete="off"
+        />
+      )}
+      {open && (
+        <ul className="nv-search-list" ref={listRef} role="listbox">
+          {filtradas.length === 0 && <li className="nv-search-empty">{emptyText}</li>}
+          {filtradas.map((o, i) => (
+            <li
+              key={o.value}
+              role="option"
+              aria-selected={o.value === value}
+              className={`nv-search-opt${i === active ? " activa" : ""}${o.value === value ? " sel" : ""}`}
+              onMouseEnter={() => setActive(i)}
+              onMouseDown={(e) => { e.preventDefault(); elegir(o.value); }}
+            >
+              {o.value}
+              {o.hint && <span className="nv-search-hint"> · {o.hint}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function Chips({ value, onChange, options, disabledOptions = [] }) {
   return (
     <div className="nv-chips">
@@ -783,6 +889,14 @@ export default function NuevaVenta() {
             if (data.direccion_calles && !next.calle_principal) {
               next.calle_principal = data.direccion_calles;
             }
+            // Borradores antiguos pueden traer provincia/ciudad escritas a mano: si
+            // coinciden con el catálogo (sin importar tildes) se ajustan al valor
+            // exacto; si no, se dejan y la validación obliga a elegir de la lista.
+            const provCatalogo = buscarProvincia(next.provincia);
+            if (provCatalogo) {
+              next.provincia = provCatalogo;
+              next.ciudad = buscarCanton(provCatalogo, next.ciudad) || next.ciudad;
+            }
             const descuentoInstalacionGuardado = String(data.descuento_instalacion || "");
             if (descuentoInstalacionGuardado.includes("BENEFICIO ADICIONAL POR SECTOR")) {
               next.sector_beneficiado = "SI";
@@ -947,6 +1061,10 @@ export default function NuevaVenta() {
     if (k === "id_bitrix") setOrigenVentaLocked(false);
     setForm(f => {
       const next = { ...f, [k]: normalizedValue };
+      if (k === "provincia" && normalizedValue !== f.provincia) {
+        // La ciudad depende de la provincia: si ya no pertenece, se limpia
+        if (!(CANTONES_POR_PROVINCIA[normalizedValue] || []).includes(f.ciudad)) next.ciudad = "";
+      }
       if (k === "distribuidor_autorizado" && v !== f.distribuidor_autorizado) {
         const supervisores = SUPERVISORES[normalizedValue] || [];
         next.supervisor = supervisores.length === 1 ? supervisores[0] : "";
@@ -1309,9 +1427,13 @@ export default function NuevaVenta() {
 
     if (!form.provincia.trim())
       e.provincia = "Requerido";
+    else if (!PROVINCIAS_ECUADOR.includes(form.provincia))
+      e.provincia = "Selecciona una provincia de la lista";
 
     if (!form.ciudad.trim())
       e.ciudad = "Requerido";
+    else if (!(CANTONES_POR_PROVINCIA[form.provincia] || []).includes(form.ciudad))
+      e.ciudad = "Selecciona una ciudad de la lista";
 
     if (!form.parroquia_barrio.trim())
       e.parroquia_barrio = "Requerido";
@@ -1586,6 +1708,12 @@ export default function NuevaVenta() {
       setModalError({ titulo: "No se pudo guardar la venta", mensaje });
     } finally { setLoad(null); }
   };
+
+  const opcionesProvincia = useMemo(() => PROVINCIAS_ECUADOR.map(p => ({ value: p })), []);
+  const opcionesCiudad = useMemo(
+    () => (CANTONES_POR_PROVINCIA[form.provincia] || []).map(c => ({ value: c, hint: ALIAS_CANTON[c] })),
+    [form.provincia]
+  );
 
   const err = k => errs[k]
     ? <span className="nv-err">⚠ {errs[k]}</span>
@@ -1937,17 +2065,22 @@ export default function NuevaVenta() {
               <FIn value={form.calle_secundaria} onChange={set("calle_secundaria")} placeholder="Ej: Calle Colón" />
             </Row>
             <Row label="Provincia" required>
-              <FIn value={form.provincia} onChange={set("provincia")} placeholder="Ej: PICHINCHA" list="provincias-ecuador" />
-              <datalist id="provincias-ecuador">
-                {PROVINCIAS_ECUADOR.map(p => <option key={p} value={p} />)}
-              </datalist>
+              <FSearch
+                value={form.provincia}
+                onChange={set("provincia")}
+                options={opcionesProvincia}
+                placeholder="Selecciona la provincia"
+              />
               {err("provincia")}
             </Row>
             <Row label="Ciudad" required>
-              <FIn value={form.ciudad} onChange={set("ciudad")} placeholder="Ej: QUITO" list="ciudades-ecuador" />
-              <datalist id="ciudades-ecuador">
-                {CIUDADES_ECUADOR.map(c => <option key={c} value={c} />)}
-              </datalist>
+              <FSearch
+                value={form.ciudad}
+                onChange={set("ciudad")}
+                options={opcionesCiudad}
+                placeholder={form.provincia ? "Selecciona la ciudad" : "Primero elige la provincia"}
+                disabled={!opcionesCiudad.length}
+              />
               {err("ciudad")}
             </Row>
             <Row label="Parroquia / Barrio" required>

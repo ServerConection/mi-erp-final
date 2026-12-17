@@ -71,9 +71,16 @@ export default function HojaEditor({ hojaId, onVolver }) {
     catch { return null; }
   }, []);
 
-  // Ni asesores (perfil USUARIO) ni supervisores descargan el archivo. El servidor lo rechaza igual
-  // (ver hojas.routes.js); acá solo se evita mostrar un botón que va a fallar.
-  const puedeDescargar = useMemo(() => perfilPuedeDescargar(), []);
+  // Los asesores (perfil USUARIO o ASESOR) no descargan el archivo. El
+  // servidor lo rechaza igual (ver hojas.routes.js); acá solo se evita
+  // mostrar un botón que va a fallar.
+  const puedeDescargar = useMemo(() => {
+    try {
+      const perfil = String(JSON.parse(localStorage.getItem('userProfile') || '{}')?.perfil || '').trim().toUpperCase();
+      return !['ASESOR', 'USUARIO'].includes(perfil);
+    }
+    catch { return false; }
+  }, []);
 
   const { avisarFoco } = useSocketHoja(hojaId, {
     // Un cambio que YO hice ya está pintado: ignoro el eco de mi propio evento.

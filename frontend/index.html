@@ -6,6 +6,16 @@
     <link rel="icon" type="image/png" href="/pinta.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Pinta ERP</title>
+    <style>html.modo-oscuro, html.modo-oscuro body { background: #0b1220; color-scheme: dark; }</style>
+    <script>
+      // Modo oscuro antes de pintar (evita el destello blanco al recargar).
+      // El login nunca se muestra en oscuro.
+      try {
+        if (localStorage.getItem('erp-modo-oscuro') === '1' && !/^\/login/.test(location.pathname)) {
+          document.documentElement.classList.add('modo-oscuro');
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

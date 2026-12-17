@@ -227,13 +227,21 @@ WITH datos AS (
         -- en la función derivar(), para que los tres números siempre cuadren.
         0::int                                             AS activas_backlog,
 
-        -- 3ra Edad: el valor real en la base es 'SI POR TERCERA EDAD'
-        -- (mismo literal que usa queryMetasGlobales en indicadores.controller.js)
+        -- 3ra Edad (2026-12-16): ventas ACTIVAS del rango con descuento de
+        -- tercera edad ("SI", "SÍ" o "...TERCERA EDAD") / ventas ACTIVAS del
+        -- rango. Antes solo contaba el literal 'SI POR TERCERA EDAD' (dejaba
+        -- fuera la mayoria, que viene como "SÍ") y dividia para ingresos Jot.
         COUNT(*) FILTER (
             WHERE public.parse_fecha_flex(mb.j_fecha_registro_sistema::text)
                   BETWEEN $1::date AND $2::date
-              AND UPPER(TRIM(mb.j_aplica_descuento_3ra_edad)) = 'SI POR TERCERA EDAD'
+              AND mb.j_netlife_estatus_real = 'ACTIVO'
+              AND (UPPER(BTRIM(COALESCE(mb.j_aplica_descuento_3ra_edad, ''))) LIKE '%TERCERA EDAD%' OR UPPER(BTRIM(COALESCE(mb.j_aplica_descuento_3ra_edad, ''))) IN ('SI', 'SÍ'))
         )                                                  AS tercera_edad_n,
+        COUNT(*) FILTER (
+            WHERE public.parse_fecha_flex(mb.j_fecha_registro_sistema::text)
+                  BETWEEN $1::date AND $2::date
+              AND mb.j_netlife_estatus_real = 'ACTIVO'
+        )                                                  AS activas_jot_n,
 
         -- Tarjeta: el valor real lleva punto final → 'TARJETA DE CREDITO.'
         COUNT(*) FILTER (
@@ -343,8 +351,9 @@ const derivar = (f) => {
     pct_efectividad_acida:    pct(f.ingresos_jot_acido,    f.leads_gestion),
     pct_descarte:         pct(f.descarte_n,    f.leads_gestion),
     pct_tasa_activacion:  pct(f.activa_mes, f.ingresos_jot), // activas del mes (sin backlog) / ingresos Jot (2026-10)
-    // Los tres van sobre INGRESOS JOTFORM del rango, según definió gerencia
-    pct_tercera_edad:     pct(f.tercera_edad_n,     f.ingresos_jot),
+    // Tarjeta y planes van sobre INGRESOS JOTFORM del rango; 3ra edad sobre
+    // las ventas ACTIVAS del rango (2026-12-16).
+    pct_tercera_edad:     pct(f.tercera_edad_n,     f.activas_jot_n),
     pct_tarjeta:          pct(f.tarjeta_n,          f.ingresos_jot),
     pct_planes_150_200:   pct(f.planes_150_200_n,   f.ingresos_jot),
     pct_atc:               pct(f.atc_n,               f.leads_total),
@@ -356,7 +365,7 @@ const derivar = (f) => {
 const CAMPOS_SUMA = [
   'leads_total', 'leads_gestion', 'ingresos_crm', 'descarte_n', 'ingresos_jot',
   'ingresos_jot_efectivo', 'ingresos_jot_acido',
-  'activas_totales', 'activa_mes', 'activas_backlog', 'tercera_edad_n',
+  'activas_totales', 'activa_mes', 'activas_backlog', 'tercera_edad_n', 'activas_jot_n',
   'tarjeta_n', 'planes_150_200_n', 'por_regularizar', 'atc_n',
   'fuera_cobertura_n', 'zona_peligrosa_n',
   'meta_leads_total', 'meta_leads_gestion', 'meta_ingresos_jot', 'meta_activas_totales',

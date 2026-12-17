@@ -24,6 +24,7 @@ const presentationCtrl = require('../controllers/wa_presentations.controller');
 const atcConfigCtrl = require('../controllers/wa_atc_config.controller');
 const usoCtrl       = require('../controllers/wa_uso.controller');
 const chatOpensCtrl = require('../controllers/wa_chat_opens.controller');
+const tableroCtrl   = require('../controllers/wa_tablero.controller');
 
 // Upload de archivos multimedia
 const uploadsDir = process.env.WA_UPLOADS_DIR || path.join(__dirname, '../../wa_uploads');

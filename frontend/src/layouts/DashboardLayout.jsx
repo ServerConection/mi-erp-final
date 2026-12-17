@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { getSocketCompartido } from "../utils/socketCompartido";
+import { leerModoOscuro, guardarModoOscuro, aplicarModoOscuro } from "../utils/modoOscuro";
 import { puedeAccederGestionables, puedeAccederBolsaLeads } from '../utils/accesoGestionables';
 import { rutaPermitidaAnalista, rutaPermitidaAtc } from '../utils/accesoAnalista';
 import { puedeAccederAdministracion, puedeAccederBilletera, puedeAccederComisiones, puedeAccederHorarios, puedeVerMenuAdministracion } from '../utils/accesoAdministracion';
@@ -566,6 +567,14 @@ export default function DashboardLayout() {
   const [user, setUser]                             = useState(null);
   const [permisos, setPermisos]                     = useState([]);
   const [sidebarOpen, setSidebarOpen]               = useState(false);
+  // Modo oscuro: lo elige cada persona y queda guardado en su navegador.
+  // Al salir del layout (login) se quita, para no oscurecer esa pantalla.
+  const [oscuro, setOscuro] = useState(leerModoOscuro);
+  useEffect(() => {
+    aplicarModoOscuro(oscuro);
+    return () => aplicarModoOscuro(false);
+  }, [oscuro]);
+  const alternarOscuro = () => setOscuro((v) => { guardarModoOscuro(!v); return !v; });
     // Si el ERP se abre DENTRO de un iframe (por ejemplo la pestaña WABOT en
   // Bitrix), el menú lateral arranca contraído — no hay espacio para el
   // menú completo ahí, y adentro de Bitrix no tiene sentido navegar a otros
@@ -837,7 +846,7 @@ export default function DashboardLayout() {
       `}</style>
 
       {/* ── Fondo general claro ── */}
-      <div className="fixed inset-0 flex overflow-hidden" style={{ background: "linear-gradient(160deg,#f8fafc 0%,#f1f5f9 100%)" }}>
+      <div className="fixed inset-0 flex overflow-hidden" style={{ background: oscuro ? "#0b1220" : "linear-gradient(160deg,#f8fafc 0%,#f1f5f9 100%)" }}>
 
         {/* Overlay mobile */}
         {sidebarOpen && (
@@ -1094,8 +1103,8 @@ export default function DashboardLayout() {
             style={{
               height: 60,
               padding: "0 1.5rem",
-              background: "#e3ebf7",
-              borderBottom: "1px solid #c7d4ea",
+              background: oscuro ? "#0f1a2e" : "#e3ebf7",
+              borderBottom: oscuro ? "1px solid #24324f" : "1px solid #c7d4ea",
             }}
           >
             <div className="flex items-center gap-3">
@@ -1103,7 +1112,7 @@ export default function DashboardLayout() {
               <button
                 onClick={() => setSidebarOpen(true)}
                 className="md:hidden flex items-center justify-center rounded-xl"
-                style={{ width: 34, height: 34, background: "#f8fafc", border: "1px solid #e2e8f0", cursor: "pointer" }}
+                style={{ width: 34, height: 34, background: oscuro ? "#1a2640" : "#f8fafc", border: oscuro ? "1px solid #2e3e60" : "1px solid #e2e8f0", cursor: "pointer" }}
               >
                 <svg className="w-4 h-4" fill="none" stroke="#64748b" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M4 6h16M4 12h16M4 18h16" />
@@ -1121,9 +1130,9 @@ export default function DashboardLayout() {
                     width: 34,
                     height: 34,
                     flexShrink: 0,
-                    color: "#475569",
-                    background: "#f8fafc",
-                    border: "1px solid #e2e8f0",
+                    color: oscuro ? "#cbd5e1" : "#475569",
+                    background: oscuro ? "#1a2640" : "#f8fafc",
+                    border: oscuro ? "1px solid #2e3e60" : "1px solid #e2e8f0",
                     cursor: "pointer",
                   }}
                 >
@@ -1144,7 +1153,7 @@ export default function DashboardLayout() {
                   {navItems.find(m => m.path === location.pathname)?.icon || "🏠"}
                 </div>
                 <div>
-                  <h2 style={{ fontSize: "0.95rem", fontWeight: 800, color: "#0f172a", margin: 0, letterSpacing: ".01em", lineHeight: 1.2 }}>
+                  <h2 style={{ fontSize: "0.95rem", fontWeight: 800, color: oscuro ? "#e5e9f2" : "#0f172a", margin: 0, letterSpacing: ".01em", lineHeight: 1.2 }}>
                     {navItems.find(m => m.path === location.pathname)?.name || "Dashboard"}
                   </h2>
                   <p style={{ fontSize: "0.62rem", color: "#94a3b8", margin: 0, letterSpacing: ".08em", textTransform: "uppercase", fontWeight: 600 }}>
@@ -1156,13 +1165,39 @@ export default function DashboardLayout() {
 
             {/* Lado derecho */}
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              {/* Modo oscuro / claro */}
+              <button
+                type="button"
+                onClick={alternarOscuro}
+                title={oscuro ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+                aria-label={oscuro ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+                aria-pressed={oscuro}
+                className="flex items-center justify-center rounded-xl"
+                style={{
+                  width: 34, height: 34, flexShrink: 0, cursor: "pointer",
+                  background: oscuro ? "#1a2640" : "#f8fafc",
+                  border: oscuro ? "1px solid #2e3e60" : "1px solid #e2e8f0",
+                  color: oscuro ? "#fcd34d" : "#475569",
+                }}
+              >
+                {oscuro ? (
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4" />
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                  </svg>
+                ) : (
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                  </svg>
+                )}
+              </button>
               <div style={{
                 display: "flex", alignItems: "center", gap: 7,
-                background: "#f8fafc", border: "1px solid #e2e8f0",
+                background: oscuro ? "#1a2640" : "#f8fafc", border: oscuro ? "1px solid #2e3e60" : "1px solid #e2e8f0",
                 borderRadius: 99, padding: "4px 12px 4px 8px",
               }}>
                 <div className="dl-status-dot" style={{ width: 7, height: 7, borderRadius: "50%", background: "#22c55e", flexShrink: 0 }} />
-                <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#334155", letterSpacing: ".02em" }}>
+                <span style={{ fontSize: "0.72rem", fontWeight: 700, color: oscuro ? "#e5e9f2" : "#334155", letterSpacing: ".02em" }}>
                   {user.usuario}
                 </span>
               </div>

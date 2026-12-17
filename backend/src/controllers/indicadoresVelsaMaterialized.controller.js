@@ -47,6 +47,9 @@ function calcularMetasGlobalesVelsa(filas = []) {
   }
   return { totalTercera, totalActivas, totalTarjeta, totalJotform: filas.length };
 }
+const { tieneServicioAdicionalExpr } = require('../shared/servicioAdicional');
+// Servicio adicional = lo FACTURADO aparte (envios_ventas.tipo_contrato), no el empaquetado incluido.
+const SERVICIO_ADICIONAL_VELSA = tieneServicioAdicionalExpr('velsa', 'COALESCE(mv.id_crm, mv.id_jotform)');
 const { fuenteDetalleJotform, columnasDetalleJotform, joinsDetalleJotform, calcularPlanesHasta600, calcularTerceraEdadProyectada, consultarDetalleJotform } = require('../shared/detalleJotformEnviosVentas');
 const {
   enPeriodoSeleccionadoExpr,
@@ -905,18 +908,12 @@ LIMIT 6000
         ) AS gamer_activos,
         COUNT(*) FILTER (
           WHERE (mv.fecha_registro_jotform - INTERVAL '5 hours')::date BETWEEN $1::date AND $2::date
-          AND (
-            NULLIF(TRIM(to_jsonb(mv)->>'servicio_empaquetado'), '') IS NOT NULL OR
-            NULLIF(TRIM(to_jsonb(mv)->>'servicio_adicional'), '') IS NOT NULL
-          )
+          AND ${SERVICIO_ADICIONAL_VELSA}
         ) AS servicios_adicionales_ingresados,
         COUNT(*) FILTER (
           WHERE (mv.fecha_registro_jotform - INTERVAL '5 hours')::date BETWEEN $1::date AND $2::date
           AND UPPER(TRIM(mv.estado_venta)) = 'ACTIVO'
-          AND (
-            NULLIF(TRIM(to_jsonb(mv)->>'servicio_empaquetado'), '') IS NOT NULL OR
-            NULLIF(TRIM(to_jsonb(mv)->>'servicio_adicional'), '') IS NOT NULL
-          )
+          AND ${SERVICIO_ADICIONAL_VELSA}
         ) AS servicios_adicionales_activos
       FROM ${MV}
       WHERE (mv.fecha_registro_jotform - INTERVAL '5 hours')::date BETWEEN $1::date AND $2::date ${filters}
@@ -1336,18 +1333,12 @@ async function getReporte180Velsa(req, res) {
         ) AS gamer_activos,
         COUNT(*) FILTER (
           WHERE (mv.fecha_registro_jotform - INTERVAL '5 hours')::date BETWEEN $1::date AND $2::date
-          AND (
-            NULLIF(TRIM(to_jsonb(mv)->>'servicio_empaquetado'), '') IS NOT NULL OR
-            NULLIF(TRIM(to_jsonb(mv)->>'servicio_adicional'), '') IS NOT NULL
-          )
+          AND ${SERVICIO_ADICIONAL_VELSA}
         ) AS servicios_adicionales_ingresados,
         COUNT(*) FILTER (
           WHERE (mv.fecha_registro_jotform - INTERVAL '5 hours')::date BETWEEN $1::date AND $2::date
           AND UPPER(TRIM(mv.estado_venta)) = 'ACTIVO'
-          AND (
-            NULLIF(TRIM(to_jsonb(mv)->>'servicio_empaquetado'), '') IS NOT NULL OR
-            NULLIF(TRIM(to_jsonb(mv)->>'servicio_adicional'), '') IS NOT NULL
-          )
+          AND ${SERVICIO_ADICIONAL_VELSA}
         ) AS servicios_adicionales_activos
       FROM ${MV}
       WHERE (mv.fecha_registro_jotform - INTERVAL '5 hours')::date BETWEEN $1::date AND $2::date ${filters}

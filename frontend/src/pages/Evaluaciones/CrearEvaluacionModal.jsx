@@ -30,6 +30,8 @@ export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onEr
   useEffect(() => { onErrorRef.current = onError; }, [onError]);
   const [titulo, setTitulo]                   = useState('');
   const [moduloTema, setModuloTema]           = useState('');
+  const [areaResponsable, setAreaResponsable] = useState('');
+  const [areas, setAreas]                     = useState([]);
   const [empresa, setEmpresa]                 = useState('');
   const [notaMinima, setNotaMinima]           = useState(70);
   const [tieneLimite, setTieneLimite]         = useState(false);
@@ -45,6 +47,9 @@ export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onEr
   useEffect(() => {
     if (!abierto) return;
     let vigente = true;
+    evaluacionesApi.areas()
+      .then(r => { if (vigente) setAreas(r.data || []); })
+      .catch(() => {}); // solo son sugerencias
     evaluacionesApi.usuariosAsignables()
       .then(r => { if (vigente) setUsuarios(r.data || []); })
       .catch(e => { if (vigente) onErrorRef.current?.(e.message); })
@@ -73,7 +78,7 @@ export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onEr
   };
 
   const reset = () => {
-    setTitulo(''); setModuloTema(''); setEmpresa(''); setNotaMinima(70);
+    setTitulo(''); setModuloTema(''); setAreaResponsable(''); setEmpresa(''); setNotaMinima(70);
     setTieneLimite(false); setTiempoLimiteMin(20);
     setPreguntas([preguntaVacia()]);
     setUsuariosSeleccionados([]); setCargo(''); setBusquedaUsuario('');
@@ -136,6 +141,7 @@ export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onEr
   // ── Guardar ────────────────────────────────────────────────────────────────
   const guardar = async () => {
     if (titulo.trim().length < 3) return onError?.('El título debe tener al menos 3 caracteres');
+    if (areaResponsable.trim().length < 3) return onError?.('Indica el área responsable de la evaluación');
     if (!usuariosSeleccionados.length) return onError?.('Selecciona al menos un usuario para rendir la evaluación');
     if (tieneLimite && (!Number(tiempoLimiteMin) || tiempoLimiteMin < 1 || tiempoLimiteMin > 180)) {
       return onError?.('El tiempo límite debe estar entre 1 y 180 minutos');
@@ -156,6 +162,7 @@ export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onEr
       const r = await evaluacionesApi.crear({
         titulo: titulo.trim(),
         moduloTema: moduloTema.trim() || undefined,
+        areaResponsable: areaResponsable.trim(),
         empresa: empresa || undefined,
         notaMinima: Number(notaMinima),
         tiempoLimiteMin: tieneLimite ? Number(tiempoLimiteMin) : null,
@@ -228,6 +235,16 @@ export default function CrearEvaluacionModal({ abierto, onCerrar, onCreada, onEr
                 placeholder="Ej: Cobertura"
                 className={claseInput}
               />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 block text-xs font-medium text-slate-500">Área responsable</label>
+              <input
+                value={areaResponsable} onChange={(e) => setAreaResponsable(e.target.value)}
+                placeholder="Ej: Área de Capacitación" list="eva-areas" maxLength={120}
+                className={claseInput}
+              />
+              <datalist id="eva-areas">{areas.map(a => <option key={a} value={a} />)}</datalist>
+              <p className="mt-1 text-[11px] text-slate-400">Aparece en el certificado de quienes aprueben.</p>
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium text-slate-500">Empresa</label>

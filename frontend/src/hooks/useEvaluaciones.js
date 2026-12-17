@@ -42,6 +42,7 @@ export const evaluacionesApi = {
   seguimiento: () => pedir('/seguimiento'),
   crear:      (body) => pedir('/', { method: 'POST', body }),
   usuariosAsignables: () => pedir('/usuarios-asignables'),
+  areas:      () => pedir('/areas'),
   archivar:   (id, activa) => pedir(`/${id}/archivar`, { method: 'PATCH', body: { activa } }),
   eliminar:   (id) => pedir(`/${id}`, { method: 'DELETE' }),
 

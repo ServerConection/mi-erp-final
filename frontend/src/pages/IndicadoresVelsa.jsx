@@ -7,6 +7,7 @@ import EfectividadDiaria from "../components/EfectividadDiaria";
 import { fetchConSesion } from "../utils/sesion";
 import { registrarFiltrosModulo, usarAuditoriaModulo } from '../utils/registrarAccesoModulo.js';
 import TablaOrigenesEtapas from '../components/TablaOrigenesEtapas';
+import SeccionPlegable from '../components/SeccionPlegable';
 import { TOOLTIPS_INDICADORES as TIP } from "../utils/indicadoresTooltips";
 import { calcularStatsIndicadores } from "../utils/indicadoresStats";
 import { ValorBarra } from "../utils/etiquetaBarra";
@@ -198,12 +199,12 @@ function MultiSelectCanal({ value = [], onChange, options = [], accentColor = "o
   const opcionesVisibles = searchable && busqueda.trim()
     ? options.filter(opt => normalizarBusqueda(opt).includes(normalizarBusqueda(busqueda.trim())))
     : options;
-  const btnCls = `w-full text-left bg-stone-50 border border-stone-200 rounded-lg px-3 py-[9px] text-[9px] font-bold text-stone-600 flex justify-between items-center gap-1 hover:border-${accentColor}-300 transition-colors`;
+  const btnCls = `w-full text-left bg-white border border-slate-300 rounded-lg px-3 py-[9px] text-[9px] font-bold text-slate-900 flex justify-between items-center gap-1 hover:border-${accentColor}-300 transition-colors`;
   return (
     <div ref={ref} className="relative">
       <button onClick={() => setOpen(o => !o)} className={btnCls}>
         <span className="min-w-0 break-words">{value.length === 0 ? placeholder : value.length === 1 ? value[0] : `${value.length} SELECCIONADAS`}</span>
-        <span className={`text-${accentColor}-400 text-[8px] shrink-0`}>{open ? '▲' : '▼'}</span>
+        <span className="text-slate-500 text-[8px] shrink-0">{open ? '▲' : '▼'}</span>
       </button>
       {open && (
         <div className="absolute z-50 top-full left-0 right-0 mt-1 bg-white border border-stone-200 rounded-xl shadow-xl max-h-52 overflow-y-auto">
@@ -486,6 +487,11 @@ export default function ReporteVelsa() {
     porcentajeTerceraEdad: 0,
     porcentajeTarjeta: 0,
   });
+  // Contador de la sección plegable "Leads por origen y etapa".
+  const numOrigenes = useMemo(
+    () => new Set((data.origenesEtapasDia || []).map(f => f.origen || 'SIN ORIGEN')).size,
+    [data.origenesEtapasDia]
+  );
 
   // ✅ Estado para datos CRM detallado (solo CRM, sin Jotform)
   const [dataCRMDetalle, setDataCRMDetalle] = useState([]);
@@ -1468,7 +1474,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
             <div className="p-6 grid grid-cols-1 md:grid-cols-3 lg:grid-cols-9 gap-4 items-end">
               {/* Período — solo actualiza al cambiar fecha (no hace fetch por tecla) */}
               <div className="lg:col-span-2 flex flex-col gap-2">
-                <label className="text-[9px] font-black text-orange-400 italic tracking-widest uppercase">PERÍODO DE CONSULTA</label>
+                <label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">PERÍODO DE CONSULTA</label>
                 <div className="flex bg-white border border-slate-300 rounded-2xl p-1.5 shadow-inner">
                   <input type="date" className="bg-transparent text-slate-800 text-center text-[11px] font-bold outline-none w-full"
                     value={filtros.fechaDesde}
@@ -1482,8 +1488,8 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
 
               {/* FECHA ACTIVACIÓN — filtro opcional e independiente, no afecta nada si queda vacío */}
               <div className="lg:col-span-2 flex flex-col gap-2">
-                <label className="text-[9px] font-black text-purple-400 italic tracking-widest uppercase" title="Filtro opcional e independiente. Si lo dejas vacío no afecta nada (se sigue filtrando solo por fecha de creación). Si seleccionas un período aquí, se agrega como filtro adicional sobre la fecha en que se activó el servicio.">📅 FECHA ACTIVACIÓN (OPCIONAL)</label>
-                <div className="flex bg-white border border-purple-300 rounded-2xl p-1.5 shadow-inner">
+                <label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase" title="Filtro opcional e independiente. Si lo dejas vacío no afecta nada (se sigue filtrando solo por fecha de creación). Si seleccionas un período aquí, se agrega como filtro adicional sobre la fecha en que se activó el servicio.">📅 FECHA ACTIVACIÓN (OPCIONAL)</label>
+                <div className="flex bg-white border border-slate-300 rounded-2xl p-1.5 shadow-inner">
                   <input type="date" className="bg-transparent text-slate-800 text-center text-[11px] font-bold outline-none w-full"
                     value={filtros.fechaActivacionDesde} onChange={e => updateFiltro('fechaActivacionDesde', e.target.value)} />
                   <div className="text-slate-400 px-2 font-black self-center">-</div>
@@ -1493,7 +1499,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
                     <button
                       title="Quitar filtro de fecha de activación"
                       onClick={() => { updateFiltro('fechaActivacionDesde', ''); updateFiltro('fechaActivacionHasta', ''); }}
-                      className="text-purple-400 hover:text-purple-600 font-black px-1"
+                      className="text-slate-400 hover:text-red-500 font-black px-1"
                     >✕</button>
                   )}
                 </div>
@@ -1501,7 +1507,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
 
               {/* ASESOR — multi-select con nombres reales del backend */}
               <div className="lg:col-span-2 flex flex-col gap-2 min-w-0">
-                <label className="text-[9px] font-black text-stone-500 italic uppercase">ASESOR</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">ASESOR</label>
                 <MultiSelectCanal
                   value={filtros.asesor}
                   onChange={vals => updateFiltro('asesor', vals)}
@@ -1514,7 +1520,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
 
               {/* SUPERVISOR */}
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-stone-500 italic uppercase">SUPERVISOR</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">SUPERVISOR</label>
                 <select className={selectCls} value={filtros.supervisor}
                   onChange={e => updateFiltro('supervisor', e.target.value)}>
                   <option value="">TODOS</option>
@@ -1526,7 +1532,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
 
               {/* ETAPA CRM */}
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-stone-500 italic uppercase">ETAPA CRM</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">ETAPA CRM</label>
                 <select className={selectCls} value={filtros.etapaCRM}
                   onChange={e => updateFiltro('etapaCRM', e.target.value)}>
                   <option value="">TODAS</option>
@@ -1536,7 +1542,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
 
               {/* NETLIFE */}
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-stone-500 italic uppercase">NETLIFE</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">NETLIFE</label>
                 <select className={selectCls} value={filtros.estadoNetlife}
                   onChange={e => updateFiltro('estadoNetlife', e.target.value)}>
                   <option value="">TODOS</option>
@@ -1547,7 +1553,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
 
               {/* ETAPA JOTFORM — dinámico */}
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-stone-500 italic uppercase">ETAPA JOTFORM</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">ETAPA JOTFORM</label>
                 <select className={selectCls} value={filtros.etapaJotform}
                   onChange={e => updateFiltro('etapaJotform', e.target.value)}>
                   <option value="">TODAS</option>
@@ -1557,7 +1563,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
 
               {/* REGULARIZACIÓN */}
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-stone-500 italic uppercase">REGULARIZACIÓN</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">REGULARIZACIÓN</label>
                 <select className={selectCls} value={filtros.estadoRegularizacion}
                   onChange={e => updateFiltro('estadoRegularizacion', e.target.value)}>
                   <option value="">TODOS</option>
@@ -1568,7 +1574,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
 
               {/* GESTIONABLES */}
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-cyan-500 italic uppercase">⚙️ GESTIONABLES</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">⚙️ GESTIONABLES</label>
                 <select className={selectCls} value={filtros.gestionables || ''}
                   onChange={e => updateFiltro('gestionables', e.target.value)}>
                   <option value="">TODOS</option>
@@ -1585,7 +1591,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
                   por volumen de leads. Viaja como ?origen=a,b,c y el backend lo
                   resuelve con match EXACTO. */}
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-orange-400 italic uppercase">📡 ORIGEN</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">📡 ORIGEN</label>
                 <MultiSelectCanal
                   value={filtros.origen}
                   onChange={vals => updateFiltro('origen', vals)}
@@ -1596,11 +1602,11 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
 
               {/* ID BITRIX */}
               <div className="flex flex-col gap-2">
-                <label className="text-[9px] font-black text-orange-400 italic uppercase">🔎 ID BITRIX</label>
+                <label className="text-[9px] font-black text-slate-900 italic uppercase">🔎 ID BITRIX</label>
                 <input
                   type="text"
                   placeholder="Ej: 12345"
-                  className="bg-stone-800 border border-stone-700 rounded-xl px-3 py-2.5 text-[10px] font-bold text-white outline-none focus:border-orange-400 transition-colors w-full"
+                  className="bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-[10px] font-bold text-slate-900 placeholder:text-slate-400 outline-none focus:border-orange-400 transition-colors w-full"
                   value={filtros.idBitrix}
                   onChange={(e) => updateFiltro("idBitrix", e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { setFiltrosAplicados(filtros); fetchDashboard(filtros); fetchDetalleCRMData(filtros); } }}
@@ -1638,8 +1644,9 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
             aria-busy={cargandoVisible}
           >
 
-          {/* KPIs Mini */}
-          <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-10 gap-3 mb-6">
+          {/* KPIs Mini — plegable (componente compartido). Plegado no se dibuja ninguna tarjeta. */}
+          <SeccionPlegable id="kpis" empresa="VELSA" acento="naranja" titulo="Indicadores clave" contador={24} claseCuerpo="px-4 pb-4">
+          <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-10 gap-3">
             {/* MISMO ORDEN Y NOMBRES QUE NOVONET (Indicadores.jsx).
                 FILA 1 — Comercial (leads -> efectividad -> ingresos)
                 FILA 2 — Activaciones y calidad
@@ -1652,7 +1659,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
             <KpiMini index={4}  variant="stone" label="Efectividad"   meta={METAS_COMERCIALES_VELSA.efectVsGestion}                                                        real={`${stats.efectividad}%`}               color="border-l-orange-600" tooltip={TIP.efectividad} />
             <KpiMini index={20} variant="stone" label="Efectividad efectiva" value={`${stats.efectividadEfectiva}%`} color="border-l-emerald-600" tooltip={TIP.efectividadEfectiva} />
             <KpiMini index={21} variant="stone" label="Efectividad ácida" value={`${stats.efectividadAcida}%`} color="border-l-red-600" tooltip={TIP.efectividadAcida} />
-            <KpiMini index={5}  variant="stone" label="Descarte %"           meta={METAS_COMERCIALES_VELSA.descarte}                                                        real={`${stats.descartePorc}%`}              color="border-l-red-500" tooltip={TIP.descarte} />
+            <KpiMini index={5}  variant="stone" label="Descarte %"           meta={METAS_COMERCIALES_VELSA.descarte}                                                        real={`${stats.descartePorc}%`}              color="border-l-red-500" tooltip={TIP.descarte} invertido />
             <KpiMini index={6}  variant="stone" label="Ingresos CRM"         meta={metaDinamica(METAS_COMERCIALES_VELSA.ingresosCRM, filtros.fechaDesde, filtros.fechaHasta)} real={stats.ingresosCRM}                     color="border-l-orange-700" tooltip={TIP.ventasCRM} />
             <KpiMini index={7}  variant="stone" label="Ingresos CRM día"     meta={metaDinamica(METAS_COMERCIALES_VELSA.ingresosCRMDia, filtros.fechaDesde, filtros.fechaHasta)} real={stats.ventasDelDia}                    color="border-l-green-600" tooltip={TIP.ventasDelDia} />
             <KpiMini index={8}  variant="stone" label="Ingresos Jot día"     meta={metaDinamica(METAS_COMERCIALES_VELSA.ingresosJotDia, filtros.fechaDesde, filtros.fechaHasta)} real={stats.ventasDiaForm}                   color="border-l-orange-500" tooltip={TIP.ventasDiaForm} />
@@ -1682,19 +1689,22 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
             <KpiMini index={18} variant="stone" label="% Planes ≤600 Mbps" meta={METAS_COMERCIALES_VELSA.planesHasta600} real={`${stats.planesHasta600}%`} color="border-l-lime-600" tooltip={TIP.planesHasta600} />
             <KpiMini index={18} variant="stone" label="Por Regularizar"  value={stats.regularizar}       color="border-l-rose-500" tooltip={TIP.porRegularizar} />
           </div>
+          </SeccionPlegable>
 
-          {/* Tarjetas Etapas Jotform */}
-          <div className="bg-white border border-stone-200 shadow-sm p-6 mb-6 rounded-2xl">
-            <h3 className="text-[10px] font-black text-stone-400 uppercase mb-5 tracking-widest flex items-center gap-2 italic">
-              <span className="w-2 h-2 bg-orange-500 rounded-full"></span>
-              Etapas Jotform
-              {filtros.etapaJotform && (
-                <span className="ml-2 bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full text-[8px] font-black uppercase">
-                  FILTRO ACTIVO: {filtros.etapaJotform}
-                  <button onClick={() => updateFiltro('etapaJotform', '')} className="ml-1 text-orange-400 hover:text-red-500">✕</button>
-                </span>
-              )}
-            </h3>
+          {/* Tarjetas Etapas Jotform — plegable; el aviso de filtro activo queda visible en la barra. */}
+          <SeccionPlegable
+            id="etapas-jotform"
+            empresa="VELSA"
+            acento="naranja"
+            titulo="Etapas Jotform"
+            contador={`${(data.estadosNetlife || []).length} ETAPAS`}
+            extra={filtros.etapaJotform && (
+              <span className="bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full text-[8px] font-black uppercase whitespace-nowrap">
+                FILTRO ACTIVO: {filtros.etapaJotform}
+                <button onClick={() => updateFiltro('etapaJotform', '')} className="ml-1 text-orange-400 hover:text-red-500">✕</button>
+              </span>
+            )}
+          >
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {(data.estadosNetlife || []).map((e, i) => (
                 <div
@@ -1709,13 +1719,13 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
                 </div>
               ))}
             </div>
-          </div>
+          </SeccionPlegable>
 
           {/* Gráficas */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
 
             {/* ── NUEVO: activaciones por fecha_activacion_date ── */}
-            <ExpandableChart title={`ACTIVACIONES NETLIFE POR DÍA — TOTAL: ${totalActivacionesDia}`} className="bg-white p-6 rounded-2xl border border-violet-200 shadow-sm hover:shadow-md transition-shadow duration-300" modalHeight={580}>
+            <ExpandableChart title={`ACTIVACIONES NETLIFE POR DÍA — TOTAL: ${totalActivacionesDia}`} className="flex flex-col bg-white p-6 rounded-2xl border border-violet-200 shadow-sm hover:shadow-md transition-shadow duration-300" modalHeight={580}>
               <h3 className="text-[10px] font-black text-violet-600 mb-4 italic tracking-widest flex items-center gap-2 flex-wrap uppercase">
                 <span className="w-2 h-2 bg-violet-500 rounded-full animate-pulse shrink-0"></span>
                 ACTIVACIONES POR FECHA DE ACTIVACIÓN NETLIFE
@@ -1778,10 +1788,12 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
                 )}
               </div>
 
-              <ChartArea h={300}><GraficoActivacionesDia /></ChartArea>
+              {/* mt-auto: la gráfica se pega al fondo de la tarjeta para que las dos
+                  gráficas de la fila queden al mismo ras (2026-12-17). */}
+              <div className="mt-auto"><ChartArea h={300}><GraficoActivacionesDia /></ChartArea></div>
             </ExpandableChart>
 
-            <ExpandableChart title={`PRODUCCIÓN POR DÍA (CERRADOS) — TOTAL: ${totalBarrasDia}`} className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-shadow duration-300" modalHeight={580}>
+            <ExpandableChart title={`PRODUCCIÓN POR DÍA (CERRADOS) — TOTAL: ${totalBarrasDia}`} className="flex flex-col bg-white p-6 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-shadow duration-300" modalHeight={580}>
               <h3 className="text-[10px] font-black text-orange-600 mb-8 italic tracking-widest flex items-center gap-2 flex-wrap uppercase">
                 <span className="w-2 h-2 bg-orange-500 rounded-full animate-pulse shrink-0"></span>
                 PRODUCCIÓN POR DÍA (CERRADOS)
@@ -1793,7 +1805,9 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
                   <span className="w-4 border-t-2 border-dashed border-orange-400 inline-block"></span> META 65
                 </span>
               </h3>
-              <ChartArea h={300}><GraficoBarrasDia /></ChartArea>
+              {/* mt-auto: la gráfica se pega al fondo de la tarjeta para que las dos
+                  gráficas de la fila queden al mismo ras (2026-12-17). */}
+              <div className="mt-auto"><ChartArea h={300}><GraficoBarrasDia /></ChartArea></div>
             </ExpandableChart>
 
             <ExpandableChart title={`EMBUDO DE CONVERSIÓN — TOTAL: ${totalBaseEmbudo}`} className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-shadow duration-300" modalHeight={580}>
@@ -1815,27 +1829,31 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
             </ExpandableChart>
           </div>
 
-          <TablaOrigenesEtapas filas={data.origenesEtapasDia} periodo={data.periodoOrigenes} loading={loading} />
+          {/* Secciones plegables (2026-12-17): plegadas no se dibujan. */}
+          <SeccionPlegable id="origenes-etapas" empresa="VELSA" acento="naranja" titulo="Leads por origen y etapa" contador={`${numOrigenes} ORÍGENES`} conMarco={false}>
+            <TablaOrigenesEtapas filas={data.origenesEtapasDia} periodo={data.periodoOrigenes} loading={loading} />
+          </SeccionPlegable>
           {/* Tablas */}
           {/* Misma estructura que Novonet (Excel de gerencia). Velsa no tiene
               equipos: todo el personal responde a las dos supervisoras. */}
-          <div className="mb-8">
+          <SeccionPlegable id="kpi-supervisor" empresa="VELSA" acento="naranja" titulo="KPI por supervisor" contador={`${(kpiComercial.supervisores || []).length} REGISTROS`} conMarco={false}>
             <TablaKpiComercial
               titulo="KPI POR SUPERVISOR"
               filas={kpiComercial.supervisores}
               total={kpiComercial.total}
               contexto={kpiComercial}
             />
-          </div>
-          <div className="mb-8">
+          </SeccionPlegable>
+          <SeccionPlegable id="kpi-asesor" empresa="VELSA" acento="naranja" titulo="KPI por asesor" contador={`${(kpiComercial.asesores || []).length} REGISTROS`} conMarco={false}>
             <TablaKpiComercial
               titulo="KPI POR ASESOR"
               filas={kpiComercial.asesores}
               total={kpiComercial.total}
               contexto={kpiComercial}
               agrupado={true}
+              tamano="grande"
             />
-          </div>
+          </SeccionPlegable>
           <div className="grid grid-cols-1 gap-4">
             <DataVisor title="DETALLE BASE CRM" data={dataCRMDetalle} onDownload={() => descargarExcel("CRM")} color="bg-stone-600" />
             <DataVisor title="DETALLE BASE JOTFORM (NETLIFE)" data={data.dataNetlife} onDownload={() => descargarExcel("JOTFORM")} color="bg-orange-600" />

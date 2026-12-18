@@ -29,103 +29,142 @@ const FONDO_CERTIFICADO_B64 = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKC
 // tenida de navy para que combine con la paleta del certificado.
 const FIRMA_CERTIFICADO_B64 = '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';
 
-function plantillaCertificado({ nombre, tituloEvaluacion, moduloTema, nota, fecha, empresa }) {
+// Sello redondo "APROBADO" como imagen: Outlook de escritorio ignora border-radius
+// y dibujaba el sello cuadrado. 2026-12-17
+const SELLO_APROBADO_B64 = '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';
+
+// Escapa texto que viene de la base antes de meterlo al HTML del correo.
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Código de verificación del certificado: CERT-<año>-<id del intento, 5 dígitos>
+function codigoCertificado(intentoId, fecha) {
+  if (!intentoId) return '';
+  const anio = new Date(fecha || Date.now()).toLocaleDateString('es-EC', { year: 'numeric', timeZone: 'America/Guayaquil' });
+  return `CERT-${anio}-${String(intentoId).padStart(5, '0')}`;
+}
+
+// El curso solo se nombra si no está ya dentro del título ("Evaluación · Curso 1" + "Curso 1").
+function cursoDistinto(titulo, moduloTema) {
+  const t = String(titulo || '').trim().toLowerCase();
+  const m = String(moduloTema || '').trim().toLowerCase();
+  return m && !t.includes(m) ? String(moduloTema).trim() : '';
+}
+
+/**
+ * Certificado de aprobación — diseño "clásico" (2026-12-17): marco dorado doble,
+ * título en serif, sello APROBADO, firma con el área responsable y código de
+ * verificación. Todo en tablas y estilos en línea para Gmail/Outlook.
+ */
+function plantillaCertificado({ nombre, tituloEvaluacion, moduloTema, nota, fecha, empresa, areaResponsable, codigo }) {
+  const curso = cursoDistinto(tituloEvaluacion, moduloTema);
+  const area = String(areaResponsable || '').trim();
+  const marca = `NOVO CORE ERP · ${esc((empresa || 'NOVONET / VELSA').toUpperCase())}`;
+  const SERIF = "Georgia,'Times New Roman',serif";
+  const SANS = 'Arial,Helvetica,sans-serif';
+  const detalle = `por haber aprobado satisfactoriamente la <strong style="color:#0F2A4A;">${esc(tituloEvaluacion)}</strong>`
+    + (curso ? `<br/>del curso <strong style="color:#0F2A4A;">${esc(curso)}</strong>` : '')
+    + (area ? `${curso ? ',' : '<br/>'} a cargo de <strong style="color:#8C6D1F;">${esc(area)}</strong>` : '')
+    + '.';
+
   return `<!DOCTYPE html>
 <html lang="es">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Certificado de aprobación</title></head>
 <body style="margin:0;padding:0;background:#eef1f5;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f5;padding:32px 12px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f5;padding:28px 10px;">
     <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:720px;font-family:${SANS};">
+        <tr><td style="background:#FBF6EA;border:2px solid #B08A2E;padding:8px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+            <tr><td style="border:1px solid #D9C38A;padding:30px 36px 26px;">
 
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-             style="max-width:680px;font-family:Arial,Helvetica,sans-serif;">
-        <tr>
-          <td style="background-color:#f4ecd8;background-image:url('data:image/jpeg;base64,${FONDO_CERTIFICADO_B64}');background-size:cover;background-position:center;background-repeat:no-repeat;border:1px solid #c9a227;border-radius:6px;padding:36px 44px;">
+              <!-- Marca -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr><td align="left">
+                  <div style="font-size:15px;font-weight:bold;color:#0F2A4A;letter-spacing:1px;">${marca}</div>
+                  <div style="font-size:10px;color:#8C6D1F;letter-spacing:2px;padding-top:3px;">MÓDULO DE EVALUACIONES</div>
+                </td></tr>
+              </table>
 
-            <!-- Encabezado -->
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-              <tr>
-                <td align="left" valign="middle">
-                  <div style="font-size:16px;font-weight:bold;color:#0F2A4A;letter-spacing:.5px;">📈 ERP · ${(empresa || 'NOVONET/VELSA').toUpperCase()}</div>
-                  <div style="font-size:10.5px;color:#8C6D1F;text-transform:uppercase;letter-spacing:1.5px;margin-top:2px;">Módulo de Evaluaciones</div>
-                </td>
-                <td align="right" valign="middle" style="font-size:30px;">🏆</td>
-              </tr>
-            </table>
+              <!-- Título y nombre -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr><td align="center" style="padding-top:18px;">
+                  <div style="font-family:${SERIF};font-size:36px;color:#8C6D1F;letter-spacing:4px;line-height:1.1;">CERTIFICADO</div>
+                  <div style="font-family:${SERIF};font-size:14px;color:#8C6D1F;letter-spacing:6px;padding-top:4px;">DE APROBACIÓN</div>
+                  <table role="presentation" cellpadding="0" cellspacing="0" align="center" width="110" style="margin:0 auto;">
+                    <tr><td style="padding-top:14px;font-size:0;line-height:0;">&nbsp;</td></tr>
+                    <tr><td style="border-top:1px solid #B08A2E;padding-bottom:14px;font-size:0;line-height:0;">&nbsp;</td></tr>
+                  </table>
+                  <div style="font-size:13px;color:#6B7280;">Se otorga el presente certificado a</div>
+                  <div style="font-family:${SERIF};font-size:28px;font-weight:bold;color:#0F2A4A;padding-top:8px;text-transform:uppercase;">${esc(nombre)}</div>
+                  <div style="font-size:13.5px;color:#4B5563;padding-top:12px;line-height:1.65;">${detalle}</div>
+                </td></tr>
+              </table>
 
-            <!-- Cuerpo -->
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;">
-              <tr>
-                <td align="center" style="padding:0 10px;">
-                  <p style="margin:0 0 14px;font-family:Georgia,'Times New Roman',serif;font-size:25px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:#8C6D1F;">
-                    Certificado de Aprobación
-                  </p>
-                  <p style="margin:0 0 10px;font-size:13px;color:#64748B;">Se certifica que</p>
-                  <p style="margin:0 0 16px;display:inline-block;border-bottom:2px solid #d9cbb0;padding-bottom:6px;font-size:22px;font-weight:bold;letter-spacing:.5px;text-transform:uppercase;color:#0F2A4A;">
-                    ${nombre}
-                  </p>
-                  <p style="margin:0 0 4px;font-size:13.5px;color:#3f3f46;">aprobó satisfactoriamente la evaluación</p>
-                  <p style="margin:0 0 20px;font-size:18px;font-weight:bold;color:#1e293b;">
-                    ${tituloEvaluacion}${moduloTema ? ` <span style="font-weight:normal;color:#8a8a8a;">— ${moduloTema}</span>` : ''}
-                  </p>
-
-                  <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:0 auto 16px;">
+              <!-- Calificación y fecha (el espacio va como padding: Outlook ignora margin) -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr><td align="center" style="padding-top:18px;">
+                  <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="border:1px solid #D9C38A;background:#FFF9EA;">
                     <tr>
-                      <td style="padding:10px 26px;background:#eafaf3;border:1px solid #9adfc0;border-radius:30px;text-align:center;">
-                        <span style="display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;color:#15803D;font-weight:600;">Calificación obtenida</span>
-                        <span style="font-size:22px;color:#0f9d63;font-weight:bold;">${nota}%</span>
+                      <td align="center" style="padding:10px 26px;">
+                        <div style="font-size:9.5px;letter-spacing:1.5px;color:#8C6D1F;">CALIFICACIÓN</div>
+                        <div style="font-size:22px;font-weight:bold;color:#15803D;">${esc(nota)}%</div>
+                      </td>
+                      <td width="1" style="width:1px;background:#D9C38A;font-size:0;line-height:0;">&nbsp;</td>
+                      <td align="center" style="padding:10px 26px;">
+                        <div style="font-size:9.5px;letter-spacing:1.5px;color:#8C6D1F;">FECHA</div>
+                        <div style="font-size:14px;font-weight:bold;color:#0F2A4A;padding-top:5px;">${fechaLarga(fecha)}</div>
                       </td>
                     </tr>
                   </table>
+                </td></tr>
+              </table>
 
-                  <p style="margin:0 0 22px;font-size:12px;color:#6b6b6b;">${fechaLarga(fecha)}</p>
-                </td>
-              </tr>
-            </table>
+              <!-- Firma, sello y código: fila 1 = firma/código, fila 2 = línea y textos.
+                   Así las dos líneas quedan a la misma altura también en Outlook. -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr><td colspan="3" style="padding-top:22px;font-size:0;line-height:0;">&nbsp;</td></tr>
+                <tr>
+                  <td width="38%" height="74" align="center" valign="bottom" style="height:74px;">
+                    <img src="data:image/png;base64,${FIRMA_CERTIFICADO_B64}" alt="Firma" width="140" style="display:block;margin:0 auto;border:0;" />
+                  </td>
+                  <td width="24%" rowspan="2" align="center" valign="middle">
+                    <img src="data:image/png;base64,${SELLO_APROBADO_B64}" alt="Aprobado" width="96" height="96" style="display:block;margin:0 auto;width:96px;height:96px;border:0;" />
+                  </td>
+                  <td width="38%" height="74" align="center" valign="bottom" style="height:74px;padding-bottom:8px;font-family:'Courier New',monospace;font-size:15px;font-weight:bold;color:#0F2A4A;">
+                    ${codigo ? esc(codigo) : '&nbsp;'}
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center" valign="top" style="border-top:1px solid #8C6D1F;padding-top:6px;">
+                    <div style="font-size:11.5px;font-weight:bold;color:#1F2937;">Firma de Administrador</div>
+                    ${area ? `<div style="font-size:10.5px;color:#8C6D1F;padding-top:2px;">${esc(area)}</div>` : ''}
+                  </td>
+                  <td align="center" valign="top" style="border-top:1px solid #8C6D1F;padding-top:6px;">
+                    ${codigo ? `<div style="font-size:11.5px;font-weight:bold;color:#1F2937;">Código de verificación</div>
+                    <div style="font-size:10.5px;color:#8C6D1F;padding-top:2px;">Registrado en NOVO CORE ERP</div>` : '&nbsp;'}
+                  </td>
+                </tr>
+              </table>
 
-            <!-- Firma y sello -->
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px;">
-              <tr>
-                <td align="left" valign="bottom" width="55%">
-                  <img src="data:image/png;base64,${FIRMA_CERTIFICADO_B64}" alt="Firma" width="150" style="display:block;margin-bottom:-6px;" />
-                  <div style="border-top:1px solid #b9ab8a;margin-top:2px;padding-top:5px;font-size:11px;font-weight:600;color:#3f3f46;">Firma de Administrador</div>
-                </td>
-                <td align="right" valign="bottom" width="45%">
-                  <table role="presentation" cellpadding="0" cellspacing="0" style="margin-left:auto;">
-                    <tr>
-                      <td style="width:64px;height:64px;border-radius:50%;border:2px dashed #15803D;text-align:center;vertical-align:middle;font-size:10px;color:#15803D;font-weight:bold;line-height:1.2;">
-                        ✓<br/>VERIFICADO
-                      </td>
-                    </tr>
-                  </table>
-                  <div style="font-size:9.5px;color:#8a8a8a;margin-top:4px;">${fechaLarga(fecha)}</div>
-                </td>
-              </tr>
-            </table>
+              <!-- Aviso -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr><td style="padding-top:20px;font-size:0;line-height:0;">&nbsp;</td></tr>
+                <tr><td align="center" style="border-top:1px solid #E7D9B0;padding-top:10px;font-size:9.5px;color:#8A8A8A;line-height:1.5;">
+                  Este certificado también va adjunto como archivo aparte para guardarlo o imprimirlo.<br/>
+                  Uso exclusivamente interno de NOVO CORE ERP — no tiene validez legal externa.
+                </td></tr>
+              </table>
 
-            <!-- Aviso -->
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:22px;">
-              <tr>
-                <td style="border-top:1px solid #d9cbb0;padding-top:12px;text-align:center;">
-                  <p style="margin:0 0 4px;font-size:11px;color:#4b4b4b;">
-                    ¡Felicitaciones! Este certificado también va adjunto como archivo aparte por si quieres guardarlo o imprimirlo.
-                  </p>
-                  <p style="margin:0;font-size:9.5px;color:#8a8a8a;line-height:1.4;">
-                    Uso exclusivamente interno de ERP ${empresa || 'Novonet/Velsa'} — no tiene validez legal externa. Válido solo para registros internos del sistema.
-                  </p>
-                </td>
-              </tr>
-            </table>
-
-          </td>
-        </tr>
+            </td></tr>
+          </table>
+        </td></tr>
       </table>
-
     </td></tr>
   </table>
 </body>
 </html>`;
 }
+
 function plantillaResultado({ nombre, tituloEvaluacion, moduloTema, nota, notaMinima, fecha, empresa }) {
   return `<!DOCTYPE html>
 <html lang="es">
@@ -194,6 +233,7 @@ function plantillaResultado({ nombre, tituloEvaluacion, moduloTema, nota, notaMi
  */
 async function enviarResultadoEvaluacion({
   correoDestino, nombre, tituloEvaluacion, moduloTema, nota, notaMinima, aprobado, fecha, empresa,
+  areaResponsable, codigo,
 }) {
   if (!correoDestino) {
     console.warn('[evaluacionesCorreo] Usuario sin correo registrado — no se envía resultado');
@@ -201,7 +241,7 @@ async function enviarResultadoEvaluacion({
   }
 
   try {
-    const datos = { nombre, tituloEvaluacion, moduloTema, nota, notaMinima, fecha, empresa };
+    const datos = { nombre, tituloEvaluacion, moduloTema, nota, notaMinima, fecha, empresa, areaResponsable, codigo };
 
     if (aprobado) {
       const html = plantillaCertificado(datos);
@@ -230,4 +270,4 @@ async function enviarResultadoEvaluacion({
   }
 }
 
-module.exports = { enviarResultadoEvaluacion, plantillaCertificado, plantillaResultado };
+module.exports = { enviarResultadoEvaluacion, plantillaCertificado, plantillaResultado, codigoCertificado };

@@ -32,6 +32,7 @@ function asegurarTablas() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (curso_id, usuario_id)
     );
     CREATE INDEX IF NOT EXISTS idx_eva_cursos_activos ON public.eva_cursos (activo, empresa, created_at DESC);
+    ALTER TABLE public.eva_evaluaciones ADD COLUMN IF NOT EXISTS area_responsable VARCHAR(120);
   `).catch((error) => { tablasPromise = null; throw error; });
   return tablasPromise;
 }
@@ -78,6 +79,7 @@ exports.crear = async (req, res) => {
     const descripcion = String(req.body.descripcion || '').trim();
     const empresa = String(req.body.empresa || '').trim().toUpperCase() || null;
     let evaluacionId = Number(req.body.evaluacionId);
+    const areaResponsable = String(req.body.areaResponsable || '').trim().replace(/\s+/g, ' ');
     if (titulo.length < 3) { borrarArchivo(); return res.status(400).json({ success: false, error: 'El título debe tener al menos 3 caracteres' }); }
     if (!req.file) return res.status(400).json({ success: false, error: 'Selecciona un video' });
     if (empresa && !['NOVONET', 'VELSA'].includes(empresa)) { borrarArchivo(); return res.status(400).json({ success: false, error: 'Empresa inválida' }); }
@@ -107,11 +109,12 @@ exports.crear = async (req, res) => {
         totalImagenes += tamano;
       }
       if (totalImagenes > MAX_IMAGENES_TOTAL_BYTES) { borrarArchivo(); return res.status(400).json({ success: false, error: 'Las imágenes superan el máximo total de 6 MB' }); }
+      if (areaResponsable.length < 3 || areaResponsable.length > 120) { borrarArchivo(); return res.status(400).json({ success: false, error: 'Indica el área responsable de la evaluación (3 a 120 caracteres)' }); }
       const notaMinima = Math.min(100, Math.max(1, Number(req.body.notaMinima) || 70));
       const creada = await pool.query(`
-        INSERT INTO eva_evaluaciones (titulo, modulo_tema, empresa, nota_minima, preguntas, creado_por)
-        VALUES ($1,$2,$3,$4,$5::jsonb,$6) RETURNING id
-      `, [`Evaluación · ${titulo}`, titulo, empresa, notaMinima, JSON.stringify(preguntas), req.user.id]);
+        INSERT INTO eva_evaluaciones (titulo, modulo_tema, empresa, nota_minima, preguntas, creado_por, area_responsable)
+        VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7) RETURNING id
+      `, [`Evaluación · ${titulo}`, titulo, empresa, notaMinima, JSON.stringify(preguntas), req.user.id, areaResponsable]);
       evaluacionId = creada.rows[0].id;
       evaluacionCreadaId = evaluacionId;
     }

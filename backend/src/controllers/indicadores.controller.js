@@ -86,6 +86,9 @@ const {
     esIngresoJotformAcidoExpr
 } = require('../shared/etapas');
 const { normalizarAsesorExpr } = require('../shared/normalizarAsesor');
+const { tieneServicioAdicionalExpr } = require('../shared/servicioAdicional');
+// Servicio adicional = lo FACTURADO aparte (envios_ventas.tipo_contrato), no el empaquetado incluido.
+const SERVICIO_ADICIONAL_NOVONET = tieneServicioAdicionalExpr('novonet', 'mb.j_id_bitrix');
 const { fuenteDetalleJotform, columnasDetalleJotform, joinsDetalleJotform, calcularPlanesHasta600, calcularTerceraEdadProyectada, consultarDetalleJotform } = require('../shared/detalleJotformEnviosVentas');
 const {
     enPeriodoSeleccionadoExpr,
@@ -1331,18 +1334,12 @@ const getIndicadoresDashboard = async (req, res) => {
                 ) AS gamer_activos,
                 COUNT(*) FILTER (
                     WHERE public.parse_fecha_flex(mb.j_fecha_registro_sistema::text) BETWEEN $1::date AND $2::date
-                    AND (
-                        NULLIF(TRIM(van.servicio_empaquetado), '') IS NOT NULL OR
-                        NULLIF(TRIM(van.servicio_adicional), '') IS NOT NULL
-                    )
+                    AND ${SERVICIO_ADICIONAL_NOVONET}
                 ) AS servicios_adicionales_ingresados,
                 COUNT(*) FILTER (
                     WHERE public.parse_fecha_flex(mb.j_fecha_registro_sistema::text) BETWEEN $1::date AND $2::date
                     AND UPPER(TRIM(mb.j_netlife_estatus_real)) = 'ACTIVO'
-                    AND (
-                        NULLIF(TRIM(van.servicio_empaquetado), '') IS NOT NULL OR
-                        NULLIF(TRIM(van.servicio_adicional), '') IS NOT NULL
-                    )
+                    AND ${SERVICIO_ADICIONAL_NOVONET}
                 ) AS servicios_adicionales_activos
             FROM public.vw_mestra_novonet_live mb
             ${JOIN_VAN_NOVONET}
@@ -2001,18 +1998,12 @@ const getReporte180 = async (req, res) => {
                 ) AS gamer_activos,
                 COUNT(*) FILTER (
                     WHERE public.parse_fecha_flex(mb.j_fecha_registro_sistema::text) BETWEEN $1::date AND $2::date
-                    AND (
-                        NULLIF(TRIM(van.servicio_empaquetado), '') IS NOT NULL OR
-                        NULLIF(TRIM(van.servicio_adicional), '') IS NOT NULL
-                    )
+                    AND ${SERVICIO_ADICIONAL_NOVONET}
                 ) AS servicios_adicionales_ingresados,
                 COUNT(*) FILTER (
                     WHERE public.parse_fecha_flex(mb.j_fecha_registro_sistema::text) BETWEEN $1::date AND $2::date
                     AND UPPER(TRIM(mb.j_netlife_estatus_real)) = 'ACTIVO'
-                    AND (
-                        NULLIF(TRIM(van.servicio_empaquetado), '') IS NOT NULL OR
-                        NULLIF(TRIM(van.servicio_adicional), '') IS NOT NULL
-                    )
+                    AND ${SERVICIO_ADICIONAL_NOVONET}
                 ) AS servicios_adicionales_activos
             FROM public.vw_mestra_novonet_live mb
             ${JOIN_VAN_NOVONET}

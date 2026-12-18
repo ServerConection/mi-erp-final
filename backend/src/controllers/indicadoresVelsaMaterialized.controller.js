@@ -1017,13 +1017,14 @@ LIMIT 6000
     // 2026-10-06 (a pedido): "DETALLE BASE JOTFORM" debe reflejar al instante
     // lo que se guarda/edita en envios_ventas. Si el resto del dashboard esta
     // en cache se reutiliza, pero el detalle se vuelve a consultar en vivo.
+    //
+    // OPTIMIZACIÓN (2026-12-18): en un acierto de caché ya NO se re-ejecutan
+    // los dos embudos ni orígenes por etapa (eran 4 consultas en vivo en cada
+    // apertura). Esas gráficas se actualizan con el resto del dashboard en
+    // cada corte de ~10 min. Solo el DETALLE JOTFORM sigue en vivo (pedido del
+    // 2026-10-06), junto con los porcentajes que se calculan de él.
     if (cached) {
-      const [resNetVivo, resEmbudoVivo, resEmbudoDiaVivo, resOrigenEtapasVivo] = await Promise.all([
-        pool.query(qNetlife, valuesMain),
-        pool.query(qEmbudo, valuesMain),
-        pool.query(qEmbudoPorDia, valuesMain),
-        pool.query(qOrigenesEtapasDia, valuesMain),
-      ]);
+      const resNetVivo = await pool.query(qNetlife, valuesMain);
       const metasVivas = calcularMetasGlobalesVelsa(resNetVivo.rows);
       return res.json({
         ...cached,
@@ -1033,9 +1034,6 @@ LIMIT 6000
         porcentajeTarjeta: metasVivas.totalJotform > 0
           ? Number(((metasVivas.totalTarjeta / metasVivas.totalJotform) * 100).toFixed(2)) : 0,
         dataNetlife: resNetVivo.rows,
-        graficoEmbudo: resEmbudoVivo.rows,
-        graficoEmbudoPorDia: resEmbudoDiaVivo.rows,
-        origenesEtapasDia: resOrigenEtapasVivo.rows,
       });
     }
 
@@ -1569,20 +1567,42 @@ async function getDetalleCRMData(req, res) {
     // FIX (2026-08-27, data completa): se quita LIMIT 6000 a pedido - este es
     // el export "Detalle CRM" (lado Bitrix); no debe truncarse silenciosamente
     // en rangos de fecha grandes.
+    // OPTIMIZACIÓN (2026-12-18): la razón de descarte se buscaba con una
+    // subconsulta POR CADA FILA (BTRIM(bitrix_id::text) no usa índices), es
+    // decir, un recorrido de bitrix_webhook_leads por cada lead del período.
+    // Ahora: 1) se arma la base del período; 2) se leen UNA vez solo los leads
+    // de esos IDs; 3) se cruzan. Mismas filas y columnas. Si un lead tiene
+    // varios registros en el webhook, se prefiere el que sí trae razón.
     const result = await pool.query(`
-      SELECT DISTINCT
-        mv.id_crm AS "ID_CRM", mv.etapa_crm AS "ETAPA_CRM",
-        TO_CHAR(mv.fecha_creacion_crm, 'YYYY-MM-DD') AS "FECHA_CREACION_CRM",
-        mv.asesor AS "ASESOR",
-        TO_CHAR(mv.fecha_creacion_crm, 'HH24:MI:SS') AS "HORA_CREACION",
-        ${EXPR_SUPERVISOR} AS "SUPERVISOR_ASIGNADO",
-        TO_CHAR(mv.fecha_modificacion_crm, 'YYYY-MM-DD') AS "FECHA_MODIFICACION",
-        TO_CHAR(mv.fecha_modificacion_crm, 'HH24:MI:SS') AS "HORA_MODIFICACION",
-        mv.origen AS "ORIGEN",
-        (SELECT NULLIF(BTRIM(w.razon_descarte), '') FROM public.bitrix_webhook_leads w WHERE w.empresa = 'velsa' AND BTRIM(w.bitrix_id::text) = BTRIM(mv.id_crm::text) LIMIT 1) AS "RAZON_DESCARTE"
-      FROM ${MV}
-      WHERE mv.fecha_creacion_crm::date BETWEEN $1::date AND $2::date ${filters}
-      ORDER BY "FECHA_CREACION_CRM" DESC, "HORA_CREACION" DESC
+      WITH base AS (
+        SELECT DISTINCT
+          mv.id_crm AS "ID_CRM", mv.etapa_crm AS "ETAPA_CRM",
+          TO_CHAR(mv.fecha_creacion_crm, 'YYYY-MM-DD') AS "FECHA_CREACION_CRM",
+          mv.asesor AS "ASESOR",
+          TO_CHAR(mv.fecha_creacion_crm, 'HH24:MI:SS') AS "HORA_CREACION",
+          ${EXPR_SUPERVISOR} AS "SUPERVISOR_ASIGNADO",
+          TO_CHAR(mv.fecha_modificacion_crm, 'YYYY-MM-DD') AS "FECHA_MODIFICACION",
+          TO_CHAR(mv.fecha_modificacion_crm, 'HH24:MI:SS') AS "HORA_MODIFICACION",
+          mv.origen AS "ORIGEN",
+          BTRIM(mv.id_crm::text) AS id_txt
+        FROM ${MV}
+        WHERE mv.fecha_creacion_crm::date BETWEEN $1::date AND $2::date ${filters}
+      ),
+      razones AS (
+        SELECT DISTINCT ON (BTRIM(w.bitrix_id::text))
+          BTRIM(w.bitrix_id::text) AS id_txt,
+          NULLIF(BTRIM(w.razon_descarte), '') AS razon
+        FROM public.bitrix_webhook_leads w
+        WHERE w.empresa = 'velsa'
+          AND BTRIM(w.bitrix_id::text) IN (SELECT id_txt FROM base)
+        ORDER BY BTRIM(w.bitrix_id::text), (NULLIF(BTRIM(w.razon_descarte), '') IS NULL)
+      )
+      SELECT b."ID_CRM", b."ETAPA_CRM", b."FECHA_CREACION_CRM", b."ASESOR", b."HORA_CREACION",
+             b."SUPERVISOR_ASIGNADO", b."FECHA_MODIFICACION", b."HORA_MODIFICACION", b."ORIGEN",
+             r.razon AS "RAZON_DESCARTE"
+      FROM base b
+      LEFT JOIN razones r ON r.id_txt = b.id_txt
+      ORDER BY b."FECHA_CREACION_CRM" DESC, b."HORA_CREACION" DESC
     `, values);
 
     console.log(`[DETALLE-CRM-VELSA] ${desde}~${hasta} | ${result.rowCount} registros`);
@@ -1692,6 +1712,79 @@ async function getActivacionesPorDiaVelsa(req, res) {
   }
 }
 
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MAPA DE CALOR — REPORTE 180° (2026-12-18)
+// ─────────────────────────────────────────────────────────────────────────────
+// Antes getReporte180Velsa devolvía `mapaCalor: []` fijo y la sección salía
+// siempre vacía. Ahora el mapa tiene su PROPIO endpoint para no encarecer el
+// reporte: el frontend solo lo llama cuando el usuario abre la sección (ni al
+// entrar a la pestaña ni en la precarga), y el resultado usa la misma caché de
+// 10 minutos que el resto de Velsa.
+//
+//   vista=ciudad → filas: ciudad (top 15 + "OTRAS"), columnas: día del período
+//   vista=hora   → filas: día de la semana (LUN..DOM), columnas: hora del día
+//
+// Cada celda trae ingresos (mismo criterio que la tarjeta "Ventas ingresos JOT")
+// y activas (mismo criterio que "Ventas activas"). El % de activación se calcula
+// en el frontend (activas ÷ ingresos).
+//
+// La ciudad viene de Jotform (mv.ciudad, ver VELSA_MV_WEBHOOK_V2.sql). El
+// descarte y la efectividad de las tarjetas NO se pueden abrir por ciudad: se
+// calculan sobre leads del CRM, y un lead que nunca llegó a Jotform no tiene
+// ciudad.
+//
+// Rendimiento: el rango de fechas se escribe sobre la columna sin transformar
+// (equivalente a "(fecha - 5h)::date BETWEEN desde AND hasta") para que use
+// idx_mv_velsa_ts_jot, y la consulta devuelve solo los totales agrupados.
+// ─────────────────────────────────────────────────────────────────────────────
+const { armarMapaCalor, sqlCiudadNormalizada, FECHA_ISO } = require('../shared/mapaCalor');
+
+async function getMapaCalorVelsa(req, res) {
+  const vista = req.query.vista === 'hora' ? 'hora' : 'ciudad';
+  const cacheKey = 'mapa-calor:' + JSON.stringify(req.query);
+  const cached = getCacheVelsa(cacheKey);
+  if (cached) return res.json(cached);
+  try {
+    const hoy   = getFechaEcuador();
+    const desde = req.query.fechaDesde || hoy;
+    const hasta = req.query.fechaHasta || hoy;
+    if (!FECHA_ISO.test(desde) || !FECHA_ISO.test(hasta)) {
+      return res.status(400).json({ success: false, error: 'Fechas inválidas' });
+    }
+    const values  = [desde, hasta];
+    const { vista: _vista, ...filtrosQuery } = req.query;
+    const filters = buildFilters(filtrosQuery, values);
+
+    const TS = `(mv.fecha_registro_jotform - INTERVAL '5 hours')`;
+    const exprFila = vista === 'ciudad'
+      ? sqlCiudadNormalizada('mv.ciudad')
+      : `EXTRACT(ISODOW FROM ${TS})::int::text`;
+    const exprCol = vista === 'ciudad'
+      ? `TO_CHAR(${TS}::date, 'YYYY-MM-DD')`
+      : `EXTRACT(HOUR FROM ${TS})::int::text`;
+
+    const { rows } = await pool.query(`
+      SELECT ${exprFila} AS fila,
+             ${exprCol}  AS col,
+             COUNT(*)::int AS ingresos,
+             COUNT(*) FILTER (WHERE ${VENTA_SERVICIO_VELSA_MV})::int AS activas
+      FROM ${MV}
+      WHERE mv.fecha_registro_jotform >= ($1::date + INTERVAL '5 hours')
+        AND mv.fecha_registro_jotform <  ($2::date + INTERVAL '1 day 5 hours')
+        ${filters}
+      GROUP BY 1, 2
+    `, values);
+
+    const payload = armarMapaCalor({ rows, vista, desde, hasta });
+    setCacheVelsa(cacheKey, payload);
+    res.json(payload);
+  } catch (error) {
+    console.error('[MAPA-CALOR-VELSA] Error:', error);
+    res.status(500).json({ success: false, error: (process.env.NODE_ENV === 'production' ? 'Error interno del servidor' : error.message) });
+  }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // FORZAR REFRESH (LIVIANO) — botón "Forzar Refresh" del frontend.
 // ⚠️ IMPORTANTE: NO ejecuta REFRESH MATERIALIZED VIEW. Ese refresh es pesado
@@ -1720,6 +1813,7 @@ module.exports = {
   getIndicadoresDashboardVelsa,
   getMonitoreoDiarioVelsa,
   getReporte180Velsa,
+  getMapaCalorVelsa,
   getConsultaDescargaVelsa,
   getStatusMaterializedView,
   getDetalleCRMData,

@@ -305,7 +305,15 @@ export function KpiCard180({
   invertido = false,
   index     = 0,
   variant   = "slate",
+  // ── Opcionales (2026-12-18). Sin ellos la tarjeta se ve como siempre. ──
+  estilo,        // "semaforo" → número negro, color solo según meta, sin emoji
+  Icono,         // componente de icono (ej. lucide-react) para estilo semáforo
+  notaMeta,      // texto bajo la meta, ej. "Mes: 756"
+  rotuloMeta,    // reemplaza "META", ej. "META A LA FECHA"
 }) {
+  if (estilo === "semaforo") {
+    return <KpiCard180Semaforo {...{ label, meta, real, tipo, invertido, index, variant, Icono, notaMeta, rotuloMeta }} />;
+  }
   const N      = NEUTRAL[variant] || NEUTRAL.slate;
   const p      = meta > 0 ? clamp(Math.round((real / meta) * 100)) : 0;
   const cumple = invertido ? real <= meta : real >= meta;
@@ -632,6 +640,70 @@ export function PctKpiCard({
           background: `${s.color}18`, padding: "2px 8px",
           borderRadius: 20,
         }}>{s.label}</span>
+      </div>
+    </div>
+  );
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// KPI CARD 180 — ESTILO SEMÁFORO (2026-12-18, Reporte 180° Velsa)
+// Número en negro; el color (verde/amarillo/rojo) sale SOLO de la meta, con
+// los mismos cortes que KpiMini. Meta 0 o sin meta → gris "Sin meta definida".
+// ─────────────────────────────────────────────────────────────────────────────
+function KpiCard180Semaforo({ label, meta, real, tipo, invertido = false, index = 0, variant = "slate", Icono, notaMeta, rotuloMeta }) {
+  const N       = NEUTRAL[variant] || NEUTRAL.slate;
+  const isPct   = tipo === "porcentaje";
+  const metaNum = Number(meta);
+  const realNum = Number(real);
+  const tieneMeta = Number.isFinite(metaNum) && metaNum > 0;
+  const nivel   = tieneMeta ? nivelSemaforoMini(realNum, metaNum, invertido) : "neutro";
+  const c       = SEMAFORO_MINI[nivel];
+  const fmt     = (v) => (isPct ? `${v}%` : Number(v || 0).toLocaleString());
+  // Barra: avance hacia la meta; en "invertido" se llena mientras se respete el tope.
+  const p = !tieneMeta ? 0 : clamp(Math.round(invertido
+    ? (realNum <= 0 ? 100 : (metaNum / realNum) * 100)
+    : (realNum / metaNum) * 100));
+  const pie = !tieneMeta
+    ? "Sin meta definida"
+    : invertido ? `Tope: ${fmt(metaNum)}` : `${clamp(Math.round((realNum / metaNum) * 100), 0, 999)}% de la meta`;
+
+  return (
+    <div className="kpi-card" style={{
+      background: N.bg, borderRadius: 16, border: `1px solid ${N.border}`, overflow: "hidden",
+      display: "flex", flexDirection: "column", animationDelay: `${index * 60}ms`,
+      transition: "transform .18s cubic-bezier(.4,0,.2,1), box-shadow .18s cubic-bezier(.4,0,.2,1)",
+    }}>
+      <div style={{ padding: "14px 16px 8px", display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ fontSize: 10, fontWeight: 900, letterSpacing: ".08em", textTransform: "uppercase", flex: 1, lineHeight: 1.3, color: N.text }}>{label}</span>
+        {Icono && (
+          <span style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 10, background: "#f1f5f9", color: "#475569", flexShrink: 0 }}>
+            <Icono size={16} strokeWidth={2} />
+          </span>
+        )}
+      </div>
+
+      <div style={{ padding: "0 16px 10px", display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 8 }}>
+        <div>
+          <p style={{ fontSize: 8, fontWeight: 700, color: N.label, marginBottom: 2, textTransform: "uppercase" }}>REAL</p>
+          <p style={{ fontSize: 30, fontWeight: 900, color: N.text, lineHeight: 1 }}>{fmt(realNum)}</p>
+        </div>
+        <div style={{ textAlign: "right" }}>
+          <p style={{ fontSize: 8, fontWeight: 700, color: N.label, marginBottom: 2, textTransform: "uppercase" }}>{rotuloMeta || "META"}</p>
+          <p style={{ fontSize: 15, fontWeight: 900, color: N.subtext, lineHeight: 1 }}>{tieneMeta ? fmt(metaNum) : "—"}</p>
+          {notaMeta && <p style={{ fontSize: 8, fontWeight: 700, color: N.label, marginTop: 3 }}>{notaMeta}</p>}
+        </div>
+      </div>
+
+      <div style={{ padding: "0 16px 10px" }}>
+        <div style={{ height: 7, background: N.track, borderRadius: 4, overflow: "hidden" }}>
+          <div className="kpi-bar-fill" style={{ height: "100%", width: `${p}%`, borderRadius: 4, background: `linear-gradient(90deg, ${c.from}, ${c.to})` }} />
+        </div>
+      </div>
+
+      <div style={{ padding: "8px 16px", background: "#f8fafc", borderTop: `1px solid ${N.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto" }}>
+        <span style={{ fontSize: 9, fontWeight: 800, color: N.label }}>{pie}</span>
+        {c.etiqueta && <span style={{ fontSize: 9, fontWeight: 900, color: c.from }}>{c.etiqueta}</span>}
       </div>
     </div>
   );

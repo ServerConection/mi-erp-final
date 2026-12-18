@@ -8,6 +8,9 @@ import { fetchConSesion } from "../utils/sesion";
 import { registrarFiltrosModulo, usarAuditoriaModulo } from '../utils/registrarAccesoModulo.js';
 import TablaOrigenesEtapas from '../components/TablaOrigenesEtapas';
 import SeccionPlegable from '../components/SeccionPlegable';
+import SelectorBuscable from '../components/SelectorBuscable';
+import MapaCalor180 from '../components/MapaCalor180';
+import { Inbox, CircleCheck, Wrench, Trash2, Target, Users, Telescope } from 'lucide-react';
 import { TOOLTIPS_INDICADORES as TIP } from "../utils/indicadoresTooltips";
 import { calcularStatsIndicadores } from "../utils/indicadoresStats";
 import { ValorBarra } from "../utils/etiquetaBarra";
@@ -314,7 +317,9 @@ const normalizarFilaDetalleJotform = (fila = {}) => {
   return salida;
 };
 
-function DataVisor({ title, data = [], onDownload, color = "bg-slate-600", filtroBadge = null }) {
+// onToggle(abierto): avisa al padre al abrir/cerrar (carga bajo demanda, 2026-12-18).
+// estadoCarga: 'pendiente' (aún no se pidió) | 'cargando' | undefined (datos listos).
+function DataVisor({ title, data = [], onDownload, color = "bg-slate-600", filtroBadge = null, onToggle = null, estadoCarga }) {
   const [open, setOpen] = useState(false);
   const esDetalleJotform = title.includes("DETALLE BASE JOTFORM");
   const dataVisible = esDetalleJotform ? data.map(normalizarFilaDetalleJotform) : data;
@@ -333,11 +338,13 @@ function DataVisor({ title, data = [], onDownload, color = "bg-slate-600", filtr
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden">
       <div className={`${color} text-white px-5 py-3 flex justify-between items-center`}>
-        <button onClick={() => setOpen(o => !o)} className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest hover:opacity-80 transition-opacity">
+        <button onClick={() => setOpen(o => { const nuevo = !o; onToggle?.(nuevo); return nuevo; })} className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest hover:opacity-80 transition-opacity">
           <span>{open ? '▼' : '▶'}</span>
           {title}
           {filtroBadge}
-          <span className="bg-white/20 px-2 py-0.5 rounded-full text-[8px] ml-1">{data.length} REGISTROS</span>
+          <span className="bg-white/20 px-2 py-0.5 rounded-full text-[8px] ml-1">
+            {estadoCarga === 'cargando' ? 'CARGANDO...' : estadoCarga === 'pendiente' ? 'ABRIR PARA CARGAR' : `${data.length} REGISTROS`}
+          </span>
         </button>
         {onDownload && (
           <button onClick={onDownload} className="bg-white/20 hover:bg-white/30 px-3 py-1 rounded-lg text-[9px] font-black uppercase transition-all border border-white/20">
@@ -347,7 +354,9 @@ function DataVisor({ title, data = [], onDownload, color = "bg-slate-600", filtr
       </div>
       {open && (
         <div className="overflow-x-auto max-h-72 overflow-y-auto">
-          {data.length === 0 ? (
+          {estadoCarga === 'cargando' || estadoCarga === 'pendiente' ? (
+            <div className="text-center py-8 text-[10px] text-slate-400 uppercase font-bold">Cargando registros...</div>
+          ) : data.length === 0 ? (
             <div className="text-center py-8 text-[10px] text-slate-400 uppercase font-bold">Sin datos para el período seleccionado</div>
           ) : (
             <table className="w-full text-[8px] font-mono">
@@ -467,6 +476,7 @@ export default function ReporteVelsa() {
   const abortRef = useRef(null);
   const abortCRMRef = useRef(null);   // ← ref independiente para fetchDetalleCRMData
   const prefetchRef = useRef(null);
+  const prefetchTimerRef = useRef(null); // espera antes de precargar otras pestañas
   const [alertas, setAlertas] = useState([]);
   
   // Tablas KPI comerciales (misma estructura que Novonet)
@@ -495,6 +505,15 @@ export default function ReporteVelsa() {
 
   // ✅ Estado para datos CRM detallado (solo CRM, sin Jotform)
   const [dataCRMDetalle, setDataCRMDetalle] = useState([]);
+  // Detalle CRM BAJO DEMANDA (2026-12-18): antes se pedía al abrir el módulo
+  // junto con el dashboard (todas las filas CRM del período). Ahora solo se
+  // pide al abrir "DETALLE BASE CRM" o al descargar su Excel.
+  //   crmClave   → filtros con los que se cargó lo que hay en dataCRMDetalle
+  //   crmAbierto → si el visor está abierto, al cambiar filtros se recarga solo
+  const [crmClave, setCrmClave] = useState(null);
+  const [crmCargando, setCrmCargando] = useState(false);
+  const crmAbiertoRef = useRef(false);
+  const [crmVersion, setCrmVersion] = useState(0); // sube con "Forzar refresh"
 
   const [monitoreoData, setMonitoreoData] = useState({
     supervisores: [],
@@ -558,6 +577,9 @@ export default function ReporteVelsa() {
     fechaActivacionDesde: "",
     fechaActivacionHasta: "",
   });
+  // Filtros del último "Aplicar" que llegó bien: el mapa de calor usa estos y no
+  // los que el usuario está editando todavía (2026-12-18).
+  const [filtrosAplicados180, setFiltrosAplicados180] = useState(filtros180);
 
   // ── Filtros INDEPENDIENTES para el gráfico de activaciones por fecha_activacion_date ──
   // No afectan ningún otro KPI ni el dashboard principal.
@@ -615,21 +637,37 @@ export default function ReporteVelsa() {
     }
   };
 
-  // Pre-fetch silencioso: calienta el caché del servidor para monitoreo y reporte180
-  const prefetchBackground = useCallback((filtrosActivos) => {
-    if (prefetchRef.current) prefetchRef.current.abort();
-    const ctrl = new AbortController();
-    prefetchRef.current = ctrl;
-    const p180 = new URLSearchParams(Object.fromEntries(
-      Object.entries(filtrosActivos)
-        .filter(([_, v]) => Array.isArray(v) ? v.length > 0 : v !== "")
-        .map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v])
-    ));
-    Promise.allSettled([
-      fetch(`${import.meta.env.VITE_API_URL}/api/indicadores-velsa/monitoreo-diario`, { signal: ctrl.signal }),
-      fetch(`${import.meta.env.VITE_API_URL}/api/indicadores-velsa/reporte180?${p180}`, { signal: ctrl.signal }),
-    ]).catch(() => {});
+  // Pre-fetch silencioso: calienta el caché del servidor para monitoreo y reporte180.
+  // DIFERIDO (2026-12-18): antes se lanzaba apenas llegaba el dashboard y
+  // competía en la base de datos con lo que el usuario estaba esperando
+  // (detalle, tablas KPI). Ahora espera 8 s de página quieta y se cancela si
+  // el usuario vuelve a consultar, cambia de pestaña o sale del módulo.
+  const cancelarPrefetch = useCallback(() => {
+    if (prefetchTimerRef.current) { clearTimeout(prefetchTimerRef.current); prefetchTimerRef.current = null; }
+    if (prefetchRef.current) { prefetchRef.current.abort(); prefetchRef.current = null; }
   }, []);
+
+  const prefetchBackground = useCallback((filtrosActivos) => {
+    cancelarPrefetch();
+    prefetchTimerRef.current = setTimeout(() => {
+      prefetchTimerRef.current = null;
+      if (document.visibilityState !== 'visible') return; // pestaña del navegador en segundo plano
+      const ctrl = new AbortController();
+      prefetchRef.current = ctrl;
+      const p180 = new URLSearchParams(Object.fromEntries(
+        Object.entries(filtrosActivos)
+          .filter(([_, v]) => Array.isArray(v) ? v.length > 0 : v !== "")
+          .map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v])
+      ));
+      Promise.allSettled([
+        fetch(`${import.meta.env.VITE_API_URL}/api/indicadores-velsa/monitoreo-diario`, { signal: ctrl.signal }),
+        fetch(`${import.meta.env.VITE_API_URL}/api/indicadores-velsa/reporte180?${p180}`, { signal: ctrl.signal }),
+      ]).catch(() => {});
+    }, 8000);
+  }, [cancelarPrefetch]);
+
+  // Al salir del módulo no debe quedar ninguna precarga pendiente
+  useEffect(() => cancelarPrefetch, [cancelarPrefetch]);
 
   // ── Tablas KPI comerciales de VELSA ────────────────────────────────────────
   // Mismo endpoint que Novonet, cambia solo ?empresa=VELSA.
@@ -655,6 +693,7 @@ export default function ReporteVelsa() {
   }, []);
 
   const fetchDashboard = async (filtrosOverride) => {
+    cancelarPrefetch(); // una consulta nueva tiene prioridad sobre la precarga
     if (abortRef.current) abortRef.current.abort();
     const ctrl = new AbortController(); abortRef.current = ctrl;
     setLoading(true);
@@ -729,7 +768,7 @@ export default function ReporteVelsa() {
       ));
       const res = await fetch(`${import.meta.env.VITE_API_URL}/api/indicadores-velsa/reporte180?${p}`, { signal: ctrl.signal });
       const result = await res.json();
-      if (result.success) setReporte180Data(result);
+      if (result.success) { setReporte180Data(result); setFiltrosAplicados180(filtrosActivos); }
     } catch (e) { if (e.name !== 'AbortError') console.error("Error Reporte180:", e); }
     finally { setLoading(false); }
   };
@@ -740,6 +779,8 @@ export default function ReporteVelsa() {
     if (abortCRMRef.current) abortCRMRef.current.abort();
     const ctrl = new AbortController();
     abortCRMRef.current = ctrl;
+    const clave = JSON.stringify(filtrosOverride || filtrosAplicados);
+    setCrmCargando(true);
     try {
       const filtrosActivos = filtrosOverride || filtrosAplicados;
       const p = new URLSearchParams(Object.fromEntries(
@@ -754,14 +795,35 @@ export default function ReporteVelsa() {
       const result = await res.json();
       if (result.success) {
         setDataCRMDetalle(result.registros || []);
+        setCrmClave(clave);
         console.log(`[DETALLE-CRM] Cargados ${result.registros?.length || 0} registros CRM`);
+        return result.registros || [];
       }
     } catch (e) {
       if (e.name !== 'AbortError') {
         console.error("Error al cargar detalle CRM:", e);
       }
+    } finally {
+      if (abortCRMRef.current === ctrl) setCrmCargando(false);
     }
+    return null;
   };
+
+  // Devuelve el detalle CRM de los filtros aplicados; lo pide solo si hace falta.
+  const asegurarDetalleCRM = async () => {
+    if (crmClave === JSON.stringify(filtrosAplicados)) return dataCRMDetalle;
+    return fetchDetalleCRMData(filtrosAplicados);
+  };
+
+  // Al cambiar los filtros aplicados (o tras "Forzar refresh") el detalle queda
+  // viejo: se descarta y, si el visor está abierto, se vuelve a pedir.
+  useEffect(() => {
+    if (abortCRMRef.current) abortCRMRef.current.abort();
+    setDataCRMDetalle([]);
+    setCrmClave(null);
+    setCrmCargando(false);
+    if (crmAbiertoRef.current) fetchDetalleCRMData(filtrosAplicados);
+  }, [filtrosAplicados, crmVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Fetch independiente para el gráfico de activaciones ────────────────────
   // Solo afecta al gráfico de activaciones; NO toca el dashboard principal.
@@ -1019,9 +1081,9 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
   };
 
   useEffect(() => {
+    if (tabActiva !== "GENERAL") cancelarPrefetch(); // ya entró a otra pestaña: no precargar
     if (tabActiva === "GENERAL") {
       fetchDashboard();
-      fetchDetalleCRMData();
     }
     else if (tabActiva === "MONITOREO") fetchMonitoreo();
     else if (tabActiva === "REPORTE180") fetchReporte180();
@@ -1051,15 +1113,15 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
       console.error('Error force-refresh Velsa:', e);
     } finally {
       // Re-consultar la pestaña activa con los datos ya refrescados
-      if (tabActiva === "GENERAL") { fetchDashboard(filtros); fetchDetalleCRMData(filtros); }
+      if (tabActiva === "GENERAL") { fetchDashboard(filtros); setCrmVersion(v => v + 1); }
       else if (tabActiva === "MONITOREO") fetchMonitoreo();
       else if (tabActiva === "REPORTE180") fetchReporte180(filtros180);
       setRefreshing(false);
     }
   };
 
-  const descargarExcel = (tipo) => {
-    const list = tipo === "CRM" ? dataCRMDetalle : data.dataNetlife;
+  const descargarExcel = (tipo, filasPrecargadas) => {
+    const list = filasPrecargadas || (tipo === "CRM" ? dataCRMDetalle : data.dataNetlife);
     if (!list || !list.length) return;
     const nombresJotform = { ETAPA: "ETAPA BITRIX", FECHA_CREACION: "FECHA DE CREACIÓN BITRIX", ASESOR: "ASESOR RESPONSABLE BITRIX", FECHA_CREACION_JOT: "FECHA DE CREACIÓN JOTFORM", FECHA_ASIGNACION: "FECHA DE ASIGNACIÓN", COD_ASESOR_JOT: "CÓDIGO ASESOR JOTFORM", ASESOR_USUARIO: "ASESOR USUARIO", SERVICIO_ADICIONAL_FACTURADO: "SERVICIO ADICIONAL (FACTURADO)", OBSERVACION: "OBSERVACIÓN DE LA VENTA" };
     const filasExcel = tipo === "JOTFORM"
@@ -1205,24 +1267,33 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
     return <text x={x + width / 2} y={y + height / 2} fill="#ffffff" textAnchor="middle" dominantBaseline="middle" fontSize={9} fontWeight="900">{`${item.etapa} = ${item.total} (${pct}%)`}</text>;
   };
 
-  const dataGraficoAsesores = (monitoreoData.asesores || []).map(a => {
-    const g   = Number(a.gestionables   || 0);
-    const j   = Number(a.v_subida_jot_hoy || 0);
-    const crm = Number(a.v_subida_crm_hoy || 0);
-    const act = Number(a.activos_jot_hoy  || 0);
-    const pct = (num, den) => den > 0 ? parseFloat(((num / den) * 100).toFixed(1)) : 0;
-    return { nombre: a.nombre_grupo, gestionables: g, jot: j, crm, activos: act,
-      efect_jot: pct(j, g), efect_crm: pct(crm, g), efect_pauta: pct(act, g) };
-  });
-  const dataGraficoSupervisores = (monitoreoData.supervisores || []).map(s => {
-    const g   = Number(s.gestionables   || 0);
-    const j   = Number(s.v_subida_jot_hoy || 0);
-    const crm = Number(s.v_subida_crm_hoy || 0);
-    const act = Number(s.activos_jot_hoy  || 0);
-    const pct = (num, den) => den > 0 ? parseFloat(((num / den) * 100).toFixed(1)) : 0;
-    return { nombre: s.nombre_grupo, gestionables: g, jot: j, crm, activos: act,
-      efect_jot: pct(j, g), efect_crm: pct(crm, g), efect_pauta: pct(act, g) };
-  });
+  // ── Monitoreo: GESTIONABLES DE HOY vs INGRESOS JOT DE HOY (2026-12-18) ──
+  // Antes la barra "gestionables" era la del MES (desde el día 1) y se comparaba
+  // con ingresos de HOY: barras de 60 junto a barras de 1 y efectividades
+  // de 0,1 % sin sentido. Ahora todo es del día: real_dia_leads ya lo calcula
+  // el backend (gestionables creados hoy). Efectividad = JOT hoy / gestionables hoy.
+  const filaMonitoreo = (x) => {
+    const g   = Number(x.real_dia_leads   || 0);
+    const j   = Number(x.v_subida_jot_hoy || 0);
+    return {
+      nombre: x.nombre_grupo || 'SIN ASIGNAR',
+      gestionables: g,
+      jot: j,
+      crm: Number(x.v_subida_crm_hoy || 0),
+      activos: Number(x.activos_jot_hoy || 0),
+      efect: g > 0 ? Number(((j / g) * 100).toFixed(1)) : null,
+    };
+  };
+  // Ranking: solo quien tuvo actividad hoy, de mayor a menor gestión.
+  const rankingMonitoreo = (lista) => {
+    const filas = (lista || []).map(filaMonitoreo);
+    const activos = filas
+      .filter(f => f.gestionables > 0 || f.jot > 0)
+      .sort((a, b) => b.gestionables - a.gestionables || b.jot - a.jot || a.nombre.localeCompare(b.nombre));
+    return { filas: activos.map(f => ({ ...f, resumen: `${f.jot} de ${f.gestionables}${f.efect != null ? ` · ${f.efect}%` : ''}` })), sinActividad: filas.length - activos.length };
+  };
+  const rankingAsesores     = rankingMonitoreo(monitoreoData.asesores);
+  const rankingSupervisores = rankingMonitoreo(monitoreoData.supervisores);
   const totalBarrasDia = (data.graficoBarrasDia || []).reduce((acc, d) => acc + Number(d.total || 0), 0);
 
   // ── NUEVO: activaciones por fecha_activacion_date ────────────────────────────
@@ -1332,87 +1403,84 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
     </div>
   );
 
-  const TooltipEfect = ({ active, payload, label }) => {
-    if (!active || !payload?.length) return null;
+
+  // Barras horizontales: un renglón por persona, nombre legible a la izquierda,
+  // resumen "JOT de gestionables · %" a la derecha. Solo dos datos en la gráfica;
+  // CRM V.Sub. y Activos quedan en el tooltip y en la tabla de control.
+  const COLOR_GEST_HOY = '#fb923c';
+  const COLOR_JOT_HOY  = '#059669';
+  const colorEfect = (v) => v == null ? '#a8a29e' : v >= 20 ? '#059669' : v >= 10 ? '#d97706' : '#dc2626';
+
+  const TickNombre = ({ x, y, payload }) => {
+    const nombre = String(payload?.value || '');
+    const corto = nombre.length > 38 ? `${nombre.slice(0, 37)}…` : nombre;
     return (
-      <div style={{ background: '#0c0a09', border: '1px solid #44403c', borderRadius: 8, padding: '8px 12px', fontSize: 9 }}>
-        <div style={{ color: '#a8a29e', fontWeight: 700, marginBottom: 4 }}>{label}</div>
-        {payload.map((p, i) => <div key={i} style={{ color: p.color, fontWeight: 800 }}>{p.name}: {p.value}{p.name?.startsWith('%') ? '%' : ''}</div>)}
+      <text x={x - 6} y={y} dy={4} textAnchor="end" fill="#292524" fontSize={10} fontWeight={700}>
+        <title>{nombre}</title>{corto}
+      </text>
+    );
+  };
+
+  const TickResumen = ({ x, y, payload, filas }) => {
+    const fila = filas[payload?.index];
+    return (
+      <text x={x + 8} y={y} dy={4} textAnchor="start" fontSize={10} fontWeight={900} fill={colorEfect(fila?.efect)}>
+        {payload?.value}
+      </text>
+    );
+  };
+
+  const TooltipMonitoreo = ({ active, payload }) => {
+    if (!active || !payload?.length) return null;
+    const f = payload[0].payload;
+    const fila = (etiqueta, valor, color) => (
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, color: color || '#e7e5e4', fontWeight: 800 }}>
+        <span>{etiqueta}</span><span>{valor}</span>
+      </div>
+    );
+    return (
+      <div style={{ background: '#1c1917', border: '1px solid #44403c', borderRadius: 8, padding: '8px 12px', fontSize: 10, minWidth: 190 }}>
+        <div style={{ color: '#fafaf9', fontWeight: 900, marginBottom: 6 }}>{f.nombre}</div>
+        {fila('Gestionables hoy', f.gestionables, COLOR_GEST_HOY)}
+        {fila('Ingresos JOT hoy', f.jot, '#34d399')}
+        {fila('Efectividad', f.efect != null ? `${f.efect}%` : '—', colorEfect(f.efect))}
+        <div style={{ borderTop: '1px solid #44403c', margin: '6px 0' }} />
+        {fila('CRM venta subida hoy', f.crm, '#a8a29e')}
+        {fila('Activos hoy', f.activos, '#a8a29e')}
       </div>
     );
   };
 
-  const GraficoAsesores = () => (
-    <ResponsiveContainer width="100%" height="100%">
-      <ComposedChart data={dataGraficoAsesores} margin={{ top: 20, right: 45, left: 0, bottom: 80 }} barCategoryGap="20%" barGap={2}>
-        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#1c1917" />
-        <XAxis dataKey="nombre" axisLine={false} tickLine={false} tick={<CustomXAxisTickVertical />} interval={0} />
-        <YAxis yAxisId="vol" axisLine={false} tickLine={false} tick={{ fill: '#57534e', fontSize: 9 }} />
-        <YAxis yAxisId="pct" orientation="right" axisLine={false} tickLine={false} tick={{ fill: '#a8a29e', fontSize: 9 }} unit="%" domain={[0, 'auto']} width={38} />
-        <Tooltip content={<TooltipEfect />} />
-        <Legend wrapperStyle={{ fontSize: 8, paddingTop: 4 }}
-          formatter={v => ({ gestionables:'Gestionables', jot:'JOT', crm:'CRM V.Sub.', activos:'Activos',
-            efect_jot:'% Ef.JOT', efect_crm:'% Ef.CRM', efect_pauta:'% Ef.Pauta' }[v] || v)} />
-        <Bar yAxisId="vol" dataKey="gestionables" fill="#f97316" radius={[4,4,0,0]} barSize={12} label={{ position:'top', fill:'#fdba74', fontSize:8, fontWeight:900 }} >
-          <LabelList dataKey="gestionables" content={ValorBarra} />
-        </Bar>
-        <Bar yAxisId="vol" dataKey="jot"          fill="#10b981" radius={[4,4,0,0]} barSize={12} label={{ position:'top', fill:'#6ee7b7', fontSize:8, fontWeight:900 }} >
-          <LabelList dataKey="jot" content={ValorBarra} />
-        </Bar>
-        <Bar yAxisId="vol" dataKey="crm"          fill="#3b82f6" radius={[4,4,0,0]} barSize={12} label={{ position:'top', fill:'#93c5fd', fontSize:8, fontWeight:900 }} >
-          <LabelList dataKey="crm" content={ValorBarra} />
-        </Bar>
-        <Bar yAxisId="vol" dataKey="activos"      fill="#fbbf24" radius={[4,4,0,0]} barSize={12} label={{ position:'top', fill:'#fde68a', fontSize:8, fontWeight:900 }} >
-          <LabelList dataKey="activos" content={ValorBarra} />
-        </Bar>
-        <Line yAxisId="pct" type="monotone" dataKey="efect_jot"   stroke="#10b981" strokeWidth={2} dot={{ r:3, fill:'#10b981', strokeWidth:0 }}>
-          <LabelList dataKey="efect_jot"   position="top" style={{ fontSize:7, fill:'#10b981', fontWeight:800 }} formatter={v => v>0?`${v}%`:''} />
-        </Line>
-        <Line yAxisId="pct" type="monotone" dataKey="efect_crm"   stroke="#3b82f6" strokeWidth={2} dot={{ r:3, fill:'#3b82f6', strokeWidth:0 }} strokeDasharray="5 3">
-          <LabelList dataKey="efect_crm"   position="top" style={{ fontSize:7, fill:'#3b82f6', fontWeight:800 }} formatter={v => v>0?`${v}%`:''} />
-        </Line>
-        <Line yAxisId="pct" type="monotone" dataKey="efect_pauta" stroke="#fbbf24" strokeWidth={2} dot={{ r:3, fill:'#fbbf24', strokeWidth:0 }} strokeDasharray="2 2">
-          <LabelList dataKey="efect_pauta" position="top" style={{ fontSize:7, fill:'#fbbf24', fontWeight:800 }} formatter={v => v>0?`${v}%`:''} />
-        </Line>
-      </ComposedChart>
-    </ResponsiveContainer>
-  );
+  const GraficoRankingMonitoreo = ({ ranking, barra = 10 }) => {
+    if (!ranking.filas.length) {
+      return (
+        <div className="h-full flex items-center justify-center text-[10px] font-black text-stone-400 uppercase tracking-widest">
+          Sin gestión registrada hoy
+        </div>
+      );
+    }
+    return (
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart layout="vertical" data={ranking.filas} margin={{ top: 4, right: 8, left: 8, bottom: 4 }} barCategoryGap="24%" barGap={2}>
+          <CartesianGrid horizontal={false} strokeDasharray="3 3" stroke="#e7e5e4" />
+          <XAxis type="number" allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#78716c', fontSize: 10 }} />
+          <YAxis type="category" dataKey="nombre" width={250} axisLine={false} tickLine={false} tick={<TickNombre />} interval={0} />
+          <YAxis yAxisId="resumen" orientation="right" type="category" dataKey="resumen" width={110} axisLine={false} tickLine={false}
+            tick={<TickResumen filas={ranking.filas} />} interval={0} />
+          <Tooltip content={<TooltipMonitoreo />} cursor={{ fill: '#f5f5f4' }} />
+          <Bar dataKey="gestionables" name="Gestionables hoy" fill={COLOR_GEST_HOY} radius={[0, 4, 4, 0]} barSize={barra}>
+            <LabelList dataKey="gestionables" position="right" style={{ fontSize: 9, fill: '#c2410c', fontWeight: 900 }} formatter={v => (v > 0 ? v : '')} />
+          </Bar>
+          <Bar dataKey="jot" name="Ingresos JOT hoy" fill={COLOR_JOT_HOY} radius={[0, 4, 4, 0]} barSize={barra}>
+            <LabelList dataKey="jot" position="right" style={{ fontSize: 9, fill: '#047857', fontWeight: 900 }} formatter={v => (v > 0 ? v : '')} />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    );
+  };
 
-  const GraficoSupervisores = () => (
-    <ResponsiveContainer width="100%" height="100%">
-      <ComposedChart data={dataGraficoSupervisores} margin={{ top: 20, right: 45, left: 0, bottom: 80 }} barCategoryGap="20%" barGap={2}>
-        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#1c1917" />
-        <XAxis dataKey="nombre" axisLine={false} tickLine={false} tick={<CustomXAxisTickVertical />} interval={0} />
-        <YAxis yAxisId="vol" axisLine={false} tickLine={false} tick={{ fill: '#57534e', fontSize: 9 }} />
-        <YAxis yAxisId="pct" orientation="right" axisLine={false} tickLine={false} tick={{ fill: '#a8a29e', fontSize: 9 }} unit="%" domain={[0, 'auto']} width={38} />
-        <Tooltip content={<TooltipEfect />} />
-        <Legend wrapperStyle={{ fontSize: 8, paddingTop: 4 }}
-          formatter={v => ({ gestionables:'Gestionables', jot:'JOT', crm:'CRM V.Sub.', activos:'Activos',
-            efect_jot:'% Ef.JOT', efect_crm:'% Ef.CRM', efect_pauta:'% Ef.Pauta' }[v] || v)} />
-        <Bar yAxisId="vol" dataKey="gestionables" fill="#ea580c" radius={[4,4,0,0]} barSize={20} label={{ position:'top', fill:'#fb923c', fontSize:8, fontWeight:900 }} >
-          <LabelList dataKey="gestionables" content={ValorBarra} />
-        </Bar>
-        <Bar yAxisId="vol" dataKey="jot"          fill="#10b981" radius={[4,4,0,0]} barSize={20} label={{ position:'top', fill:'#6ee7b7', fontSize:8, fontWeight:900 }} >
-          <LabelList dataKey="jot" content={ValorBarra} />
-        </Bar>
-        <Bar yAxisId="vol" dataKey="crm"          fill="#3b82f6" radius={[4,4,0,0]} barSize={20} label={{ position:'top', fill:'#93c5fd', fontSize:8, fontWeight:900 }} >
-          <LabelList dataKey="crm" content={ValorBarra} />
-        </Bar>
-        <Bar yAxisId="vol" dataKey="activos"      fill="#fbbf24" radius={[4,4,0,0]} barSize={20} label={{ position:'top', fill:'#fde68a', fontSize:8, fontWeight:900 }} >
-          <LabelList dataKey="activos" content={ValorBarra} />
-        </Bar>
-        <Line yAxisId="pct" type="monotone" dataKey="efect_jot"   stroke="#10b981" strokeWidth={2.5} dot={{ r:4, fill:'#10b981', strokeWidth:0 }}>
-          <LabelList dataKey="efect_jot"   position="top" style={{ fontSize:8, fill:'#10b981', fontWeight:800 }} formatter={v => v>0?`${v}%`:''} />
-        </Line>
-        <Line yAxisId="pct" type="monotone" dataKey="efect_crm"   stroke="#3b82f6" strokeWidth={2.5} dot={{ r:4, fill:'#3b82f6', strokeWidth:0 }} strokeDasharray="5 3">
-          <LabelList dataKey="efect_crm"   position="top" style={{ fontSize:8, fill:'#3b82f6', fontWeight:800 }} formatter={v => v>0?`${v}%`:''} />
-        </Line>
-        <Line yAxisId="pct" type="monotone" dataKey="efect_pauta" stroke="#fbbf24" strokeWidth={2.5} dot={{ r:4, fill:'#fbbf24', strokeWidth:0 }} strokeDasharray="2 2">
-          <LabelList dataKey="efect_pauta" position="top" style={{ fontSize:8, fill:'#fbbf24', fontWeight:800 }} formatter={v => v>0?`${v}%`:''} />
-        </Line>
-      </ComposedChart>
-    </ResponsiveContainer>
-  );
+  // Altura según la cantidad de filas: nadie queda apretado.
+  const altoRanking = (n, porFila, minimo) => Math.max(minimo, n * porFila + 40);
 
   return (
     <div className="min-h-screen bg-stone-100 p-6 font-['Inter',_sans-serif] text-stone-900">
@@ -1609,7 +1677,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
                   className="bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-[10px] font-bold text-slate-900 placeholder:text-slate-400 outline-none focus:border-orange-400 transition-colors w-full"
                   value={filtros.idBitrix}
                   onChange={(e) => updateFiltro("idBitrix", e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") { setFiltrosAplicados(filtros); fetchDashboard(filtros); fetchDetalleCRMData(filtros); } }}
+                  onKeyDown={(e) => { if (e.key === "Enter") { setFiltrosAplicados(filtros); fetchDashboard(filtros); } }}
                 />
               </div>
 
@@ -1617,7 +1685,7 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
                 registrarFiltrosModulo('INDICADORES', filtros, 'Indicadores VELSA', 'VELSA');
                 setFiltrosAplicados(filtros);
                 fetchDashboard(filtros);
-                fetchDetalleCRMData(filtros);  // ✅ Cargar datos CRM detallado
+                // El detalle CRM ya no se pide aquí: se carga al abrir su visor.
               }} data-audit-manual="true" disabled={loading} aria-busy={loading} className="bg-orange-600 hover:bg-orange-500 disabled:opacity-70 disabled:cursor-wait text-white h-[42px] rounded-xl text-[10px] font-black shadow-lg shadow-orange-900/20 transition-all active:scale-95 uppercase">
                 {loading ? "CARGANDO..." : "APLICAR FILTROS"}
               </button>
@@ -1855,7 +1923,14 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
             />
           </SeccionPlegable>
           <div className="grid grid-cols-1 gap-4">
-            <DataVisor title="DETALLE BASE CRM" data={dataCRMDetalle} onDownload={() => descargarExcel("CRM")} color="bg-stone-600" />
+            <DataVisor
+              title="DETALLE BASE CRM"
+              data={dataCRMDetalle}
+              color="bg-stone-600"
+              estadoCarga={crmCargando ? 'cargando' : (crmClave === JSON.stringify(filtrosAplicados) ? undefined : 'pendiente')}
+              onToggle={(abierto) => { crmAbiertoRef.current = abierto; if (abierto) asegurarDetalleCRM(); }}
+              onDownload={async () => { const filas = await asegurarDetalleCRM(); if (filas) descargarExcel("CRM", filas); }}
+            />
             <DataVisor title="DETALLE BASE JOTFORM (NETLIFE)" data={data.dataNetlife} onDownload={() => descargarExcel("JOTFORM")} color="bg-orange-600" />
           </div>
 
@@ -1880,29 +1955,49 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
             </button>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <ExpandableChart title="ASESORES — GESTIONABLES VS INGRESOS HOY" className="bg-white p-5 rounded-2xl border border-slate-200 shadow-md" modalHeight={580}>
-              <h3 className="text-[10px] font-black text-amber-400 mb-4 italic tracking-widest flex items-center gap-2 flex-wrap uppercase">
-                <span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse shrink-0"></span>
-                ASESORES — GESTIONABLES VS INGRESOS HOY
-                <span className="ml-auto flex items-center gap-2 text-[9px] not-italic font-bold text-stone-400">
-                  <span className="w-3 h-2 bg-orange-500 rounded inline-block"></span> GEST.
-                  <span className="w-3 h-2 bg-emerald-500 rounded inline-block"></span> ING.
-                </span>
-              </h3>
-              <ChartArea h={320}><GraficoAsesores /></ChartArea>
-            </ExpandableChart>
-
-            <ExpandableChart title="SUPERVISORES — GESTIONABLES VS INGRESOS HOY" className="bg-white p-5 rounded-2xl border border-slate-200 shadow-md" modalHeight={580}>
-              <h3 className="text-[10px] font-black text-orange-400 mb-4 italic tracking-widest flex items-center gap-2 flex-wrap uppercase">
+          {/* Monitoreo rediseñado (2026-12-18): todo del DÍA, barras horizontales
+              tipo ranking. Supervisores arriba (son pocos), asesores debajo. */}
+          <div className="flex flex-col gap-6">
+            <ExpandableChart title="SUPERVISORES — GESTIONABLES VS INGRESOS HOY" className="bg-white p-5 rounded-2xl border border-slate-200 shadow-md"
+              modalHeight={Math.max(420, altoRanking(rankingSupervisores.filas.length, 56, 140))}>
+              <h3 className="text-[10px] font-black text-orange-500 mb-4 italic tracking-widest flex items-center gap-2 flex-wrap uppercase">
                 <span className="w-2 h-2 bg-orange-500 rounded-full animate-pulse shrink-0"></span>
                 SUPERVISORES — GESTIONABLES VS INGRESOS HOY
-                <span className="ml-auto flex items-center gap-2 text-[9px] not-italic font-bold text-stone-400">
-                  <span className="w-3 h-2 bg-orange-600 rounded inline-block"></span> GEST.
-                  <span className="w-3 h-2 bg-emerald-500 rounded inline-block"></span> ING.
+                <span className="ml-auto flex items-center gap-3 text-[9px] not-italic font-bold text-stone-500 normal-case tracking-normal">
+                  <span className="flex items-center gap-1"><span className="w-3 h-2 rounded inline-block" style={{ background: COLOR_GEST_HOY }}></span> Gestionables hoy</span>
+                  <span className="flex items-center gap-1"><span className="w-3 h-2 rounded inline-block" style={{ background: COLOR_JOT_HOY }}></span> Ingresos JOT hoy</span>
+                  <span className="text-stone-400">· Derecha: JOT de gestionables · % efectividad</span>
                 </span>
               </h3>
-              <ChartArea h={320}><GraficoSupervisores /></ChartArea>
+              <ChartArea h={altoRanking(rankingSupervisores.filas.length, 48, 120)}>
+                <GraficoRankingMonitoreo ranking={rankingSupervisores} barra={14} />
+              </ChartArea>
+              {rankingSupervisores.sinActividad > 0 && (
+                <p className="mt-2 text-[9px] font-bold text-stone-400 uppercase tracking-wider">
+                  {rankingSupervisores.sinActividad} supervisor(es) sin gestión hoy
+                </p>
+              )}
+            </ExpandableChart>
+
+            <ExpandableChart title="ASESORES — GESTIONABLES VS INGRESOS HOY" className="bg-white p-5 rounded-2xl border border-slate-200 shadow-md"
+              modalHeight={Math.max(580, altoRanking(rankingAsesores.filas.length, 34, 160))}>
+              <h3 className="text-[10px] font-black text-amber-500 mb-4 italic tracking-widest flex items-center gap-2 flex-wrap uppercase">
+                <span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse shrink-0"></span>
+                ASESORES — GESTIONABLES VS INGRESOS HOY
+                <span className="ml-auto flex items-center gap-3 text-[9px] not-italic font-bold text-stone-500 normal-case tracking-normal">
+                  <span className="flex items-center gap-1"><span className="w-3 h-2 rounded inline-block" style={{ background: COLOR_GEST_HOY }}></span> Gestionables hoy</span>
+                  <span className="flex items-center gap-1"><span className="w-3 h-2 rounded inline-block" style={{ background: COLOR_JOT_HOY }}></span> Ingresos JOT hoy</span>
+                  <span className="text-stone-400">· Derecha: JOT de gestionables · % efectividad</span>
+                </span>
+              </h3>
+              <ChartArea h={altoRanking(rankingAsesores.filas.length, 30, 160)}>
+                <GraficoRankingMonitoreo ranking={rankingAsesores} />
+              </ChartArea>
+              {rankingAsesores.sinActividad > 0 && (
+                <p className="mt-2 text-[9px] font-bold text-stone-400 uppercase tracking-wider">
+                  {rankingAsesores.sinActividad} asesor(es) sin gestión hoy
+                </p>
+              )}
             </ExpandableChart>
           </div>
 
@@ -1919,6 +2014,9 @@ ${acciones.map((a,i)=>`<div class="aitem"><span style="color:#ea580c;font-weight
           loading={loading}
           etapasCRM={data.etapasCRM}
           ETAPAS_JOTFORM={ETAPAS_JOTFORM}
+          nombresAsesores={nombresAsesores}
+          nombresSupervisores={nombresSupervisores}
+          filtrosAplicados={filtrosAplicados180}
         />
       ) : tabActiva === "EFECTIVIDAD" ? (
         <EfectividadDiaria empresa="velsa" />
@@ -2196,8 +2294,12 @@ function ConsultaDescargaVelsa() {
 // ======================================================
 // REPORTE 180°
 // ======================================================
-function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ETAPAS_JOTFORM }) {
-  const { kpis, embudoCRM, embudoJotform, mapaCalor, planesPorCategoria } = data;
+// nombresAsesores / nombresSupervisores llegan como props: antes se usaban aquí
+// sin recibirlas (viven en ReporteVelsa) y la pestaña se caía con
+// "ReferenceError: nombresAsesores is not defined" (corregido 2026-12-18).
+function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ETAPAS_JOTFORM, nombresAsesores = [], nombresSupervisores = [], filtrosAplicados = filtros }) {
+  // mapaCalor ya no se usa: el backend siempre lo enviaba vacío (2026-12-18).
+  const { kpis, embudoCRM, embudoJotform, planesPorCategoria } = data;
   const METAS_BASE = { ingresos_jot: METAS_COMERCIALES_VELSA.ingresosTotJot, ventas_activas: METAS_COMERCIALES_VELSA.activasTotal, ventas_servicio: 0, pct_descarte: 27, pct_efectividad: 41, pct_tercera_edad: 15 };
   const METAS = {
     ingresos_jot:     metaDinamica(METAS_BASE.ingresos_jot,     filtros.fechaDesde, filtros.fechaHasta),
@@ -2210,13 +2312,6 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
   const COLORES_EMBUDO_CRM = ['#92400e','#b45309','#d97706','#f59e0b','#fbbf24','#fde68a'];
   const COLORES_EMBUDO_JOT = ['#065f46','#047857','#059669','#10b981','#34d399','#6ee7b7'];
 
-  const fechas   = [...new Set((mapaCalor || []).map(r => r.fecha))].sort();
-  const ciudades = [...new Set((mapaCalor || []).map(r => r.ciudad))];
-  const mapaIndex = {};
-  (mapaCalor || []).forEach(r => { mapaIndex[`${r.ciudad}__${r.fecha}`] = r.total; });
-  const maxCalor = Math.max(...(mapaCalor || []).map(r => r.total), 1);
-  const heatColor = (val) => { if (!val) return '#1c1917'; const r = val / maxCalor; if (r < 0.25) return '#431407'; if (r < 0.5) return '#9a3412'; if (r < 0.75) return '#ea580c'; return '#f97316'; };
-
   const totalBaseEmbudoCRM = (embudoCRM || []).reduce((acc, item) => acc + Number(item.total || 0), 0) || 1;
   const totalBaseEmbudoJOT = (embudoJotform || []).reduce((acc, item) => acc + Number(item.total || 0), 0) || 1;
 
@@ -2228,8 +2323,8 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
     setFiltros(prev => ({ ...prev, [campo]: valor }));
   };
 
-  const inputCls = "bg-white border border-stone-300 rounded-xl px-3 py-2.5 text-[10px] font-bold text-slate-800 outline-none focus:border-amber-500 transition-colors uppercase";
-  const selectCls = "bg-white border border-stone-300 rounded-xl px-3 py-2.5 text-[10px] font-bold text-slate-800 outline-none appearance-none uppercase";
+  const inputCls = "bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-[10px] font-bold text-slate-900 outline-none focus:border-amber-500 transition-colors uppercase";
+  const selectCls = "bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-[10px] font-bold text-slate-900 outline-none uppercase focus:border-amber-500";
 
   const GraficoEmbudoCRM = () => (
     <div className="flex gap-4 h-full">
@@ -2325,21 +2420,21 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
     <div className="animate-in slide-in-from-right-5 duration-500 space-y-6">
       <div className="bg-amber-600 text-white p-5 rounded-2xl flex justify-between items-center shadow-xl border-b-4 border-amber-700">
         <div>
-          <h2 className="text-lg font-black italic tracking-tighter flex items-center gap-2 uppercase">🔭 REPORTE 180° — VISIÓN ANALÍTICA</h2>
+          <h2 className="text-lg font-black italic tracking-tighter flex items-center gap-2 uppercase"><Telescope size={20} strokeWidth={2.2} /> REPORTE 180° — VISIÓN ANALÍTICA</h2>
           <p className="text-[9px] font-bold text-amber-300 tracking-[0.2em] uppercase">
-            KPIs · EMBUDOS · MAPA DE CALOR
+            KPIs · EMBUDOS · PLANES · MAPA DE CALOR
             <span className="ml-3 bg-amber-900/60 px-2 py-0.5 rounded-full text-amber-200 not-italic">
-              📅 {calcularDiasFiltro(filtros.fechaDesde, filtros.fechaHasta)} DÍA(S) DE {diasDelMes(filtros.fechaDesde)}
+              {calcularDiasFiltro(filtros.fechaDesde, filtros.fechaHasta)} DÍA(S) DE {diasDelMes(filtros.fechaDesde)}
             </span>
           </p>
         </div>
-        <button onClick={() => onFetch(filtros)} className="bg-white/10 hover:bg-white/20 px-6 py-2 rounded-xl text-[10px] font-black backdrop-blur-sm transition-all border border-white/20 uppercase">{loading ? "CARGANDO..." : "APLICAR"}</button>
+        {/* El botón "Aplicar" de esta franja se quitó: duplicaba "Aplicar filtros" del panel. */}
       </div>
 
       <div className="relative z-30 bg-slate-50 rounded-2xl shadow-sm overflow-visible border border-slate-200">
         <div className="p-5 grid grid-cols-1 md:grid-cols-4 lg:grid-cols-8 gap-4 items-end">
           <div className="lg:col-span-2 flex flex-col gap-2">
-            <label className="text-[9px] font-black text-amber-600 italic tracking-widest uppercase">PERÍODO</label>
+            <label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">PERÍODO</label>
             <div className="flex bg-white border border-slate-300 rounded-2xl p-1.5 shadow-inner">
               <input type="date" className="bg-transparent text-slate-800 text-center text-[11px] font-bold outline-none w-full"
                 value={filtros.fechaDesde} onChange={e => updateFiltro180('fechaDesde', e.target.value)} />
@@ -2349,8 +2444,8 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
             </div>
           </div>
           <div className="lg:col-span-2 flex flex-col gap-2">
-            <label className="text-[9px] font-black text-purple-400 italic tracking-widest uppercase" title="Filtro opcional e independiente. Vacío = no afecta nada.">📅 F. ACTIVACIÓN (OPC.)</label>
-            <div className="flex bg-white border border-purple-300 rounded-2xl p-1.5 shadow-inner">
+            <label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase" title="Filtro opcional e independiente. Vacío = no afecta nada.">F. ACTIVACIÓN (OPC.)</label>
+            <div className="flex bg-white border border-slate-300 rounded-2xl p-1.5 shadow-inner">
               <input type="date" className="bg-transparent text-slate-800 text-center text-[11px] font-bold outline-none w-full"
                 value={filtros.fechaActivacionDesde || ''} onChange={e => updateFiltro180('fechaActivacionDesde', e.target.value)} />
               <div className="text-slate-400 px-2 font-black self-center">-</div>
@@ -2358,15 +2453,13 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
                 value={filtros.fechaActivacionHasta || ''} onChange={e => updateFiltro180('fechaActivacionHasta', e.target.value)} />
             </div>
           </div>
-          <div className="lg:col-span-2 flex flex-col gap-2 min-w-0"><label className="text-[9px] font-black text-stone-500 italic uppercase">ASESOR</label>
-            <select className={selectCls} value={filtros.asesor} onChange={e => updateFiltro180('asesor', e.target.value)}>
-              <option value="">TODOS</option>
-              {nombresAsesores.map((nombre) => (
-                <option key={nombre} value={nombre}>{nombre}</option>
-              ))}
-            </select>
+          <div className="lg:col-span-2 flex flex-col gap-2 min-w-0"><label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">ASESOR</label>
+            {/* Lista larga: se escribe para buscar (sin tildes ni mayúsculas) */}
+            <SelectorBuscable valor={filtros.asesor} opciones={nombresAsesores} textoTodos="TODOS"
+              onCambiar={(v) => updateFiltro180('asesor', v)}
+              className="bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-[10px] font-bold text-slate-900 outline-none focus:border-amber-500 transition-colors uppercase" />
           </div>
-          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-stone-500 italic uppercase">SUPERVISOR</label>
+          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">SUPERVISOR</label>
             <select className={selectCls} value={filtros.supervisor} onChange={e => updateFiltro180('supervisor', e.target.value)}>
               <option value="">TODOS</option>
               {nombresSupervisores.map((s) => (
@@ -2374,18 +2467,18 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
               ))}
             </select>
           </div>
-          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-stone-500 italic uppercase">ETAPA CRM</label>
+          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">ETAPA CRM</label>
             <select className={selectCls} value={filtros.etapaCRM} onChange={e => updateFiltro180('etapaCRM', e.target.value)}>
               <option value="">TODAS</option>
               {(etapasCRM || []).map((etapa, i) => <option key={i} value={etapa}>{etapa}</option>)}
             </select>
           </div>
-          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-stone-500 italic uppercase">NETLIFE</label>
+          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">NETLIFE</label>
             <select className={selectCls} value={filtros.estadoNetlife} onChange={e => updateFiltro180('estadoNetlife', e.target.value)}>
               <option value="">TODOS</option><option value="ACTIVO">ACTIVO</option><option value="RECHAZADO">RECHAZADO</option>
             </select>
           </div>
-          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-stone-500 italic uppercase">ETAPA JOT</label>
+          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">ETAPA JOT</label>
             <select className={selectCls} value={filtros.etapaJotform} onChange={e => updateFiltro180('etapaJotform', e.target.value)}>
               <option value="">TODAS</option>
               {(ETAPAS_JOTFORM || []).map((etapa, i) => <option key={i} value={etapa}>{etapa}</option>)}
@@ -2396,36 +2489,38 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
-        <KpiCard180 index={0} variant="stone" label="VENTAS INGRESOS JOT" meta={METAS.ingresos_jot}     real={kpis.ingresos_jot}             tipo="numero"     color="orange" />
-        <KpiCard180 index={1} variant="stone" label="VENTAS ACTIVAS"       meta={METAS.ventas_activas}   real={kpis.ventas_activas}           tipo="numero"     color="amber" />
-        <KpiCard180 index={5} variant="stone" label="VENTA SERVICIO"       meta={METAS.ventas_servicio}  real={kpis.ventas_servicio}          tipo="numero"     color="emerald" />
-        <KpiCard180 index={2} variant="stone" label="DESCARTE"             meta={METAS.pct_descarte}     real={Number(kpis.pct_descarte)}     tipo="porcentaje" color="red"   invertido={true} />
-        <KpiCard180 index={3} variant="stone" label="EFECTIVIDAD"          meta={METAS.pct_efectividad}  real={Number(kpis.pct_efectividad)}  tipo="porcentaje" color="yellow" />
-        <KpiCard180 index={4} variant="stone" label="TERCERA EDAD"         meta={METAS.pct_tercera_edad} real={Number(kpis.pct_tercera_edad)} tipo="porcentaje" color="rose" />
+        {/* Estilo semáforo (2026-12-18): número negro y color según la meta.
+            Las metas de cantidad ya vienen prorrateadas al período (metaDinamica). */}
+        <KpiCard180 estilo="semaforo" Icono={Inbox}       index={0} variant="stone" label="VENTAS INGRESOS JOT" meta={METAS.ingresos_jot}     real={kpis.ingresos_jot}             tipo="numero"     rotuloMeta="META A LA FECHA" notaMeta={`Mes: ${Number(METAS_BASE.ingresos_jot).toLocaleString()}`} />
+        <KpiCard180 estilo="semaforo" Icono={CircleCheck} index={1} variant="stone" label="VENTAS ACTIVAS"       meta={METAS.ventas_activas}   real={kpis.ventas_activas}           tipo="numero"     rotuloMeta="META A LA FECHA" notaMeta={`Mes: ${Number(METAS_BASE.ventas_activas).toLocaleString()}`} />
+        <KpiCard180 estilo="semaforo" Icono={Wrench}      index={5} variant="stone" label="VENTA SERVICIO"       meta={METAS.ventas_servicio}  real={kpis.ventas_servicio}          tipo="numero" />
+        <KpiCard180 estilo="semaforo" Icono={Trash2}      index={2} variant="stone" label="DESCARTE"             meta={METAS.pct_descarte}     real={Number(kpis.pct_descarte)}     tipo="porcentaje" invertido={true} rotuloMeta="TOPE" />
+        <KpiCard180 estilo="semaforo" Icono={Target}      index={3} variant="stone" label="EFECTIVIDAD"          meta={METAS.pct_efectividad}  real={Number(kpis.pct_efectividad)}  tipo="porcentaje" />
+        <KpiCard180 estilo="semaforo" Icono={Users}       index={4} variant="stone" label="TERCERA EDAD"         meta={METAS.pct_tercera_edad} real={Number(kpis.pct_tercera_edad)} tipo="porcentaje" />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <ExpandableChart title={`EMBUDO CRM — ETAPAS DE NEGOCIACIÓN — TOTAL: ${totalBaseEmbudoCRM}`} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md" modalHeight={620}>
-          <h3 className="text-[10px] font-black text-amber-600 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
-            <span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></span>
+          <h3 className="text-[10px] font-black text-slate-800 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
+            <span className="w-2 h-2 bg-orange-500 rounded-full"></span>
             EMBUDO CRM — ETAPAS DE NEGOCIACIÓN
-            <span className="ml-2 bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full text-[8px] font-black">TOTAL: {totalBaseEmbudoCRM}</span>
+            <span className="ml-2 bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full text-[8px] font-black not-italic">TOTAL: {totalBaseEmbudoCRM}</span>
           </h3>
           <ChartArea h={340}><GraficoEmbudoCRM /></ChartArea>
         </ExpandableChart>
 
         <ExpandableChart title={`EMBUDO JOTFORM — ESTADOS NETLIFE — TOTAL: ${totalBaseEmbudoJOT}`} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md" modalHeight={620}>
-          <h3 className="text-[10px] font-black text-emerald-600 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
-            <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
+          <h3 className="text-[10px] font-black text-slate-800 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
+            <span className="w-2 h-2 bg-orange-500 rounded-full"></span>
             EMBUDO JOTFORM — ESTADOS NETLIFE
-            <span className="ml-2 bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-[8px] font-black">TOTAL: {totalBaseEmbudoJOT}</span>
+            <span className="ml-2 bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full text-[8px] font-black not-italic">TOTAL: {totalBaseEmbudoJOT}</span>
           </h3>
           <ChartArea h={340}><GraficoEmbudoJOT /></ChartArea>
         </ExpandableChart>
 
         <ExpandableChart title="PLANES POR CATEGORÍA — VELSA" className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md" modalHeight={620}>
-          <h3 className="text-[10px] font-black text-amber-700 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
-            <span className="w-2 h-2 bg-amber-600 rounded-full animate-pulse"></span>
+          <h3 className="text-[10px] font-black text-slate-800 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
+            <span className="w-2 h-2 bg-orange-500 rounded-full"></span>
             PLANES POR CATEGORÍA — INGRESADOS / ACTIVOS
           </h3>
           <p className="text-[8px] font-bold text-stone-400 mb-2 uppercase">VELOCIDAD = RANGO DE REFERENCIA FIJO POR CATEGORÍA, NO POR VENTA INDIVIDUAL. % = PARTICIPACIÓN SOBRE EL TOTAL DE PLANES (SERV. ADICIONALES SOBRE EL MISMO TOTAL).</p>
@@ -2433,39 +2528,9 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
         </ExpandableChart>
       </div>
 
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md">
-        <h3 className="text-[10px] font-black text-orange-600 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
-          <span className="w-2 h-2 bg-orange-500 rounded-full animate-pulse"></span>
-          MAPA DE CALOR — INGRESOS JOT POR CIUDAD Y FECHA
-          <span className="ml-auto flex items-center gap-3 text-[8px] not-italic font-bold text-stone-500">
-            <span className="flex items-center gap-1"><span className="w-3 h-3 rounded inline-block" style={{backgroundColor:'#431407'}}></span> BAJO</span>
-            <span className="flex items-center gap-1"><span className="w-3 h-3 rounded inline-block" style={{backgroundColor:'#9a3412'}}></span> MEDIO</span>
-            <span className="flex items-center gap-1"><span className="w-3 h-3 rounded inline-block" style={{backgroundColor:'#f97316'}}></span> ALTO</span>
-          </span>
-        </h3>
-        {fechas.length === 0 ? (
-          <div className="text-center text-stone-500 text-[10px] py-12 uppercase">SIN DATOS PARA EL PERÍODO SELECCIONADO</div>
-        ) : (
-          <div className="overflow-auto max-h-[500px]">
-            <table className="text-[8px] font-mono border-collapse w-full">
-              <thead className="sticky top-0 z-10">
-                <tr>
-                  <th className="bg-slate-100 text-slate-600 p-2 text-left font-black sticky left-0 z-20 border-r border-slate-200 min-w-[120px] uppercase">CIUDAD</th>
-                  {fechas.map(f => <th key={f} className="bg-slate-100 text-slate-600 p-1 font-black min-w-[36px] text-center border-l border-slate-200">{f ? f.split('-').slice(1).join('/') : f}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {ciudades.map((ciudad, ci) => (
-                  <tr key={ci} className="hover:bg-slate-50 transition-colors">
-                    <td className="sticky left-0 bg-white border-r border-slate-200 p-2 font-black text-slate-700 uppercase truncate max-w-[120px]">{ciudad}</td>
-                    {fechas.map(f => { const val = mapaIndex[`${ciudad}__${f}`] || 0; return <td key={f} className="p-0.5 text-center border-l border-stone-800"><div className="rounded flex items-center justify-center font-black transition-all hover:scale-110 cursor-default" style={{ backgroundColor: heatColor(val), width: 32, height: 24, margin: '0 auto', color: val ? '#fff' : 'transparent', fontSize: 8 }} title={`${ciudad} | ${f} | ${val}`}>{val || ''}</div></td>; })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      {/* Mapa de calor (2026-12-18): cerrado por defecto, se consulta solo al abrirlo. */}
+      <MapaCalor180 filtrosAplicados={filtrosAplicados} />
+
     </div>
   );
 }

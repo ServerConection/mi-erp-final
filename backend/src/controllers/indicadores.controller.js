@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { armarMapaCalor, sqlCiudadNormalizada, FECHA_ISO } = require('../shared/mapaCalor');
 const { esPagoTarjeta, esPagoTarjetaSql } = require('../shared/formaPago');
 
 // Ejecutar muchos scans grandes a la vez hace que compitan por I/O y que cada
@@ -1774,84 +1775,94 @@ LEFT JOIN LATERAL (
     }
 };
 
-const getReporte180 = async (req, res) => {
-    try {
-        const { asesor, supervisor, fechaDesde, fechaHasta, estadoNetlife, estadoRegularizacion, etapaCRM, etapaJotform, canal, idBitrix, fechaActivacionDesde, fechaActivacionHasta } = req.query;
+// ─────────────────────────────────────────────────────────────────────────────
+// Filtros del Reporte 180° (2026-12-18): se sacaron de getReporte180 sin cambios
+// para que el mapa de calor filtre EXACTAMENTE igual que el reporte.
+// `values` debe traer ya [$1 = desde, $2 = hasta]; se le agregan los parámetros.
+// ─────────────────────────────────────────────────────────────────────────────
+function filtrosReporte180Novonet(query, values) {
+    const { asesor, supervisor, estadoNetlife, estadoRegularizacion, etapaCRM, etapaJotform, canal, idBitrix, fechaActivacionDesde, fechaActivacionHasta } = query;
+    let filtersNoJoin = filtroOrigenNovonet(values);
+
+    if (asesor) {
+        values.push(`%${asesor}%`);
+        filtersNoJoin += ` AND mb.b_persona_responsable ILIKE $${values.length}`;
+    }
+    if (supervisor) {
+        values.push(`%${supervisor}%`);
+        filtersNoJoin += ` AND EXISTS (
+            SELECT 1 FROM (
+                SELECT e2.supervisor
+                FROM public.empleados e2
+                WHERE e2.nombre_completo = mb.b_persona_responsable
+                ORDER BY
+                    CASE WHEN e2.codigo = EXTRACT(MONTH FROM COALESCE(
+                        ${parseFecha('mb.b_cerrado')},
+                        ${parseFecha('mb.b_creado_el_fecha')}
+                    ))::text THEN 0 ELSE 1 END,
+                    e2.codigo::int DESC
+                LIMIT 1
+            ) _sup
+            WHERE _sup.supervisor ILIKE $${values.length}
+        )`;
+    }
+    if (estadoNetlife) {
+        values.push(`%${estadoNetlife}%`);
+        filtersNoJoin += ` AND mb.j_netlife_estatus_real ILIKE $${values.length}`;
+    }
+    if (estadoRegularizacion) {
+        values.push(`%${estadoRegularizacion}%`);
+        filtersNoJoin += ` AND mb.j_estatus_regularizacion ILIKE $${values.length}`;
+    }
+    // Filtro ETAPA CRM: soporta multi-selección (ver getIndicadoresDashboard).
+    // Acepta '?etapaCRM=A,B,C' o '?etapaCRM=A&etapaCRM=B'. Match EXACTO
+    // (case-insensitive), no substring.
+    if (etapaCRM) {
+        const listaEtapas180 = (Array.isArray(etapaCRM) ? etapaCRM : String(etapaCRM).split(','))
+            .map(e => e.trim()).filter(Boolean);
+        if (listaEtapas180.length) {
+            filtersNoJoin += ` AND UPPER(TRIM(mb.b_etapa_de_la_negociacion)) IN ${_sqlListaUpper(listaEtapas180)}`;
+        }
+    }
+    if (etapaJotform) {
+        values.push(`%${etapaJotform}%`);
+        filtersNoJoin += ` AND mb.j_netlife_estatus_real ILIKE $${values.length}`;
+    }
+    if (idBitrix) {
+        values.push(idBitrix.toString());
+        filtersNoJoin += ` AND (mb.b_id::text = $${values.length} OR mb.j_id_bitrix::text = $${values.length})`;
+    }
+    // Filtro por canal de pauta → convierte a lista de b_origen. Idéntico al
+    // bloque de getIndicadoresDashboard (mismo CANAL_ORIGENES_MAP): también
+    // incluye filas JOT cuyo j_id_bitrix apunta a un deal con ese b_origen,
+    // para que embudoJotform/mapaCalor no queden en 0 al filtrar por canal.
+    // FIX (2026-08-18): este endpoint alimenta "Detalle Base CRM" / "Detalle
+    // Base Jotform" (TablaKpiComercial) y antes NO leía "canal" de la query
+    // string, así que el filtro de origen no afectaba estos datos.
+    if (canal) {
+        const origenes = String(canal).split(',').flatMap(v => CANAL_ORIGENES_MAP[v.trim()] || [v.trim()]);
+        filtersNoJoin += filtroOrigenNovonet(values, origenes);
+    }
+    if (fechaActivacionDesde && fechaActivacionHasta) {
+        values.push(fechaActivacionDesde, fechaActivacionHasta);
+        const idxDesde180 = values.length - 1;
+        const idxHasta180 = values.length;
+        filtersNoJoin += ` AND public.parse_fecha_flex(mb.j_fecha_activacion_netlife::text) BETWEEN $${idxDesde180}::date AND $${idxHasta180}::date`;
+    }
+    return filtersNoJoin;
+}
+
+async function calcularReporte180Novonet(query) {
+    {
+        const { fechaDesde, fechaHasta } = query;
 
         const hoy = getFechaEcuador();
         const desde = fechaDesde ? fechaDesde : hoy;
         const hasta = fechaHasta ? fechaHasta : hoy;
 
         let values = [desde, hasta];
-        let filtersNoJoin = filtroOrigenNovonet(values);
+        let filtersNoJoin = filtrosReporte180Novonet(query, values);
 
-        if (asesor) {
-            values.push(`%${asesor}%`);
-            filtersNoJoin += ` AND mb.b_persona_responsable ILIKE $${values.length}`;
-        }
-        if (supervisor) {
-            values.push(`%${supervisor}%`);
-            filtersNoJoin += ` AND EXISTS (
-                SELECT 1 FROM (
-                    SELECT e2.supervisor
-                    FROM public.empleados e2
-                    WHERE e2.nombre_completo = mb.b_persona_responsable
-                    ORDER BY
-                        CASE WHEN e2.codigo = EXTRACT(MONTH FROM COALESCE(
-                            ${parseFecha('mb.b_cerrado')},
-                            ${parseFecha('mb.b_creado_el_fecha')}
-                        ))::text THEN 0 ELSE 1 END,
-                        e2.codigo::int DESC
-                    LIMIT 1
-                ) _sup
-                WHERE _sup.supervisor ILIKE $${values.length}
-            )`;
-        }
-        if (estadoNetlife) {
-            values.push(`%${estadoNetlife}%`);
-            filtersNoJoin += ` AND mb.j_netlife_estatus_real ILIKE $${values.length}`;
-        }
-        if (estadoRegularizacion) {
-            values.push(`%${estadoRegularizacion}%`);
-            filtersNoJoin += ` AND mb.j_estatus_regularizacion ILIKE $${values.length}`;
-        }
-        // Filtro ETAPA CRM: soporta multi-selección (ver getIndicadoresDashboard).
-        // Acepta '?etapaCRM=A,B,C' o '?etapaCRM=A&etapaCRM=B'. Match EXACTO
-        // (case-insensitive), no substring.
-        if (etapaCRM) {
-            const listaEtapas180 = (Array.isArray(etapaCRM) ? etapaCRM : String(etapaCRM).split(','))
-                .map(e => e.trim()).filter(Boolean);
-            if (listaEtapas180.length) {
-                filtersNoJoin += ` AND UPPER(TRIM(mb.b_etapa_de_la_negociacion)) IN ${_sqlListaUpper(listaEtapas180)}`;
-            }
-        }
-        if (etapaJotform) {
-            values.push(`%${etapaJotform}%`);
-            filtersNoJoin += ` AND mb.j_netlife_estatus_real ILIKE $${values.length}`;
-        }
-        if (idBitrix) {
-            values.push(idBitrix.toString());
-            filtersNoJoin += ` AND (mb.b_id::text = $${values.length} OR mb.j_id_bitrix::text = $${values.length})`;
-        }
-        // Filtro por canal de pauta → convierte a lista de b_origen. Idéntico al
-        // bloque de getIndicadoresDashboard (mismo CANAL_ORIGENES_MAP): también
-        // incluye filas JOT cuyo j_id_bitrix apunta a un deal con ese b_origen,
-        // para que embudoJotform/mapaCalor no queden en 0 al filtrar por canal.
-        // FIX (2026-08-18): este endpoint alimenta "Detalle Base CRM" / "Detalle
-        // Base Jotform" (TablaKpiComercial) y antes NO leía "canal" de la query
-        // string, así que el filtro de origen no afectaba estos datos.
-        if (canal) {
-            const origenes = String(canal).split(',').flatMap(v => CANAL_ORIGENES_MAP[v.trim()] || [v.trim()]);
-            filtersNoJoin += filtroOrigenNovonet(values, origenes);
-        }
-        if (fechaActivacionDesde && fechaActivacionHasta) {
-            values.push(fechaActivacionDesde, fechaActivacionHasta);
-            const idxDesde180 = values.length - 1;
-            const idxHasta180 = values.length;
-            filtersNoJoin += ` AND public.parse_fecha_flex(mb.j_fecha_activacion_netlife::text) BETWEEN $${idxDesde180}::date AND $${idxHasta180}::date`;
-        }
-
-        
         const queryKPIs = `
             SELECT
                 COUNT(*) FILTER (
@@ -1924,21 +1935,8 @@ const getReporte180 = async (req, res) => {
             ORDER BY total DESC
         `;
 
-        const queryMapaCalor = `
-            SELECT
-                TRIM(mb.j_fecha_registro_sistema) AS fecha,
-                COALESCE(TRIM(mb.j_ciudad), 'SIN CIUDAD') AS ciudad,
-                COUNT(*)::int AS total
-            FROM public.vw_mestra_novonet_live mb
-            WHERE mb.j_fecha_registro_sistema IS NOT NULL
-            AND TRIM(mb.j_fecha_registro_sistema) != ''
-            AND public.parse_fecha_flex(mb.j_fecha_registro_sistema::text) BETWEEN $1::date AND $2::date
-            AND mb.j_ciudad IS NOT NULL
-            AND TRIM(mb.j_ciudad) != ''
-            ${filtersNoJoin}
-            GROUP BY 1, 2
-            ORDER BY 1 ASC, 3 DESC
-        `;
+        // El mapa de calor ya no se calcula aquí (2026-12-18): tiene su propio
+        // endpoint (/reporte180/mapa-calor) y solo se pide al abrir la sección.
 
         // ─────────────────────────────────────────────────────────────────────
         // PLANES POR CATEGORIA (Hogar / Pymes / Adulto Mayor) - ingresados vs activos
@@ -2019,11 +2017,10 @@ const getReporte180 = async (req, res) => {
             WHERE public.parse_fecha_flex(mb.j_fecha_registro_sistema::text) BETWEEN $1::date AND $2::date ${filtersNoJoin}
         `;
 
-        const [resKPIs, resEmbCRM, resEmbJot, resMapaCalor, resPlanes] = await Promise.all([
+        const [resKPIs, resEmbCRM, resEmbJot, resPlanes] = await Promise.all([
             pool.query(queryKPIs, values),
             pool.query(queryEmbudoCRM, values),
             pool.query(queryEmbudoJotform, values),
-            pool.query(queryMapaCalor, values),
             pool.query(queryPlanesPorCategoria, values),
         ]);
 
@@ -2045,7 +2042,7 @@ const getReporte180 = async (req, res) => {
 
         console.log(`[REPORTE180] Ejecutado desde ${desde} hasta ${hasta}`);
 
-        res.json({
+        return {
             success: true,
             kpis: {
                 ingresos_jot:     Number(kpis.ingresos_jot || 0),
@@ -2057,7 +2054,7 @@ const getReporte180 = async (req, res) => {
             },
             embudoCRM,
             embudoJotform,
-            mapaCalor: resMapaCalor.rows,
+            mapaCalor: [], // ver getMapaCalorNovonet
             planesPorCategoria: (() => {
                 const p = resPlanes.rows[0] || {};
                 return {
@@ -2072,13 +2069,133 @@ const getReporte180 = async (req, res) => {
                     },
                 };
             })(),
-        });
+        };
+    }
+}
 
+// ─────────────────────────────────────────────────────────────────────────────
+// REPORTE 180° NOVONET — caché y consultas compartidas (2026-12-18)
+// ─────────────────────────────────────────────────────────────────────────────
+// Novonet lee de vistas EN VIVO (sin materializar) y el reporte lanza 4
+// consultas pesadas en paralelo. Sin caché, cada apertura las repetía y podía
+// pasar el statement_timeout (90 s) o quedarse sin conexión libre del pool
+// mientras el dashboard seguía consultando. Ahora:
+//   · el resultado queda en la caché del dashboard (hasta el próximo corte de
+//     datos); "Forzar refresh" la limpia (forceRefreshNovonet → _cacheDashboard.clear()).
+//   · si llegan dos pedidos iguales al mismo tiempo, comparten UNA sola
+//     ejecución en lugar de lanzar 8 consultas pesadas.
+//   · el error que ve el usuario dice si fue por tiempo o por servidor ocupado,
+//     sin exponer el detalle técnico en producción.
+// Las consultas y los números NO cambian (ver calcularReporte180Novonet).
+// ─────────────────────────────────────────────────────────────────────────────
+const _reporte180EnCurso = new Map();
+
+const mensajeErrorReporte180 = (error) => {
+    const msg = String(error && error.message || '');
+    if (/statement timeout|canceling statement|Query read timeout/i.test(msg)) {
+        return 'La consulta tardó demasiado (más de 90 s). Intenta con un período más corto o vuelve a intentarlo en un momento.';
+    }
+    if (/timeout exceeded when trying to connect|too many clients|remaining connection slots/i.test(msg)) {
+        return 'El servidor está ocupado con otras consultas. Vuelve a intentarlo en unos segundos.';
+    }
+    return process.env.NODE_ENV === 'production' ? 'Error interno del servidor' : msg;
+};
+
+const getReporte180 = async (req, res) => {
+    const cacheKey = 'reporte180:' + JSON.stringify(req.query);
+    const cached = getDashboardCache(cacheKey);
+    if (cached) return res.json(cached);
+    try {
+        let tarea = _reporte180EnCurso.get(cacheKey);
+        if (!tarea) {
+            tarea = calcularReporte180Novonet(req.query).finally(() => _reporte180EnCurso.delete(cacheKey));
+            _reporte180EnCurso.set(cacheKey, tarea);
+        }
+        const payload = await tarea;
+        setDashboardCache(cacheKey, payload);
+        res.json(payload);
     } catch (error) {
         console.error("ERROR REPORTE180:", error);
+        res.status(500).json({ success: false, error: mensajeErrorReporte180(error) });
+    }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MAPA DE CALOR — REPORTE 180° NOVONET (2026-12-18)
+// ─────────────────────────────────────────────────────────────────────────────
+// Antes se calculaba dentro de /reporte180 en cada carga, aunque nadie lo
+// mirara. Ahora tiene su propio endpoint: el frontend lo pide solo al abrir la
+// sección, y el resultado queda en la caché del dashboard (hasta el próximo
+// corte de datos).
+//
+// Fuente: vw_mestra_novonet_live (la misma que usaba el mapa anterior), porque
+// es la que trae la ciudad (j_ciudad). Las tarjetas usan vw_bitrix_novonet_v2,
+// así que el total puede diferir un poco del de la tarjeta "Ventas ingresos JOT".
+//   · ingresos = registros Jotform del período (por día, con parse_fecha_flex;
+//     antes se agrupaba por el texto crudo de la fecha)
+//   · activas  = mismo criterio que la tarjeta "Ventas activas" (ACTIVACION_CON_PLAN)
+//   · las ventas sin ciudad ya no se descartan: van en "SIN CIUDAD"
+//
+// vista=hora: j_fecha_registro_sistema es texto. Se toma la hora solo si el
+// texto trae "HH:MM" (con AM/PM si lo tiene). Si ningún registro trae hora se
+// responde sinHora:true y el frontend lo avisa, en lugar de inventar datos.
+// ─────────────────────────────────────────────────────────────────────────────
+const getMapaCalorNovonet = async (req, res) => {
+    const vista = req.query.vista === 'hora' ? 'hora' : 'ciudad';
+    const cacheKey = 'mapa-calor-novonet:' + JSON.stringify(req.query);
+    const cached = getDashboardCache(cacheKey);
+    if (cached) return res.json(cached);
+    try {
+        const hoy   = getFechaEcuador();
+        const desde = req.query.fechaDesde || hoy;
+        const hasta = req.query.fechaHasta || hoy;
+        if (!FECHA_ISO.test(desde) || !FECHA_ISO.test(hasta)) {
+            return res.status(400).json({ success: false, error: 'Fechas inválidas' });
+        }
+        const values  = [desde, hasta];
+        const filters = filtrosReporte180Novonet(req.query, values);
+
+        const FECHA_JOT = `public.parse_fecha_flex(mb.j_fecha_registro_sistema::text)`;
+        const TXT = `mb.j_fecha_registro_sistema::text`;
+        // Hora en 0–23 a partir del texto; NULL si el texto no trae hora.
+        const HORA = `(CASE
+            WHEN substring(${TXT} from '(\\d{1,2}):\\d{2}') IS NULL THEN NULL
+            WHEN ${TXT} ~* 'p\\.?\\s*m' AND substring(${TXT} from '(\\d{1,2}):\\d{2}')::int < 12
+                THEN substring(${TXT} from '(\\d{1,2}):\\d{2}')::int + 12
+            WHEN ${TXT} ~* 'a\\.?\\s*m' AND substring(${TXT} from '(\\d{1,2}):\\d{2}')::int = 12 THEN 0
+            ELSE substring(${TXT} from '(\\d{1,2}):\\d{2}')::int
+        END)`;
+
+        const exprFila = vista === 'ciudad' ? sqlCiudadNormalizada('mb.j_ciudad') : `EXTRACT(ISODOW FROM ${FECHA_JOT})::int::text`;
+        const exprCol  = vista === 'ciudad' ? `TO_CHAR(${FECHA_JOT}, 'YYYY-MM-DD')` : `${HORA}::text`;
+
+        const { rows } = await pool.query(`
+            SELECT ${exprFila} AS fila,
+                   ${exprCol}  AS col,
+                   COUNT(*)::int AS ingresos,
+                   COUNT(*) FILTER (WHERE ${ACTIVACION_CON_PLAN})::int AS activas
+            FROM public.vw_mestra_novonet_live mb
+            WHERE ${FECHA_JOT} BETWEEN $1::date AND $2::date
+            ${filters}
+            GROUP BY 1, 2
+        `, values);
+
+        let payload;
+        if (vista === 'hora') {
+            const conHora = rows.filter(r => r.col !== null && Number(r.col) >= 0 && Number(r.col) <= 23);
+            const sinHora = rows.filter(r => !conHora.includes(r)).reduce((a, r) => a + r.ingresos, 0);
+            payload = { ...armarMapaCalor({ rows: conHora, vista, desde, hasta }), sinHora: conHora.length === 0, registrosSinHora: sinHora };
+        } else {
+            payload = armarMapaCalor({ rows, vista, desde, hasta });
+        }
+        setDashboardCache(cacheKey, payload);
+        res.json(payload);
+    } catch (error) {
+        console.error('[MAPA-CALOR-NOVONET] Error:', error);
         res.status(500).json({ success: false, error: (process.env.NODE_ENV === 'production' ? 'Error interno del servidor' : error.message) });
     }
 };
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CONSULTA Y DESCARGA — vista_analisis_novonet
@@ -2279,6 +2396,7 @@ module.exports = {
     getIndicadoresDashboard,
     getMonitoreoDiario,
     getReporte180,
+    getMapaCalorNovonet,
     getConsultaDescargaNovonet,
     getActivacionesPorDia,
     forceRefreshNovonet,

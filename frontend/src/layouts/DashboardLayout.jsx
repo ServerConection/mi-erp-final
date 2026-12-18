@@ -12,7 +12,7 @@ import {
   IdCard, Stethoscope, Receipt, Brain, Handshake, Activity, LifeBuoy, ShoppingCart,
   Monitor, Bell, SearchCheck, Search, Shuffle, Tv, Smartphone, Package, Megaphone,
   BookOpen, FileSpreadsheet, Folder, Briefcase, CreditCard, MessageCircle, Home,
-  Target, Headset, PhoneCall, AlarmClock, Sparkles,
+  Target, Headset, PhoneCall, AlarmClock, Sparkles, PhoneOff,
 } from "lucide-react";
 
 const API = import.meta.env.VITE_API_URL;
@@ -394,7 +394,7 @@ const ICONOS_MENU = Object.fromEntries(Object.entries({
   '🧾': Receipt, '🩺': Stethoscope, '🎯': Target, '📘': BookOpen, '🔔': Bell,
   '🤖': Bot, '📱': Smartphone, '💬': MessageCircle, '📣': Megaphone, '🪪': IdCard,
   '🎧': Headset, '📗': FileSpreadsheet, '🛟': LifeBuoy, '📁': Folder, '🧠': Brain,
-  '✨': Sparkles,
+  '✨': Sparkles, '🚫': PhoneOff,
 }).map(([emoji, Icono]) => [normalizarEmoji(emoji), Icono]));
 
 // Dibuja el icono del menú en blanco. Si un emoji nuevo no está en la tabla,
@@ -564,6 +564,8 @@ const ALL_MENU_ITEMS = [
   { name: "WaBot Masivos",  path: null, icon: "🤖", isGroup: true, groupId: "wabot",
     accessCheck: (p) => p !== 'CONSULTOR' },
   { name: "Mi Tablero WaBot", path: "/whatsapp/mi-tablero", icon: "📊", isChild: true, group: "wabot", accessCheck: (p) => p !== 'CONSULTOR' },
+  // Números bloqueados por WhatsApp (403), por asesor. Misma regla de acceso que WaBot (2026-12-18).
+  { name: "Números Bloqueados", path: "/whatsapp/numeros-bloqueados", icon: "🚫", isChild: true, group: "wabot", accessCheck: (p) => p !== 'CONSULTOR' },
   { name: "Líneas",      path: "/whatsapp/lineas",    icon: "📱", isChild: true, group: "wabot", accessCheck: (p) => p !== 'CONSULTOR' },
   { name: "Inbox",       path: "/whatsapp/inbox",     icon: "💬", isChild: true, group: "wabot", accessCheck: (p) => p !== 'CONSULTOR' },
   { name: "Campañas",    path: "/whatsapp/campanas",  icon: "📣", isChild: true, group: "wabot", accessCheck: (p) => p !== 'CONSULTOR' },

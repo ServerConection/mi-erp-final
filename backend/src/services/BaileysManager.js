@@ -23,6 +23,7 @@ const {
 } = require('./proxyPool.service')
 const { useDbAuthState, migrarDesdeDisco, borrarSesion } = require('./baileysAuthPg.service')
 const lineLock = require('./lineLock.service')
+const { registrarBloqueo } = require('./waBloqueos.service')
 const { isAdminOnlyNumber, isPrivateOwner } = require('./waPrivacy')
 
 // WABOT-BITRIX / Opción B — dónde vive el estado de sesión de Baileys.
@@ -801,6 +802,9 @@ class BaileysManager {
           // WhatsApp); un logged_out puede ser alguien cerrando sesión desde
           // el celular, y ahí la IP no tiene la culpa.
           if (statusCode === 403) {
+            // Módulo Números Bloqueados: deja constancia del bloqueo (número,
+            // asesor, empresa y hora). No lanza error si falla (2026-12-18).
+            await registrarBloqueo(lineId, 403)
             try {
               const { rows } = await query('SELECT proxy_enabled, proxy_config FROM lines WHERE id = $1', [lineId])
               const cfg = rows[0]?.proxy_config || {}

@@ -25,6 +25,7 @@ const atcConfigCtrl = require('../controllers/wa_atc_config.controller');
 const usoCtrl       = require('../controllers/wa_uso.controller');
 const chatOpensCtrl = require('../controllers/wa_chat_opens.controller');
 const tableroCtrl   = require('../controllers/wa_tablero.controller');
+const bloqueosCtrl  = require('../controllers/wa_bloqueos.controller');
 
 // Upload de archivos multimedia
 const uploadsDir = process.env.WA_UPLOADS_DIR || path.join(__dirname, '../../wa_uploads');
@@ -48,6 +49,10 @@ router.get ('/chat-opens/detail', chatOpensCtrl.detalle);
 
 // Mi Tablero WaBot: mensajes de chat por asesor y por hora.
 router.get ('/tablero',     tableroCtrl.tablero);
+
+// Números Bloqueados: líneas que WhatsApp bloqueó (403), por asesor y por hora.
+router.get ('/bloqueos',            bloqueosCtrl.resumen);
+router.get ('/bloqueos/asesor/:id', bloqueosCtrl.detalleAsesor);
 
 // ── LÍNEAS ────────────────────────────────────────────────────
 // OJO: /lines/dashboard va ANTES de /lines/:id, si no Express lo captura como id

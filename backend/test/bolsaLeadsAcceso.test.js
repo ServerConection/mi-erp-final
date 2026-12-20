@@ -34,3 +34,18 @@ test('dcruz: gestionables e indicadores de NOVONET y VELSA, y Bolsa Leads como g
     for (const m of o(empresa, 'GERENCIA')) assert.ok(p.includes(m));
   }
 });
+
+test('jasimbana (analista): gestionables y Bolsa Leads; dcruz y jasimbana ven WABOT de NOVONET y VELSA', () => {
+  const { puedeAccederGestionables, puedeAccederBolsaLeads } = require('../src/shared/accesoGestionables');
+  const { empresasVisiblesWabot, empresasLineasWabot } = require('../src/shared/waAccesoEmpresa');
+  const j = { usuario: 'jasimbana', perfil: 'ANALISTA', empresa: 'NOVONET' };
+  assert.equal(puedeAccederGestionables(j, 'VELSA'), true);
+  assert.equal(puedeAccederGestionables(j, 'NOVONET'), true);
+  assert.equal(puedeAccederBolsaLeads(j), true);
+  assert.equal(puedeAccederBolsaLeads({ usuario: 'otro', perfil: 'ANALISTA' }), false);
+  for (const u of [j, { usuario: 'dcruz', perfil: 'GERENCIA', empresa: 'VELSA' }]) {
+    assert.deepEqual(empresasVisiblesWabot(u).sort(), ['NOVONET', 'VELSA']);
+    assert.deepEqual(empresasLineasWabot(u).sort(), ['NOVONET', 'VELSA']);
+  }
+  assert.deepEqual(empresasVisiblesWabot({ usuario: 'otro', perfil: 'GERENCIA', empresa: 'VELSA' }), ['VELSA']);
+});

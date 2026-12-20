@@ -1,4 +1,5 @@
 const normalizar = valor => String(valor || '').trim().toUpperCase();
+const { isAuditor, AUDITOR_EMPRESAS } = require('../services/waPrivacy');
 
 const PERFILES_MANDO_WABOT = new Set(['SUPERVISOR', 'GERENCIA', 'GERENTE', 'ANALISTA', 'ATC', 'CAPACITACION_DE']);
 
@@ -35,13 +36,17 @@ function esSupervisorUnificado(usuario) {
 // Lista de empresas que el usuario puede ver en WABOT (la suya + extras).
 function empresasVisiblesWabot(usuario) {
   const propias = esSupervisorUnificado(usuario) ? EMPRESAS_UNIFICADAS : [empresaVisibleWabot(usuario)];
-  return [...new Set([...propias, ...empresasExtra(usuario)].filter(Boolean))];
+  const auditor = isAuditor(usuario?.usuario) ? AUDITOR_EMPRESAS : [];
+  return [...new Set([...propias, ...auditor, ...empresasExtra(usuario)].filter(Boolean))];
 }
 
 // Empresas de las LINEAS (pantalla Lineas): antes solo la propia, sin extras.
 // Se mantiene asi para todos salvo el supervisor unificado.
 function empresasLineasWabot(usuario) {
-  return esSupervisorUnificado(usuario) ? [...EMPRESAS_UNIFICADAS] : [empresaVisibleWabot(usuario)];
+  if (esSupervisorUnificado(usuario)) return [...EMPRESAS_UNIFICADAS];
+  // Auditores multiempresa (waPrivacy): tambien ven las lineas de NOVONET y VELSA.
+  const auditor = isAuditor(usuario?.usuario) ? AUDITOR_EMPRESAS : [];
+  return [...new Set([empresaVisibleWabot(usuario), ...auditor].filter(Boolean))];
 }
 
 module.exports = { esMandoWabot, empresaVisibleWabot, empresasVisiblesWabot, empresasLineasWabot, esSupervisorUnificado, EMPRESAS_UNIFICADAS };

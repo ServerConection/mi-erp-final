@@ -18,7 +18,7 @@ function empresaGestionables(valor) {
   return null;
 }
 
-const USUARIOS_GESTIONABLES = new Set(['ARODRIGUEZ', 'DCRUZ']);
+const USUARIOS_GESTIONABLES = new Set(['ARODRIGUEZ', 'DCRUZ', 'JASIMBANA']);
 
 function puedeAccederGestionables(usuario, empresaObjetivo) {
   const perfilOriginal = normalizar(usuario?.perfil || usuario?.rol);
@@ -47,7 +47,7 @@ function puedeAccederGestionables(usuario, empresaObjetivo) {
 // Bolsa Leads: ADMINISTRADOR y GERENCIA, mas usuarios puntuales con acceso
 // completo (ver y configurar). OJO: la misma lista esta en el frontend
 // (frontend/src/utils/accesoGestionables.js).
-const USUARIOS_BOLSA_LEADS = new Set(['ARODRIGUEZ']);
+const USUARIOS_BOLSA_LEADS = new Set(['ARODRIGUEZ', 'JASIMBANA']);
 function puedeAccederBolsaLeads(usuario) {
   if (USUARIOS_BOLSA_LEADS.has(normalizar(usuario?.usuario || usuario?.username))) return true;
   return ['ADMINISTRADOR', 'GERENCIA'].includes(perfilGestionables(usuario?.perfil || usuario?.rol));

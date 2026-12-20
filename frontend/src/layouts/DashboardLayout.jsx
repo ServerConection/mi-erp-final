@@ -366,7 +366,7 @@ const RUTAS_CAPACITACION_DE = new Set([
   '/whatsapp/lineas', '/whatsapp/inbox', '/whatsapp/campanas',
   '/whatsapp/chatbots', '/whatsapp/contactos', '/whatsapp/presentacion',
 ]);
-const rutaPermitidaPerfilRestringido = (perfil, ruta) => {
+const rutaPermitidaPerfilRestringido = (perfil, ruta, usuario) => {
   // CONTABILIDAD conserva Soporte, pero no puede ver ni abrir Carpeta Compartida.
   if (perfil === 'CONTABILIDAD') return RUTAS_CONTABILIDAD.has(ruta) || ruta === RUTA_SOPORTE;
   if (perfil === 'CAPACITACION_DE') return RUTAS_CAPACITACION_DE.has(ruta);
@@ -374,7 +374,7 @@ const rutaPermitidaPerfilRestringido = (perfil, ruta) => {
   if (ruta === RUTA_SOPORTE) return true;
   if (ruta === RUTA_CARPETA_COMPARTIDA) return true;
   if (!PERFILES_MENU_RESTRINGIDO.has(perfil)) return true;
-  if (perfil === 'ANALISTA') return rutaPermitidaAnalista(ruta);
+  if (perfil === 'ANALISTA') return rutaPermitidaAnalista(ruta, usuario);
   return perfil === 'ATC' && rutaPermitidaAtc(ruta);
 };
 
@@ -737,7 +737,7 @@ export default function DashboardLayout() {
     // ATC trabaja exclusivamente en Indicadores y Backoffice; ANALISTA,
     // exclusivamente en Indicadores. Esto también bloquea URLs escritas a mano.
     const accesoEspecialBitrix = location.pathname === '/bitrix-live' && esJasimbana(user?.usuario || user?.username);
-    if (!accesoEspecialBitrix && !rutaPermitidaPerfilRestringido(p, location.pathname)) {
+    if (!accesoEspecialBitrix && !rutaPermitidaPerfilRestringido(p, location.pathname, user?.usuario || user?.username)) {
       navigate(p === 'CONTABILIDAD' ? '/' : '/indicadores', { replace: true });
       return;
     }
@@ -834,7 +834,7 @@ export default function DashboardLayout() {
     if (item.path === RUTA_CARPETA_COMPARTIDA) return true;
     if (item.group === 'administracion' && !puedeVerMenuAdministracion(perfil)) return false;
     if (PERFILES_MENU_RESTRINGIDO.has(perfil)) {
-      if (perfil === 'ANALISTA') return !!item.path && rutaPermitidaAnalista(item.path);
+      if (perfil === 'ANALISTA') return !!item.path && rutaPermitidaAnalista(item.path, user?.usuario || user?.username);
       if (perfil === 'ATC') return !!item.path && rutaPermitidaAtc(item.path);
       // Para estos perfiles la lista es cerrada y no depende de permisos
       // individuales: deben ver todas las opciones del grupo Indicadores.

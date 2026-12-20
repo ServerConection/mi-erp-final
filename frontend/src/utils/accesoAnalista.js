@@ -15,7 +15,13 @@ export const RUTAS_ANALISTA = new Set([
   '/comisiones',
 ]);
 
-export const rutaPermitidaAnalista = (ruta) => RUTAS_ANALISTA.has(ruta);
+// Rutas extra para analistas puntuales (mismos permisos que arodriguez).
+const RUTAS_EXTRA_ANALISTA = {
+  JASIMBANA: new Set(['/gestionables-velsa', '/bolsa-leads', '/bolsa-leads/costos', '/bolsa-leads/analisis']),
+};
+
+export const rutaPermitidaAnalista = (ruta, usuario) =>
+  RUTAS_ANALISTA.has(ruta) || !!RUTAS_EXTRA_ANALISTA[String(usuario || '').trim().toUpperCase()]?.has(ruta);
 
 export const rutaPermitidaAtc = (ruta) =>
   ruta === '/' ||

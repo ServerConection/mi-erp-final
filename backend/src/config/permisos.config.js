@@ -222,6 +222,7 @@ const PERMISOS_POR_EMPRESA_PERFIL = {
 // Modulos extra para usuarios puntuales, sumados a los de su perfil y empresa.
 const MODULOS_EXTRA_POR_USUARIO = {
   ARODRIGUEZ: [MODULOS.INDICADORES, MODULOS.INDICADORES_VELSA],
+  DCRUZ: [MODULOS.INDICADORES, MODULOS.INDICADORES_VELSA],
 };
 
 function obtenerPermisosUsuario(empresa, perfil, usuario) {

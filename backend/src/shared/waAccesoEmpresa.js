@@ -25,9 +25,23 @@ function empresasExtra(usuario) {
   return [];
 }
 
-// Lista de empresas que el usuario puede ver en WABOT (la suya + extras).
-function empresasVisiblesWabot(usuario) {
-  return [...new Set([empresaVisibleWabot(usuario), ...empresasExtra(usuario)].filter(Boolean))];
+// Dic 2026: las empresas se unificaron. Los SUPERVISORES de estas empresas ven en
+// WABOT las lineas y chats de todas. Los demas perfiles siguen con la suya.
+const EMPRESAS_UNIFICADAS = ['NOVONET', 'VELSA', 'SEMILLERO'];
+function esSupervisorUnificado(usuario) {
+  return normalizar(usuario?.perfil) === 'SUPERVISOR' && EMPRESAS_UNIFICADAS.includes(normalizar(usuario?.empresa));
 }
 
-module.exports = { esMandoWabot, empresaVisibleWabot, empresasVisiblesWabot };
+// Lista de empresas que el usuario puede ver en WABOT (la suya + extras).
+function empresasVisiblesWabot(usuario) {
+  const propias = esSupervisorUnificado(usuario) ? EMPRESAS_UNIFICADAS : [empresaVisibleWabot(usuario)];
+  return [...new Set([...propias, ...empresasExtra(usuario)].filter(Boolean))];
+}
+
+// Empresas de las LINEAS (pantalla Lineas): antes solo la propia, sin extras.
+// Se mantiene asi para todos salvo el supervisor unificado.
+function empresasLineasWabot(usuario) {
+  return esSupervisorUnificado(usuario) ? [...EMPRESAS_UNIFICADAS] : [empresaVisibleWabot(usuario)];
+}
+
+module.exports = { esMandoWabot, empresaVisibleWabot, empresasVisiblesWabot, empresasLineasWabot, esSupervisorUnificado, EMPRESAS_UNIFICADAS };

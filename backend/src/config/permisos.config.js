@@ -260,6 +260,14 @@ function obtenerPermisosUsuario(empresa, perfil) {
     return [...MODULOS_CAPACITACION_DE];
   }
 
+  // Dic 2026 (empresas unificadas): el SUPERVISOR de NOVONET, VELSA o SEMILLERO
+  // ve Vista Asesor de NOVONET y de VELSA. El resto de sus modulos no cambia.
+  if (perfilNorm === 'SUPERVISOR' && ['NOVONET', 'VELSA', 'SEMILLERO'].includes(empresaNorm)) {
+    const propios = PERMISOS_POR_EMPRESA_PERFIL[empresaNorm]?.SUPERVISOR
+      || PERMISOS_POR_EMPRESA_PERFIL[empresaNorm]?.USUARIO || [];
+    return [...new Set([...propios, MODULOS.VISTA_ASESOR, MODULOS.VISTA_ASESOR_VELSA])];
+  }
+
   if (!PERMISOS_POR_EMPRESA_PERFIL[empresaNorm]) {
     console.warn(`⚠️ Empresa no configurada: ${empresaNorm}`);
     return [];

@@ -57,7 +57,9 @@ export function puedeAccederGestionables(empresaObjetivo) {
   }
 }
 
-// Bolsa Leads (reparte la pauta entre empresas): ADMINISTRADOR y GERENCIA.
+// Bolsa Leads (reparte la pauta entre empresas): ADMINISTRADOR, GERENCIA y
+// usuarios puntuales. OJO: la misma lista esta en backend/src/shared/accesoGestionables.js.
+const USUARIOS_BOLSA_LEADS = new Set(['ARODRIGUEZ']);
 export function puedeAccederBolsaLeads() {
   try {
     const token = localStorage.getItem('token');
@@ -66,6 +68,7 @@ export function puedeAccederBolsaLeads() {
     let storedUser = {};
     try { storedUser = JSON.parse(localStorage.getItem('userProfile') || localStorage.getItem('user') || '{}'); } catch { /* el backend valida */ }
     const u = { ...storedUser, ...tokenUser };
+    if (USUARIOS_BOLSA_LEADS.has(normalizar(u.usuario || u.username))) return true;
     return ['ADMINISTRADOR', 'GERENCIA'].includes(perfilGestionables(u.perfil || u.rol));
   } catch {
     return false;

@@ -102,7 +102,7 @@ router.post('/login', async (req, res) => {
     const empresa = user.empresa?.toUpperCase() || '';
 
     // Obtener permisos basado en empresa + perfil
-    const permisos = obtenerPermisosUsuario(empresa, perfil);
+    const permisos = obtenerPermisosUsuario(empresa, perfil, user.usuario);
 
     const urlReporte = USUARIOS_ESPECIALES.has(user.usuario)
       ? URL_REPORTES.especiales
@@ -194,7 +194,7 @@ router.post('/bitrix-exchange', async (req, res) => {
 
     const perfil = user.perfil?.toUpperCase() || '';
     const empresa = user.empresa?.toUpperCase() || '';
-    const permisos = obtenerPermisosUsuario(empresa, perfil);
+    const permisos = obtenerPermisosUsuario(empresa, perfil, user.usuario);
     const urlReporte = USUARIOS_ESPECIALES.has(user.usuario)
       ? URL_REPORTES.especiales
       : (URL_REPORTES[perfil] || '');
@@ -237,7 +237,7 @@ router.post('/bitrix-exchange', async (req, res) => {
 router.get('/permisos', verificarToken, async (req, res) => {
   try {
     const { empresa, perfil } = req.user;
-    const permisos = obtenerPermisosUsuario(empresa, perfil);
+    const permisos = obtenerPermisosUsuario(empresa, perfil, req.user.usuario);
 
     return res.json({
       success: true,

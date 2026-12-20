@@ -20,3 +20,17 @@ test('Gestionables: arodriguez accede a NOVONET y VELSA, no a SEMILLERO', () => 
   assert.equal(puedeAccederGestionables({ usuario: 'otro', perfil: 'USUARIO', empresa: 'NOVONET' }, 'NOVONET'), false);
   assert.equal(puedeAccederGestionables({ usuario: 'otro', perfil: 'SUPERVISOR', empresa: 'VELSA' }, 'NOVONET'), false);
 });
+
+test('dcruz: gestionables e indicadores de NOVONET y VELSA, y Bolsa Leads como gerente', () => {
+  const { puedeAccederGestionables, puedeAccederBolsaLeads } = require('../src/shared/accesoGestionables');
+  const { obtenerPermisosUsuario: o, MODULOS: M } = require('../src/config/permisos.config');
+  for (const empresa of ['NOVONET', 'VELSA']) {
+    const d = { usuario: 'dcruz', perfil: 'GERENCIA', empresa };
+    assert.equal(puedeAccederGestionables(d, 'NOVONET'), true);
+    assert.equal(puedeAccederGestionables(d, 'VELSA'), true);
+    assert.equal(puedeAccederBolsaLeads(d), true);
+    const p = o(empresa, 'GERENCIA', 'dcruz');
+    assert.ok(p.includes(M.INDICADORES) && p.includes(M.INDICADORES_VELSA));
+    for (const m of o(empresa, 'GERENCIA')) assert.ok(p.includes(m));
+  }
+});

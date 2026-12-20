@@ -18,7 +18,7 @@ function empresaGestionables(valor) {
   return null;
 }
 
-const USUARIOS_GESTIONABLES = new Set(['ARODRIGUEZ']);
+const USUARIOS_GESTIONABLES = new Set(['ARODRIGUEZ', 'DCRUZ']);
 
 function puedeAccederGestionables(usuario, empresaObjetivo) {
   const perfilOriginal = normalizar(usuario?.perfil || usuario?.rol);

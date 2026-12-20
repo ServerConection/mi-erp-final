@@ -18,6 +18,8 @@ function empresaGestionables(valor) {
   return null;
 }
 
+const USUARIOS_GESTIONABLES = new Set(['ARODRIGUEZ']);
+
 function puedeAccederGestionables(usuario, empresaObjetivo) {
   const perfilOriginal = normalizar(usuario?.perfil || usuario?.rol);
   const perfil = perfilGestionables(usuario?.perfil || usuario?.rol);
@@ -28,6 +30,9 @@ function puedeAccederGestionables(usuario, empresaObjetivo) {
   // reparto que le corresponde, sin depender de su perfil o empresa en BD.
   if (usuarioNormalizado === 'TVNOVO') return objetivo === 'NOVONET';
   if (usuarioNormalizado === 'TVVELSA') return objetivo === 'VELSA';
+  // Usuarios puntuales con acceso completo (ver y editar) a NOVONET y VELSA.
+  // OJO: la misma lista esta en el otro archivo accesoGestionables (front/back).
+  if (USUARIOS_GESTIONABLES.has(usuarioNormalizado)) return objetivo === 'NOVONET' || objetivo === 'VELSA';
 
   // El administrador es corporativo y puede operar NOVONET y VELSA. Para
   // supervisión y gerencia se mantiene el aislamiento por empresa.

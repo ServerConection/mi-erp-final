@@ -14,3 +14,13 @@ test('variantes de gerente y gerencia reciben el permiso de Redes', () => {
     );
   }
 });
+
+test('arodriguez suma Indicadores de NOVONET y VELSA sin perder sus módulos', () => {
+  const { obtenerPermisosUsuario: o, MODULOS: M } = require('../src/config/permisos.config');
+  const base = o('NOVONET', 'USUARIO');
+  const p = o('NOVONET', 'USUARIO', 'arodriguez');
+  for (const m of base) assert.ok(p.includes(m));
+  assert.ok(p.includes(M.INDICADORES) && p.includes(M.INDICADORES_VELSA));
+  assert.deepEqual(o('NOVONET', 'USUARIO', 'otro'), base);
+  assert.deepEqual(o('NOVONET', 'USUARIO'), base);
+});

@@ -219,7 +219,18 @@ const PERMISOS_POR_EMPRESA_PERFIL = {
   },
 };
 
-function obtenerPermisosUsuario(empresa, perfil) {
+// Modulos extra para usuarios puntuales, sumados a los de su perfil y empresa.
+const MODULOS_EXTRA_POR_USUARIO = {
+  ARODRIGUEZ: [MODULOS.INDICADORES, MODULOS.INDICADORES_VELSA],
+};
+
+function obtenerPermisosUsuario(empresa, perfil, usuario) {
+  const base = permisosPorPerfil(empresa, perfil);
+  const extra = MODULOS_EXTRA_POR_USUARIO[String(usuario || '').trim().toUpperCase()];
+  return extra ? [...new Set([...base, ...extra])] : base;
+}
+
+function permisosPorPerfil(empresa, perfil) {
   const empresaNorm = empresa?.toUpperCase();
   const perfilRecibido = String(perfil || '').trim().toUpperCase();
   // Las cuentas históricas usan GERENCIA, GERENTE y cargos derivados como
@@ -281,8 +292,8 @@ function obtenerPermisosUsuario(empresa, perfil) {
   return PERMISOS_POR_EMPRESA_PERFIL[empresaNorm][perfilNorm];
 }
 
-function puedeAccederAlModulo(empresa, perfil, modulo) {
-  return obtenerPermisosUsuario(empresa, perfil).includes(modulo);
+function puedeAccederAlModulo(empresa, perfil, modulo, usuario) {
+  return obtenerPermisosUsuario(empresa, perfil, usuario).includes(modulo);
 }
 
 module.exports = {

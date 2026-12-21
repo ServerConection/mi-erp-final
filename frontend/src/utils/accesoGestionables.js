@@ -20,6 +20,8 @@ export function empresaGestionables(valor) {
   return null;
 }
 
+const USUARIOS_GESTIONABLES = new Set(['ARODRIGUEZ', 'DCRUZ', 'JASIMBANA']);
+
 export function tieneAccesoGestionables(usuario, empresaObjetivo) {
   const perfilOriginal = normalizar(usuario?.perfil || usuario?.rol);
   const perfil = perfilGestionables(usuario?.perfil || usuario?.rol);
@@ -30,6 +32,9 @@ export function tieneAccesoGestionables(usuario, empresaObjetivo) {
   // correspondiente, aunque su perfil general no sea de supervisión.
   if (usuarioNormalizado === 'TVNOVO') return objetivo === 'NOVONET';
   if (usuarioNormalizado === 'TVVELSA') return objetivo === 'VELSA';
+  // Usuarios puntuales con acceso completo (ver y editar) a NOVONET y VELSA.
+  // OJO: la misma lista esta en el otro archivo accesoGestionables (front/back).
+  if (USUARIOS_GESTIONABLES.has(usuarioNormalizado)) return objetivo === 'NOVONET' || objetivo === 'VELSA';
 
   // El administrador corporativo puede operar ambos repartos, sin depender de
   // la empresa guardada en su perfil. Los demás perfiles siguen limitados a su
@@ -57,7 +62,9 @@ export function puedeAccederGestionables(empresaObjetivo) {
   }
 }
 
-// Bolsa Leads (reparte la pauta entre empresas): ADMINISTRADOR y GERENCIA.
+// Bolsa Leads (reparte la pauta entre empresas): ADMINISTRADOR, GERENCIA y
+// usuarios puntuales. OJO: la misma lista esta en backend/src/shared/accesoGestionables.js.
+const USUARIOS_BOLSA_LEADS = new Set(['ARODRIGUEZ', 'JASIMBANA']);
 export function puedeAccederBolsaLeads() {
   try {
     const token = localStorage.getItem('token');
@@ -66,6 +73,7 @@ export function puedeAccederBolsaLeads() {
     let storedUser = {};
     try { storedUser = JSON.parse(localStorage.getItem('userProfile') || localStorage.getItem('user') || '{}'); } catch { /* el backend valida */ }
     const u = { ...storedUser, ...tokenUser };
+    if (USUARIOS_BOLSA_LEADS.has(normalizar(u.usuario || u.username))) return true;
     return ['ADMINISTRADOR', 'GERENCIA'].includes(perfilGestionables(u.perfil || u.rol));
   } catch {
     return false;

@@ -9,7 +9,7 @@
 
 const XLSX = require('xlsx');
 const pool = require('../config/db');
-const { enviarResultadoEvaluacion, plantillaCertificado } = require('../services/evaluacionesCorreo.service');
+const { enviarResultadoEvaluacion, plantillaCertificado, codigoCertificado } = require('../services/evaluacionesCorreo.service');
 const { esAdministradorEvaluaciones, puedeVerTodasEvaluaciones } = require('../middleware/evaluacionesAcceso');
 
 const nombreCompleto = (r) =>
@@ -31,6 +31,8 @@ function asegurarAsignaciones() {
     );
     CREATE INDEX IF NOT EXISTS idx_eva_evaluacion_usuarios_usuario
       ON public.eva_evaluacion_usuarios (usuario_id, evaluacion_id);
+    -- Área que da la evaluación (sale en el certificado). 2026-12-17
+    ALTER TABLE public.eva_evaluaciones ADD COLUMN IF NOT EXISTS area_responsable VARCHAR(120);
   `).catch((error) => { asignacionesReady = null; throw error; });
   return asignacionesReady;
 }
@@ -108,9 +110,13 @@ exports.crear = async (req, res) => {
   let client;
   try {
     const { titulo, moduloTema, empresa, notaMinima, tiempoLimiteMin, usuarioIds } = req.body;
+    const areaResponsable = String(req.body.areaResponsable || '').trim().replace(/\s+/g, ' ');
 
     if (!titulo || String(titulo).trim().length < 3) {
       return res.status(400).json({ success: false, error: 'El título debe tener al menos 3 caracteres' });
+    }
+    if (areaResponsable.length < 3 || areaResponsable.length > 120) {
+      return res.status(400).json({ success: false, error: 'Indica el área responsable de la evaluación (3 a 120 caracteres)' });
     }
     const nota = parseInt(notaMinima, 10);
     if (!Number.isInteger(nota) || nota < 1 || nota > 100) {
@@ -162,9 +168,9 @@ exports.crear = async (req, res) => {
     }
 
     const { rows } = await client.query(
-      `INSERT INTO eva_evaluaciones (titulo, modulo_tema, empresa, nota_minima, tiempo_limite_min, preguntas, creado_por)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
-       RETURNING id, titulo, modulo_tema, empresa, nota_minima, tiempo_limite_min, activa, created_at`,
+      `INSERT INTO eva_evaluaciones (titulo, modulo_tema, empresa, nota_minima, tiempo_limite_min, preguntas, creado_por, area_responsable)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
+       RETURNING id, titulo, modulo_tema, empresa, nota_minima, tiempo_limite_min, activa, created_at, area_responsable`,
       [
         String(titulo).trim(),
         moduloTema ? String(moduloTema).trim() : null,
@@ -173,6 +179,7 @@ exports.crear = async (req, res) => {
         tiempoLimite,
         JSON.stringify(preguntas),
         req.user.id,
+        areaResponsable,
       ]
     );
     await client.query(
@@ -188,6 +195,24 @@ exports.crear = async (req, res) => {
     res.status(500).json({ success: false, error: 'No se pudo crear la evaluación' });
   } finally {
     client?.release();
+  }
+};
+
+/** GET /api/evaluaciones/areas — áreas ya usadas, para sugerirlas al crear. */
+exports.areas = async (_req, res) => {
+  try {
+    await asegurarAsignaciones();
+    const { rows } = await pool.query(
+      `SELECT MIN(BTRIM(area_responsable)) AS area
+         FROM eva_evaluaciones
+        WHERE NULLIF(BTRIM(area_responsable), '') IS NOT NULL
+        GROUP BY UPPER(BTRIM(area_responsable))
+        ORDER BY 1`
+    );
+    res.json({ success: true, data: rows.map(r => r.area) });
+  } catch (error) {
+    console.error('[evaluaciones.areas]', error);
+    res.status(500).json({ success: false, error: 'No se pudieron cargar las áreas' });
   }
 };
 
@@ -234,8 +259,10 @@ exports.listar = async (req, res) => {
   try {
     const esAdmin = esAdministradorEvaluaciones(req.user);
     const puedeVerTodas = puedeVerTodasEvaluaciones(req.user);
+    await asegurarAsignaciones();
     const { rows } = await pool.query(
       `SELECT e.id, e.titulo, e.modulo_tema, e.empresa, e.nota_minima, e.tiempo_limite_min, e.activa, e.created_at, e.creado_por,
+              e.area_responsable,
               jsonb_array_length(e.preguntas) AS total_preguntas,
               u.usuario, u.nombres, u.apellidos,
               (SELECT COUNT(*) FROM eva_intentos i WHERE i.evaluacion_id = e.id) AS total_intentos,
@@ -254,6 +281,7 @@ exports.listar = async (req, res) => {
       esAdministrador: esAdmin,
       data: rows.map(r => ({
         id: r.id, titulo: r.titulo, moduloTema: r.modulo_tema, empresa: r.empresa,
+        areaResponsable: r.area_responsable || null,
         notaMinima: r.nota_minima, tiempoLimiteMin: r.tiempo_limite_min, activa: r.activa, createdAt: r.created_at,
         totalPreguntas: Number(r.total_preguntas),
         totalIntentos: Number(r.total_intentos),
@@ -454,6 +482,8 @@ exports.responder = async (req, res) => {
       moduloTema: req.evaluacion.modulo_tema,
       nota, notaMinima: req.evaluacion.nota_minima,
       aprobado, fecha: intento.created_at, empresa: req.user.empresa,
+      areaResponsable: req.evaluacion.area_responsable,
+      codigo: codigoCertificado(intento.id, intento.created_at),
     });
 
     if (resultadoCorreo.ok) {
@@ -597,7 +627,7 @@ exports.certificadoUsuario = async (req, res) => {
       return res.status(400).json({ success: false, error: 'Usuario inválido' });
     }
     const { rows } = await pool.query(
-      `SELECT i.nota, i.aprobado, i.created_at,
+      `SELECT i.id, i.nota, i.aprobado, i.created_at,
               u.usuario, u.nombres, u.apellidos, u.empresa
          FROM eva_intentos i
          JOIN usuarios u ON u.id = i.usuario_id
@@ -617,6 +647,8 @@ exports.certificadoUsuario = async (req, res) => {
       nota: intento.nota,
       fecha: intento.created_at,
       empresa: intento.empresa,
+      areaResponsable: req.evaluacion.area_responsable,
+      codigo: codigoCertificado(intento.id, intento.created_at),
     });
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Content-Disposition', 'inline');

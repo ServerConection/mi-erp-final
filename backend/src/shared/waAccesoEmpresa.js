@@ -1,4 +1,5 @@
 const normalizar = valor => String(valor || '').trim().toUpperCase();
+const { isAuditor, AUDITOR_EMPRESAS } = require('../services/waPrivacy');
 
 const PERFILES_MANDO_WABOT = new Set(['SUPERVISOR', 'GERENCIA', 'GERENTE', 'ANALISTA', 'ATC', 'CAPACITACION_DE']);
 
@@ -25,9 +26,27 @@ function empresasExtra(usuario) {
   return [];
 }
 
-// Lista de empresas que el usuario puede ver en WABOT (la suya + extras).
-function empresasVisiblesWabot(usuario) {
-  return [...new Set([empresaVisibleWabot(usuario), ...empresasExtra(usuario)].filter(Boolean))];
+// Dic 2026: las empresas se unificaron. Los SUPERVISORES de estas empresas ven en
+// WABOT las lineas y chats de todas. Los demas perfiles siguen con la suya.
+const EMPRESAS_UNIFICADAS = ['NOVONET', 'VELSA', 'SEMILLERO'];
+function esSupervisorUnificado(usuario) {
+  return normalizar(usuario?.perfil) === 'SUPERVISOR' && EMPRESAS_UNIFICADAS.includes(normalizar(usuario?.empresa));
 }
 
-module.exports = { esMandoWabot, empresaVisibleWabot, empresasVisiblesWabot };
+// Lista de empresas que el usuario puede ver en WABOT (la suya + extras).
+function empresasVisiblesWabot(usuario) {
+  const propias = esSupervisorUnificado(usuario) ? EMPRESAS_UNIFICADAS : [empresaVisibleWabot(usuario)];
+  const auditor = isAuditor(usuario?.usuario) ? AUDITOR_EMPRESAS : [];
+  return [...new Set([...propias, ...auditor, ...empresasExtra(usuario)].filter(Boolean))];
+}
+
+// Empresas de las LINEAS (pantalla Lineas): antes solo la propia, sin extras.
+// Se mantiene asi para todos salvo el supervisor unificado.
+function empresasLineasWabot(usuario) {
+  if (esSupervisorUnificado(usuario)) return [...EMPRESAS_UNIFICADAS];
+  // Auditores multiempresa (waPrivacy): tambien ven las lineas de NOVONET y VELSA.
+  const auditor = isAuditor(usuario?.usuario) ? AUDITOR_EMPRESAS : [];
+  return [...new Set([empresaVisibleWabot(usuario), ...auditor].filter(Boolean))];
+}
+
+module.exports = { esMandoWabot, empresaVisibleWabot, empresasVisiblesWabot, empresasLineasWabot, esSupervisorUnificado, EMPRESAS_UNIFICADAS };

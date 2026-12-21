@@ -39,6 +39,7 @@ router.use(verificarToken, accesoEvaluaciones);
 router.get ('/',  ev.listar);
 router.post('/',  puedeCrearEvaluacion, ev.crear);
 router.get('/usuarios-asignables', puedeCrearEvaluacion, ev.usuariosAsignables);
+router.get('/areas', puedeCrearEvaluacion, ev.areas);
 
 // ── Mis evaluaciones (cualquier usuario) ─────────────────────────────────────
 router.get('/mias', ev.misEvaluaciones);

@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { usuarioFresco } = require('../middleware/auth');
 const { isAuditor, AUDITOR_EMPRESAS } = require('../services/waPrivacy');
+const { esSupervisorUnificado, EMPRESAS_UNIFICADAS } = require('../shared/waAccesoEmpresa');
 
 let _io = null;
 
@@ -125,6 +126,10 @@ const initSocket = (httpServer) => {
       // Auditor multiempresa (ej. jsimbana): recibe en vivo los chats de NOVONET y VELSA.
       if (isAuditor(socket.user.usuario)) {
         AUDITOR_EMPRESAS.forEach(e => socket.join('wa:empresa:' + e));
+      }
+      // Supervisor (empresas unificadas): recibe en vivo los chats de todas.
+      if (esSupervisorUnificado(socket.user)) {
+        EMPRESAS_UNIFICADAS.forEach(e => socket.join('wa:empresa:' + e));
       }
       console.log('[SOCKET] Conectado:', socket.id, '(' + perfil + '.' + empresa + ') -> empresa:' + empresa);
     }

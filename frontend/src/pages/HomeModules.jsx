@@ -221,7 +221,7 @@ export default function HomeModules() {
       if (mod.path === '/evaluaciones' || mod.path === '/soporte' || mod.path === '/carpeta-compartida') {
         return !q || (mod.title + ' ' + mod.desc).toLowerCase().includes(q);
       }
-      if (rolParaPermisos === 'ANALISTA' && !rutaPermitidaAnalista(mod.path)) return false;
+      if (rolParaPermisos === 'ANALISTA' && !rutaPermitidaAnalista(mod.path, usuario)) return false;
       if (mod.llamadas) return !!userRol && !['ASESOR', 'USUARIO'].includes(String(userRol).trim().toUpperCase()) && (!q || (mod.title + ' ' + mod.desc).toLowerCase().includes(q));
       // Módulo de Tareas: el acceso lo decide el área/cargo en la BD, no el perfil.
       // Mientras se resuelve la consulta no se muestra, para evitar parpadeo.

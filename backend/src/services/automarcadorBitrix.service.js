@@ -770,12 +770,7 @@ async function estadoItem(usuarioId, itemId, db) {
 
 module.exports = {
   DDL, OPCIONES_ETAPA, ETAPA_DE, marcarEtapa, ESTADOS_CAMPANA, TIPIFICACIONES_FINALES, TIPIFICACIONES_REINTENTO, MAX_INTENTOS, proximoIntento, contactabilidad, ESTADOS_FINALES, TIPIFICACIONES, tipificar, reporte, resumen, control, cambiarEstadoCampana, asegurarEsquema, listarAsesores, crearCampana, listarCampanas, reintentarNoContestados,
-<<<<<<< HEAD
   resumenAsesor, siguiente, registrarResultado, itemEnLlamada, encolarLlamadaDirecta, dealDeItem, TIPIFICACIONES_VENTA,
-  _reset: () => { esquemaListo = null; tasasCache = { exp: 0, valor: {} } },
-=======
-  resumenAsesor, siguiente, registrarResultado, itemEnLlamada, encolarLlamadaDirecta,
   registrarPresencia, estadoPresencia, llamadaDirectaActiva, estadoItem,
   _reset: () => { esquemaListo = null; tasasCache = { exp: 0, valor: {} }; ultimaPresencia.clear() },
->>>>>>> a36d4cbf5fc55aee78e12d690334b41b96b694d7
 }

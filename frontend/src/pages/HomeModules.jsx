@@ -11,7 +11,7 @@ import {
   Flag, UserCircle2, Flame, Bell, Radio, ClipboardList, PieChart,
   MapPin, PhoneCall, Boxes, Target, Search, ArrowRight, LayoutGrid, ShieldCheck,
   CheckSquare, FileSpreadsheet, LifeBuoy, FolderOpen, MessageCircle, GraduationCap, Laptop,
-  Activity, Bot,
+  Activity, Bot, PhoneOff,
   Headset,
 } from "lucide-react";
 
@@ -182,6 +182,9 @@ export default function HomeModules() {
     { title: "Broadcast VELSA", path: "/broadcast-velsa", icon: Radio, accent: "naranja", cat: "comunicacion",
       desc: "Proyecta mensajes, alertas y logros en las pantallas del equipo VELSA. Soporta audio.",
       rolesPermitidos: ['ANALISTA', 'COORDINADOR', 'ADMINISTRADOR'] },
+    { title: "Números Bloqueados", path: "/whatsapp/numeros-bloqueados", icon: PhoneOff, accent: "rosa", cat: "comunicacion",
+      desc: "Líneas de WaBot bloqueadas por WhatsApp: total, horas de mayor bloqueo y detalle por asesor.",
+      accessCheck: (perfil) => perfil !== 'CONSULTOR' },
   ], []);
 
   const filtered = useMemo(() => {
@@ -218,7 +221,7 @@ export default function HomeModules() {
       if (mod.path === '/evaluaciones' || mod.path === '/soporte' || mod.path === '/carpeta-compartida') {
         return !q || (mod.title + ' ' + mod.desc).toLowerCase().includes(q);
       }
-      if (rolParaPermisos === 'ANALISTA' && !rutaPermitidaAnalista(mod.path)) return false;
+      if (rolParaPermisos === 'ANALISTA' && !rutaPermitidaAnalista(mod.path, usuario)) return false;
       if (mod.llamadas) return !!userRol && !['ASESOR', 'USUARIO'].includes(String(userRol).trim().toUpperCase()) && (!q || (mod.title + ' ' + mod.desc).toLowerCase().includes(q));
       // Módulo de Tareas: el acceso lo decide el área/cargo en la BD, no el perfil.
       // Mientras se resuelve la consulta no se muestra, para evitar parpadeo.

@@ -81,7 +81,7 @@ router.post('/login', async (req, res) => {
     if (OTP_BYPASS) {
       const perfil  = user.perfil?.toUpperCase() || '';
       const empresa = user.empresa?.toUpperCase() || '';
-      const permisos = obtenerPermisosUsuario(empresa, perfil);
+      const permisos = obtenerPermisosUsuario(empresa, perfil, user.usuario);
       const token = jwt.sign(
         { id: user.id, usuario: user.usuario, empresa, perfil },
         process.env.JWT_SECRET,
@@ -218,7 +218,7 @@ router.post('/verify-otp', async (req, res) => {
     // OTP válido → generar token
     const perfil = user.perfil?.toUpperCase() || '';
     const empresa = user.empresa?.toUpperCase() || '';
-    const permisos = obtenerPermisosUsuario(empresa, perfil);
+    const permisos = obtenerPermisosUsuario(empresa, perfil, user.usuario);
 
     const token = jwt.sign(
       { id: user.id, usuario: user.usuario, empresa, perfil },

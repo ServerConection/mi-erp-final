@@ -86,6 +86,7 @@ const WaInbox              = lazy(() => import("./pages/WaInbox"));
 const WaRespaldos          = lazy(() => import("./pages/WaRespaldos"));
 const WaPresentacion       = lazy(() => import("./pages/WaPresentacion"));
 const WaMiTablero          = lazy(() => import("./pages/WaMiTablero"));
+const NumerosBloqueados    = lazy(() => import("./pages/NumerosBloqueados"));
 const UsoHerramientas      = lazy(() => import("./pages/UsoHerramientas"));
 const LlamadasWhatsApp     = lazy(() => import("./pages/LlamadasWhatsApp"));
 const ReporteAperturaChats = lazy(() => import("./pages/ReporteAperturaChats"));
@@ -305,6 +306,7 @@ export default function App() {
 
             {/* ── Módulo WhatsApp ──────────────────────────────── */}
             <Route path="whatsapp/mi-tablero"       element={<WaMiTablero />} />
+            <Route path="whatsapp/numeros-bloqueados" element={<NumerosBloqueados />} />
             <Route path="whatsapp/lineas"           element={<WaLineas />} />
             <Route path="whatsapp/control-lineas"   element={<WaLineasDashboard />} />
             <Route path="whatsapp/campanas"         element={<WaCampanas />} />

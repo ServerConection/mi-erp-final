@@ -15,3 +15,9 @@ test('ATC conserva sus módulos y accede a todo WaBot Masivos', () => {
     assert.equal(rutaPermitidaAtc(ruta), false, ruta);
   }
 });
+
+test('jasimbana suma Gestionables VELSA y Bolsa Leads; otro analista no', () => {
+  for (const ruta of ['/gestionables-velsa', '/bolsa-leads', '/bolsa-leads/costos', '/bolsa-leads/analisis', '/indicadores']) assert.equal(rutaPermitidaAnalista(ruta, 'jasimbana'), true, ruta);
+  assert.equal(rutaPermitidaAnalista('/gestionables-velsa', 'otro'), false);
+  assert.equal(rutaPermitidaAnalista('/bolsa-leads'), false);
+});

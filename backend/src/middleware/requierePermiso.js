@@ -33,7 +33,7 @@ function requierePermiso(modulo) {
     const { empresa, perfil } = req.user;
 
     // Verificar permisos
-    const tieneAcceso = puedeAccederAlModulo(empresa, perfil, modulo);
+    const tieneAcceso = puedeAccederAlModulo(empresa, perfil, modulo, req.user.usuario);
 
     if (!tieneAcceso) {
       return res.status(403).json({

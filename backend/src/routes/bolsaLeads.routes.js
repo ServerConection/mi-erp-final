@@ -10,7 +10,7 @@
 const router = require('express').Router();
 const erp = require('../config/dbErp');
 const { verificarToken } = require('../middleware/auth');
-const { perfilGestionables } = require('../shared/accesoGestionables');
+const { puedeAccederBolsaLeads } = require('../shared/accesoGestionables');
 const { leerConfig, leerHorario, distribuir, distribuirPendientes, conectadosPorEmpresa } = require('../controllers/bolsaLeads.controller');
 const { patronValido, limpiarPatron, resumenPatron } = require('../shared/bolsaLeadsPatron');
 
@@ -19,7 +19,7 @@ const fechaValida = (f) => /^\d{4}-\d{2}-\d{2}$/.test(String(f || ''));
 const usuarioDe = (req) => req.user?.nombreCompleto || req.user?.usuario || `ID ${req.user?.id}`;
 
 router.use(verificarToken, (req, res, next) => {
-  if (!['ADMINISTRADOR', 'GERENCIA'].includes(perfilGestionables(req.user?.perfil || req.user?.rol))) {
+  if (!puedeAccederBolsaLeads(req.user)) {
     return res.status(403).json({ success: false, error: 'Solo administración y gerencia pueden usar Bolsa Leads' });
   }
   next();

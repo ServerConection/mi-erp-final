@@ -22,6 +22,8 @@ const isPrivateOwner = usuario => privateOwners().includes(String(usuario || '')
 const AUDITOR_EMPRESAS = ['NOVONET', 'VELSA']
 const auditores = () => [...new Set([
   'jsimbana',
+  'jasimbana', // usuario real del analista (jsimbana no existe)
+  'dcruz',
   ...String(process.env.WA_AUDITORES || '').split(','),
 ].map(v => String(v || '').trim().toLowerCase()).filter(Boolean))]
 

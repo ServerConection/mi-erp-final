@@ -38,6 +38,10 @@ const {
   sumaReporteExpr, esLeadTotalExpr, esGestionableExpr, esPorRegularizarExpr,
   esIngresoJotformExpr, esIngresoJotformAcidoExpr,
 } = require('../shared/etapas');
+// Mismo mapa de variantes de nombre que usan las tarjetas de Indicadores y
+// Vista Asesor (2026-12-18): sin esto la tabla KPI mostraba variantes como
+// "TABANGO LANDCHIMBA" o "GEOVANNY CARVAJAL" y no cuadraba con el resto.
+const { normalizarAsesorExpr } = require('../shared/normalizarAsesor');
 
 const errorResponse = (res, etiqueta, err) => {
   console.error(`[KpiComercial][${etiqueta}]`, err.message);
@@ -152,8 +156,8 @@ const SQL_ESTADOS_BO = ESTADOS_BO.map(([campo, valores]) => `
 const SQL_BASE = `
 WITH datos AS (
     SELECT
-        COALESCE(${claveAsesorSQL('mb.b_persona_responsable')}, 'SIN ASIGNAR')          AS persona,
-        COALESCE(MIN(${nombreAsesorDisplaySQL('mb.b_persona_responsable')}), 'SIN ASIGNAR') AS asesor_display,
+        COALESCE(${claveAsesorSQL('__COL_ASESOR__')}, 'SIN ASIGNAR')          AS persona,
+        COALESCE(MIN(${nombreAsesorDisplaySQL('__COL_ASESOR__')}), 'SIN ASIGNAR') AS asesor_display,
         __SUPERVISOR__                                     AS supervisor,
 
         -- ── Lado Bitrix (por fecha de creación del lead) ──────────────────
@@ -284,7 +288,7 @@ WITH datos AS (
 ),
 metas AS (
     -- MAX y no SUM: un asesor puede tener varias filas (una por escritura)
-    SELECT ${claveAsesorSQL('asesor')}  AS persona,
+    SELECT ${claveAsesorSQL('__COL_ASESOR_META__')}  AS persona,
            MAX(leads_total)     AS m_leads_total,
            MAX(leads_gestion)   AS m_leads_gestion,
            MAX(ingresos_jot)    AS m_ingresos_jot,
@@ -540,7 +544,7 @@ async function getKpiComercial(req, res) {
     if (q.asesor) {
       const col = empresa === 'VELSA'
         ? require('./indicadoresVelsaMaterialized.controller').normalizarAsesorSQL('mb.b_persona_responsable')
-        : 'mb.b_persona_responsable';
+        : normalizarAsesorExpr('mb.b_persona_responsable');
       exactos(col, q.asesor);
     }
     // Con metas del mes, el filtro de supervisor se aplica despues (en JS)
@@ -579,6 +583,10 @@ async function getKpiComercial(req, res) {
     // String.replace interpreta como un patrón de sustitución ($').
     const sql = SQL_BASE
       .replace('__VISTA__', () => cfg.vista)
+      // NOVONET: datos y metas pasan por el mismo normalizador de nombres, así
+      // la variante de Bitrix y la del Excel de metas caen en la misma fila.
+      .replaceAll('__COL_ASESOR_META__', () => empresa === 'NOVONET' ? normalizarAsesorExpr('asesor') : 'asesor')
+      .replaceAll('__COL_ASESOR__', () => empresa === 'NOVONET' ? normalizarAsesorExpr('mb.b_persona_responsable') : 'mb.b_persona_responsable')
       .replace('__SUPERVISOR__', () => cfg.supervisor)
       .replace('__JOIN_EMPLEADOS__', () => cfg.joinEmpleados)
       .replace('__FILTROS__', () => filtros.join(' AND '))

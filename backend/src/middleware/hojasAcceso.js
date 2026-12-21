@@ -128,14 +128,18 @@ const exigeNivel = (minimo) => async (req, res, next) => {
 };
 
 /**
- * Descargar el archivo a Excel: ni asesores ni supervisores, aunque el archivo
- * sea suyo. En la tabla usuarios los asesores tienen perfil USUARIO (no
- * 'ASESOR'), por eso no alcanzaba con el middleware noAsesor.
+ * Descargar (Excel de la hoja o CSV de auditoría): SOLO administradores y
+ * gerencia (2026-12-18, pedido de Bryan Pineda). Es una lista BLANCA: un
+ * perfil nuevo queda sin descarga hasta que se agregue aquí a propósito.
+ * Antes era una lista negra (solo bloqueaba ASESOR/USUARIO) y dejaba
+ * descargar a ANALISTA, CONSULTOR, TV, TTHH, CONTABILIDAD, SUPERVISOR, etc.
+ * GERENCIA incluye GERENTE y cargos derivados (GERENCIA COMERCIAL, GERENTE
+ * GENERAL...), con la misma regla que permisos.config.js.
  * OJO: la misma regla está en useHojas.js (frontend) para ocultar los botones.
  */
 const perfilPuedeDescargar = (perfil) => {
   const p = String(perfil || '').trim().toUpperCase();
-  return p !== '' && !/^(ASESOR|USUARIO|SUPERVISOR)/.test(p);
+  return p === 'ADMINISTRADOR' || /^GEREN(?:CIA|TE)(?:$|[ _-])/.test(p);
 };
 
 const puedeDescargarHoja = (req, res, next) => {
@@ -152,6 +156,7 @@ module.exports = {
   accesoHojas,
   puedeCrearHoja,
   puedeDescargarHoja,
+  perfilPuedeDescargar,
   exigeNivel,
   resolverAcceso,
   alcanza,

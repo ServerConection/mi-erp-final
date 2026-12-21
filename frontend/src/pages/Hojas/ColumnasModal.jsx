@@ -8,14 +8,16 @@
  * El tipo NO se puede cambiar después de crear la columna: cambiarlo dejaría
  * los valores ya guardados sin sentido. Si hace falta otro tipo, se crea otra
  * columna. Es una restricción a propósito, no una limitación pendiente.
+ * Única excepción: una columna de texto con teléfonos se puede PROTEGER
+ * (TEXTO → TELEFONO). Al revés no, porque volvería a mostrar los números.
  */
 
 import { useState } from 'react';
-import { GripVertical, Lock, Plus, Trash2 } from 'lucide-react';
+import { GripVertical, Lock, Phone, Plus, Trash2 } from 'lucide-react';
 import { hojasApi } from '../../hooks/useHojas';
 import { Modal, TipoBadge, TIPO_UI } from './ui';
 
-const TIPOS = ['TEXTO', 'LISTA', 'FECHA', 'USUARIO'];
+const TIPOS = ['TEXTO', 'LISTA', 'FECHA', 'USUARIO', 'TELEFONO'];
 
 export default function ColumnasModal({ abierto, onCerrar, hojaId, columnas, onCambio, onError }) {
   const [nombre, setNombre]     = useState('');
@@ -59,6 +61,18 @@ export default function ColumnasModal({ abierto, onCerrar, hojaId, columnas, onC
     } catch (err) { onError(err.message); }
   };
 
+  const protegerTelefono = async (col) => {
+    if (!window.confirm(
+      `¿Convertir "${col.nombre}" en columna de teléfono?\n\n` +
+      'Los números se verán tapados para todos (099 ••• ••48), tendrán botón de llamada ' +
+      'y no saldrán completos en la descarga. No se puede deshacer.'
+    )) return;
+    try {
+      const r = await hojasApi.editarColumna(hojaId, col.id, { tipo: 'TELEFONO' });
+      onCambio(columnas.map(c => c.id === col.id ? r.data : c));
+    } catch (err) { onError(err.message); }
+  };
+
   const alternarBloqueo = async (col) => {
     try {
       const r = await hojasApi.editarColumna(hojaId, col.id, { soloLectura: !col.soloLectura });
@@ -86,6 +100,16 @@ export default function ColumnasModal({ abierto, onCerrar, hojaId, columnas, onC
                 <p className="truncate text-xs text-slate-400">{col.opciones.join(' · ')}</p>
               )}
             </div>
+
+            {col.tipo === 'TEXTO' && (
+              <button
+                onClick={() => protegerTelefono(col)}
+                title="Proteger como teléfono: números tapados y botón de llamada"
+                className="rounded p-1.5 text-slate-300 hover:bg-emerald-50 hover:text-emerald-600"
+              >
+                <Phone className="w-4 h-4" />
+              </button>
+            )}
 
             <button
               onClick={() => alternarBloqueo(col)}
@@ -160,6 +184,7 @@ export default function ColumnasModal({ abierto, onCerrar, hojaId, columnas, onC
 
         <p className="text-xs text-slate-400">
           El tipo no se puede cambiar después. Si te equivocas, elimina la columna y crea otra.
+          Una columna de texto con teléfonos sí se puede proteger con el ícono del teléfono.
         </p>
       </form>
     </Modal>

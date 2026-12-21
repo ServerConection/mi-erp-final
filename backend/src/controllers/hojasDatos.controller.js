@@ -15,9 +15,17 @@ const {
   registrarHistorial,
   emitirAHoja,
   normalizarValor,
+  normalizarTelefono,
+  mascaraTelefono,
 } = require('../services/hojas.service');
+const automarcador = require('../services/automarcadorBitrix.service');
 
-const TIPOS = ['TEXTO', 'LISTA', 'FECHA', 'USUARIO'];
+const TIPOS = ['TEXTO', 'LISTA', 'FECHA', 'USUARIO', 'TELEFONO'];
+
+// Teléfonos: el valor real nunca sale del servidor (ver hojas.service.js).
+const esTelefono = (tipo) => tipo === 'TELEFONO';
+const valorVisible = (valor, tipo) => (esTelefono(tipo) ? mascaraTelefono(valor) : valor);
+const ORIGEN_LLAMADA = 'Archivos compartidos';
 
 // ══════════════════════════════════════════════════════════════════════════════
 // LECTURA COMPLETA
@@ -68,9 +76,11 @@ exports.detalle = async (req, res) => {
     // hoj_celdas pero no salía del backend, así que la grilla no podía
     // mostrarlo y había que abrir el historial para saber de quién era un valor.
     const rastro = {};
+    // Columnas TELEFONO: el número viaja enmascarado, nunca completo.
+    const tipoDe = new Map(columnas.rows.map(c => [c.id, c.tipo]));
     for (const c of celdas.rows) {
       if (!valores[c.fila_id]) valores[c.fila_id] = {};
-      valores[c.fila_id][c.columna_id] = c.valor;
+      valores[c.fila_id][c.columna_id] = valorVisible(c.valor, tipoDe.get(c.columna_id));
       if (c.actualizado_por || c.updated_at) {
         if (!rastro[c.fila_id]) rastro[c.fila_id] = {};
         rastro[c.fila_id][c.columna_id] = { por: c.actualizado_por, at: c.updated_at };
@@ -151,7 +161,8 @@ exports.crearColumna = async (req, res) => {
         tipoFinal,
         JSON.stringify(Array.isArray(opciones) ? opciones.map(String) : []),
         max[0].siguiente,
-        parseInt(ancho, 10) || 180,
+        // El teléfono lleva el botón de llamada al lado: necesita más ancho.
+        parseInt(ancho, 10) || (esTelefono(tipoFinal) ? 240 : 180),
         soloLectura === true,
       ]
     );
@@ -179,15 +190,34 @@ exports.crearColumna = async (req, res) => {
 exports.editarColumna = async (req, res) => {
   try {
     const columnaId = parseInt(req.params.columnaId, 10);
-    const { nombre, opciones, ancho, soloLectura, orden } = req.body;
+    const { nombre, opciones, ancho, soloLectura, orden, tipo } = req.body;
+
+    // El tipo no se cambia, con UNA excepción: proteger una columna de texto
+    // que ya tiene teléfonos (TEXTO → TELEFONO). Al revés no se permite: eso
+    // volvería a mostrar los números completos.
+    let convertirATelefono = false;
+    if (tipo !== undefined) {
+      const { rows: actual } = await pool.query(
+        'SELECT tipo FROM hoj_columnas WHERE id = $1 AND hoja_id = $2 AND activo',
+        [columnaId, req.hoja.id]
+      );
+      if (actual.length === 0) {
+        return res.status(404).json({ success: false, error: 'Columna no encontrada' });
+      }
+      if (!(tipo === 'TELEFONO' && ['TEXTO', 'TELEFONO'].includes(actual[0].tipo))) {
+        return res.status(400).json({ success: false, error: 'Solo se puede convertir una columna de texto en columna de teléfono' });
+      }
+      convertirATelefono = actual[0].tipo === 'TEXTO';
+    }
 
     const { rows } = await pool.query(
       `UPDATE hoj_columnas
           SET nombre       = COALESCE($3, nombre),
               opciones     = COALESCE($4::jsonb, opciones),
-              ancho        = COALESCE($5, ancho),
+              ancho        = CASE WHEN $8 THEN GREATEST(COALESCE($5, ancho), 240) ELSE COALESCE($5, ancho) END,
               solo_lectura = COALESCE($6, solo_lectura),
-              orden        = COALESCE($7, orden)
+              orden        = COALESCE($7, orden),
+              tipo         = CASE WHEN $8 THEN 'TELEFONO' ELSE tipo END
         WHERE id = $1 AND hoja_id = $2 AND activo
         RETURNING id, nombre, tipo, opciones, orden, ancho, solo_lectura`,
       [
@@ -198,6 +228,7 @@ exports.editarColumna = async (req, res) => {
         ancho !== undefined ? parseInt(ancho, 10) : null,
         soloLectura !== undefined ? soloLectura === true : null,
         orden !== undefined ? parseInt(orden, 10) : null,
+        convertirATelefono,
       ]
     );
 
@@ -213,10 +244,17 @@ exports.editarColumna = async (req, res) => {
 
     await registrarHistorial({
       hojaId: req.hoja.id, columnaId, accion: 'COLUMNA_EDITADA',
-      valorNuevo: columna.nombre, usuarioId: req.user.id,
+      valorNuevo: convertirATelefono ? `${columna.nombre} (ahora es Teléfono protegido)` : columna.nombre,
+      usuarioId: req.user.id,
     });
 
-    emitirAHoja(req.hoja.id, 'hoja:columna-editada', { columna, por: req.user.id });
+    if (convertirATelefono) {
+      // Quien tiene la hoja abierta guarda los números completos en memoria:
+      // se le obliga a recargar para que pase a verlos enmascarados.
+      emitirAHoja(req.hoja.id, 'hoja:recargar', { motivo: 'telefono-protegido', por: req.user.id });
+    } else {
+      emitirAHoja(req.hoja.id, 'hoja:columna-editada', { columna, por: req.user.id });
+    }
     res.json({ success: true, data: columna });
   } catch (error) {
     console.error('[hojasDatos.editarColumna]', error);
@@ -379,9 +417,13 @@ exports.guardarCelda = async (req, res) => {
       [filaId, columnaId, check.valor, req.user.id]
     );
 
+    // Teléfonos: ni el historial ni el socket ni la respuesta llevan el
+    // número completo, solo su máscara.
+    const visible = valorVisible(check.valor, columna.tipo);
+
     await registrarHistorial({
       hojaId: req.hoja.id, filaId, columnaId, accion: 'CELDA_EDITADA',
-      valorAnterior: rows[0].previo, valorNuevo: check.valor, usuarioId: req.user.id,
+      valorAnterior: valorVisible(rows[0].previo, columna.tipo), valorNuevo: visible, usuarioId: req.user.id,
     });
 
     // Los demás ven el cambio sin recargar. El que lo escribió se ignora a sí
@@ -389,13 +431,13 @@ exports.guardarCelda = async (req, res) => {
     emitirAHoja(req.hoja.id, 'hoja:celda', {
       filaId: Number(filaId),
       columnaId,
-      valor: check.valor,
+      valor: visible,
       por: req.user.id,
       porNombre: req.user.usuario,
       ts: rows[0].updated_at,
     });
 
-    res.json({ success: true, data: { filaId: Number(filaId), columnaId, valor: check.valor } });
+    res.json({ success: true, data: { filaId: Number(filaId), columnaId, valor: visible } });
   } catch (error) {
     console.error('[hojasDatos.guardarCelda]', error);
     res.status(500).json({ success: false, error: 'No se pudo guardar el cambio' });
@@ -415,7 +457,7 @@ exports.historial = async (req, res) => {
       `SELECT h.id, h.fila_id, h.columna_id, h.accion,
               h.valor_anterior, h.valor_nuevo, h.created_at,
               u.usuario, u.nombres, u.apellidos,
-              c.nombre AS columna_nombre
+              c.nombre AS columna_nombre, c.tipo AS columna_tipo
          FROM hoj_historial h
          LEFT JOIN usuarios     u ON u.id = h.usuario_id
          LEFT JOIN hoj_columnas c ON c.id = h.columna_id
@@ -432,8 +474,9 @@ exports.historial = async (req, res) => {
         accion:        r.accion,
         filaId:        r.fila_id,
         columna:       r.columna_nombre,
-        valorAnterior: r.valor_anterior,
-        valorNuevo:    r.valor_nuevo,
+        // Cambios viejos de una columna que luego se protegió también se tapan.
+        valorAnterior: r.accion === 'CELDA_EDITADA' ? valorVisible(r.valor_anterior, r.columna_tipo) : r.valor_anterior,
+        valorNuevo:    r.accion === 'CELDA_EDITADA' ? valorVisible(r.valor_nuevo, r.columna_tipo) : r.valor_nuevo,
         usuario:       [r.nombres, r.apellidos].filter(Boolean).join(' ').trim() || r.usuario || 'Sistema',
         fecha:         r.created_at,
       })),
@@ -482,10 +525,11 @@ exports.exportar = async (req, res) => {
       const registro = {};
       for (const col of columnas.rows) {
         const bruto = valores[f.id]?.[col.id] ?? '';
-        // En el Excel el usuario quiere leer nombres, no ids.
+        // En el Excel el usuario quiere leer nombres, no ids. Los teléfonos
+        // salen enmascarados: descargar no debe sacar la base de números.
         registro[col.nombre] = col.tipo === 'USUARIO' && bruto
           ? (nombreUsuario.get(String(bruto)) || bruto)
-          : bruto;
+          : (bruto ? valorVisible(bruto, col.tipo) : bruto);
       }
       return registro;
     });
@@ -616,5 +660,127 @@ exports.importar = async (req, res) => {
     res.status(500).json({ success: false, error: 'No se pudo importar el archivo' });
   } finally {
     db.release();
+  }
+};
+
+// ══════════════════════════════════════════════════════════════════════════════
+// LLAMAR  ·  botón de llamada de las columnas TELEFONO (2026-12-18)
+// ══════════════════════════════════════════════════════════════════════════════
+// El navegador solo manda el id de la fila: el número lo busca el servidor y
+// lo pone en la cola del Automarcador de Bitrix del usuario, que lo marca con
+// su teléfono de Bitrix (misma cola que la llamada directa de WABOT).
+
+const MENSAJE_AUTOMARCADOR = {
+  detenido:     'Tu Automarcador está abierto pero detenido: presiona "Iniciar" en Bitrix.',
+  desconectado: 'Abre el Automarcador en Bitrix y presiona "Iniciar" para poder llamar.',
+};
+
+/** GET /api/hojas/automarcador/estado → { estado: iniciado | detenido | desconectado } */
+exports.estadoAutomarcador = async (req, res) => {
+  try {
+    const estado = await automarcador.estadoPresencia(req.user.id, pool);
+    res.json({ success: true, data: { estado, mensaje: MENSAJE_AUTOMARCADOR[estado] || null } });
+  } catch (error) {
+    console.error('[hojasDatos.estadoAutomarcador]', error);
+    res.status(500).json({ success: false, error: 'No se pudo consultar el Automarcador' });
+  }
+};
+
+/**
+ * POST /api/hojas/:hojaId/filas/:filaId/llamar   Body: { columnaId? }
+ * Sin columnaId usa la primera columna TELEFONO de la hoja.
+ */
+exports.llamar = async (req, res) => {
+  try {
+    const filaId    = parseInt(req.params.filaId, 10);
+    const columnaId = parseInt(req.body?.columnaId, 10);
+    if (!Number.isInteger(filaId) || filaId <= 0) {
+      return res.status(400).json({ success: false, error: 'Fila inválida' });
+    }
+
+    const [{ rows: columnas }, { rows: filas }, { rows: celdas }] = await Promise.all([
+      pool.query(
+        'SELECT id, nombre, tipo FROM hoj_columnas WHERE hoja_id = $1 AND activo ORDER BY orden, id',
+        [req.hoja.id]
+      ),
+      pool.query('SELECT id FROM hoj_filas WHERE id = $1 AND hoja_id = $2 AND activo', [filaId, req.hoja.id]),
+      pool.query('SELECT columna_id, valor FROM hoj_celdas WHERE fila_id = $1', [filaId]),
+    ]);
+    if (filas.length === 0) {
+      return res.status(404).json({ success: false, error: 'Fila no encontrada' });
+    }
+
+    const colTelefono = Number.isInteger(columnaId)
+      ? columnas.find(c => c.id === columnaId && esTelefono(c.tipo))
+      : columnas.find(c => esTelefono(c.tipo));
+    if (!colTelefono) {
+      return res.status(400).json({ success: false, error: 'Esta hoja no tiene una columna de teléfono' });
+    }
+
+    const valorDe = new Map(celdas.map(c => [c.columna_id, c.valor]));
+    const numero = normalizarTelefono(valorDe.get(colTelefono.id));
+    if (!numero) {
+      return res.status(400).json({ success: false, error: 'Esta fila no tiene un número válido para llamar' });
+    }
+
+    // Datos de apoyo para la tarjeta del Automarcador: el nombre del cliente
+    // y, si la hoja tiene una columna con el id de la negociación, ese id
+    // (así la tipificación también mueve el negocio en Bitrix).
+    const colNombre = columnas.find(c => c.tipo === 'TEXTO' && /cliente|nombre/i.test(c.nombre));
+    const colDeal   = columnas.find(c => /bitrix|negociaci|deal/i.test(c.nombre));
+    const nombre = colNombre ? (valorDe.get(colNombre.id) || null) : null;
+    const dealRaw = colDeal ? String(valorDe.get(colDeal.id) || '').replace(/\D/g, '') : '';
+
+    const estado = await automarcador.estadoPresencia(req.user.id, pool);
+    if (estado !== 'iniciado') {
+      return res.status(409).json({ success: false, error: MENSAJE_AUTOMARCADOR[estado], estadoAutomarcador: estado });
+    }
+
+    const activa = await automarcador.llamadaDirectaActiva(req.user.id, ORIGEN_LLAMADA, pool);
+    if (activa) {
+      return res.status(409).json({ success: false, error: 'Ya tienes una llamada en curso. Termínala antes de hacer otra.', itemId: activa });
+    }
+
+    const { item_id: itemId } = await automarcador.encolarLlamadaDirecta(
+      req.user.id,
+      req.user.empresa,
+      { telefono: numero, nombre, deal_id: dealRaw || null, origen: ORIGEN_LLAMADA },
+      pool
+    );
+
+    registrarHistorial({
+      hojaId: req.hoja.id, filaId, columnaId: colTelefono.id, accion: 'LLAMADA',
+      valorNuevo: `Llamó al ${mascaraTelefono(numero)} por el Automarcador`, usuarioId: req.user.id,
+    });
+
+    res.status(201).json({ success: true, data: { itemId } });
+  } catch (error) {
+    console.error('[hojasDatos.llamar]', error);
+    res.status(error.status || 500).json({ success: false, error: error.status ? error.message : 'No se pudo enviar la llamada' });
+  }
+};
+
+/**
+ * GET /api/hojas/:hojaId/llamadas/:itemId
+ * Estado de una llamada propia: pendiente (en cola) → en_llamada → contestada |
+ * no_contesta | fallida | omitida. Solo devuelve llamadas del mismo usuario.
+ */
+exports.estadoLlamada = async (req, res) => {
+  try {
+    const item = await automarcador.estadoItem(req.user.id, req.params.itemId, pool);
+    if (!item) return res.status(404).json({ success: false, error: 'Llamada no encontrada' });
+    res.json({
+      success: true,
+      data: {
+        itemId:       item.id,
+        estado:       item.estado,
+        desde:        item.ultimo_intento,
+        duracion:     item.duracion_seg,
+        tipificacion: item.tipificacion,
+      },
+    });
+  } catch (error) {
+    console.error('[hojasDatos.estadoLlamada]', error);
+    res.status(500).json({ success: false, error: 'No se pudo consultar la llamada' });
   }
 };

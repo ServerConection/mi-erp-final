@@ -15,7 +15,7 @@ const multer  = require('multer');
 const router  = express.Router();
 
 const { verificarToken } = require('../middleware/auth');
-const { accesoHojas, puedeCrearHoja, exigeNivel } = require('../middleware/hojasAcceso');
+const { accesoHojas, puedeCrearHoja, exigeNivel, puedeDescargarHoja } = require('../middleware/hojasAcceso');
 
 const hojas = require('../controllers/hojas.controller');
 const datos = require('../controllers/hojasDatos.controller');
@@ -31,19 +31,10 @@ const subida = multer({
 });
 
 // Puerta de entrada del módulo
-// Los asesores tienen perfil USUARIO (el cargo es ASESOR), por eso noAsesor
-// -que solo mira perfil ASESOR- no los bloqueaba. En este modulo ningun
-// asesor descarga informacion: ni el Excel de la hoja ni el CSV de auditoria.
-const PERFILES_SIN_DESCARGA = ['ASESOR', 'USUARIO'];
-const sinDescargaAsesor = (req, res, next) => {
-  const perfil = String(req.user?.perfil || '').trim().toUpperCase();
-  if (!req.user || PERFILES_SIN_DESCARGA.includes(perfil)) {
-    return res.status(403).json({ success: false, error: 'Tu perfil no puede descargar archivos compartidos.' });
-  }
-  next();
-};
+// Descargas (Excel de la hoja y CSV de auditoría): solo ADMINISTRADOR y
+// GERENCIA. La regla vive en middleware/hojasAcceso.js (perfilPuedeDescargar).
 // La auditoria en pantalla sigue disponible; solo se bloquea su descarga CSV.
-const sinDescargaCsv = (req, res, next) => (req.query.formato === 'csv' ? sinDescargaAsesor(req, res, next) : next());
+const sinDescargaCsv = (req, res, next) => (req.query.formato === 'csv' ? puedeDescargarHoja(req, res, next) : next());
 
 router.use(verificarToken, accesoHojas);
 
@@ -53,6 +44,8 @@ router.use(verificarToken, accesoHojas);
 router.get('/usuarios',  hojas.usuariosDisponibles);
 router.get('/filtros',   hojas.opcionesFiltro);
 router.get('/auditoria', sinDescargaCsv, hojas.auditoria);
+// ¿El Automarcador de Bitrix del usuario está en "Iniciar"? (botón de llamada)
+router.get('/automarcador/estado', datos.estadoAutomarcador);
 
 // ── Hojas ─────────────────────────────────────────────────────────────────────
 router.get   ('/',        hojas.listar);
@@ -76,12 +69,18 @@ router.post  ('/:hojaId/filas',          exigeNivel('EDITOR'), datos.crearFila);
 router.delete('/:hojaId/filas/:filaId',  exigeNivel('EDITOR'), datos.eliminarFila);
 router.put   ('/:hojaId/celdas',         exigeNivel('EDITOR'), datos.guardarCelda);
 
+// ── Llamar (columnas TELEFONO) ────────────────────────────────────────────────
+// Basta con poder VER la hoja: llamar no la modifica. El número nunca viaja
+// desde el navegador: se manda la fila y el servidor busca el teléfono.
+router.post('/:hojaId/filas/:filaId/llamar', exigeNivel('LECTOR'), datos.llamar);
+router.get ('/:hojaId/llamadas/:itemId',     exigeNivel('LECTOR'), datos.estadoLlamada);
+
 // ── Excel e historial ─────────────────────────────────────────────────────────
 // Descargar saca la base completa del ERP a un Excel que ya vive fuera de
-// nuestro control. Asesores y supervisores pueden LEER y EDITAR, pero
-// no llevarse el archivo entero. El bloqueo va en el servidor, no escondiendo
-// el botón: esconderlo solo evita el clic, no la petición.
-router.get ('/:hojaId/exportar',  sinDescargaAsesor, exigeNivel('LECTOR'), datos.exportar);
+// nuestro control. El resto de perfiles puede LEER y EDITAR según su permiso
+// en la hoja, pero no llevarse el archivo entero. El bloqueo va en el
+// servidor, no escondiendo el botón: esconderlo solo evita el clic, no la petición.
+router.get ('/:hojaId/exportar',  puedeDescargarHoja, exigeNivel('LECTOR'), datos.exportar);
 router.post('/:hojaId/importar',  exigeNivel('EDITOR'), subida.single('archivo'), datos.importar);
 router.get ('/:hojaId/historial', exigeNivel('LECTOR'), datos.historial);
 

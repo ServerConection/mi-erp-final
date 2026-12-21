@@ -83,10 +83,20 @@ function crearDialerController({ bitrixApp, db, portalUrl, now = () => Date.now(
   function app(req, res) { cabecerasEmbed(res); res.send(PAGINA_APP) }
   function install(req, res) { cabecerasEmbed(res); res.send(PAGINA_INSTALL) }
 
+  // Presencia del asesor (2026-12-18): cada consulta de la app deja constancia
+  // de que está abierta (cola) o en "Iniciar" (siguiente/estado). Nunca frena
+  // la respuesta: si falla, solo se pierde ese latido.
+  const latido = (req, tipo) => {
+    try {
+      Promise.resolve(svc.registrarPresencia(req.asesor.usuarioId, tipo, db))
+        .catch(err => console.warn('[AUTOMARCADOR-BX] presencia:', err.message))
+    } catch (err) { console.warn('[AUTOMARCADOR-BX] presencia:', err.message) }
+  }
+
   return {
     autenticar, app, install,
-    cola: responder(req => svc.resumenAsesor(req.asesor.usuarioId, db).then(r => ({ ...r, asesor: req.asesor.nombre }))),
-    siguiente: responder(req => svc.siguiente(req.asesor.usuarioId, db)),
+    cola: responder(req => { latido(req, 'cola'); return svc.resumenAsesor(req.asesor.usuarioId, db).then(r => ({ ...r, asesor: req.asesor.nombre })) }),
+    siguiente: responder(req => { latido(req, 'siguiente'); return svc.siguiente(req.asesor.usuarioId, db) }),
     resultado: responder(req => svc.registrarResultado(req.asesor.usuarioId, req.body || {}, db)),
     // Tipifica y mueve el deal en Bitrix a la etapa elegida (solo Novonet).
     // Si Bitrix falla, la tipificación igual queda guardada y el asesor ve el motivo.
@@ -109,6 +119,7 @@ function crearDialerController({ bitrixApp, db, portalUrl, now = () => Date.now(
     // La página pregunta aquí si la llamada ya terminó; el ERP lo resuelve con
     // el registro compartido (una consulta a Bitrix para todos los asesores).
     estado: responder(async (req) => {
+      latido(req, 'estado')
       if (!registro.configurado()) return { terminada: false, automatico: false }
       const item = await svc.itemEnLlamada(req.asesor.usuarioId, req.body?.item_id, db)
       if (!item) return { terminada: true, estado: null }

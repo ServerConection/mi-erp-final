@@ -11,7 +11,7 @@ import { Check, Plus, Trash2 } from 'lucide-react';
 import { hojasApi } from '../../hooks/useHojas';
 import { COLORES_HOJA, Modal, TIPO_UI } from './ui';
 
-const TIPOS = ['TEXTO', 'LISTA', 'FECHA', 'USUARIO'];
+const TIPOS = ['TEXTO', 'LISTA', 'FECHA', 'USUARIO', 'TELEFONO'];
 
 const PLANTILLAS = {
   llamadas: {
@@ -20,7 +20,7 @@ const PLANTILLAS = {
       { nombre: 'Asesor',    tipo: 'USUARIO', opciones: [] },
       { nombre: 'Fecha',     tipo: 'FECHA',   opciones: [] },
       { nombre: 'Cliente',   tipo: 'TEXTO',   opciones: [] },
-      { nombre: 'Teléfono',  tipo: 'TEXTO',   opciones: [] },
+      { nombre: 'Teléfono',  tipo: 'TELEFONO', opciones: [] },
       { nombre: 'Resultado', tipo: 'LISTA',   opciones: ['Contactado', 'No contesta', 'Volver a llamar', 'No interesado', 'Venta cerrada'] },
       { nombre: 'Observación', tipo: 'TEXTO', opciones: [] },
     ],

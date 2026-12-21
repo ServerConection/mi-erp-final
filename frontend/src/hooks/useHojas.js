@@ -82,6 +82,11 @@ export const hojasApi = {
     pedir(`/${id}/celdas`, { method: 'PUT', body: { filaId, columnaId, valor } }),
 
   historial: (id) => pedir(`/${id}/historial`),
+
+  // Botón de llamada (columnas TELEFONO): el navegador solo manda la fila.
+  estadoAutomarcador: ()                   => pedir('/automarcador/estado'),
+  llamar:             (id, filaId, columnaId) => pedir(`/${id}/filas/${filaId}/llamar`, { method: 'POST', body: { columnaId } }),
+  estadoLlamada:      (id, itemId)         => pedir(`/${id}/llamadas/${itemId}`),
   exportar:  (id) => pedir(`/${id}/exportar`, { blob: true }),
   importar:  (id, archivo) => {
     const form = new FormData();
@@ -187,10 +192,29 @@ export function descargar(blob, nombre) {
   URL.revokeObjectURL(url);
 }
 
-/** Ni asesores (perfil USUARIO) ni supervisores descargan. El servidor aplica la misma regla. */
+/**
+ * Máscara de teléfono para pintar al instante lo que la persona acaba de
+ * escribir, sin esperar al servidor. Misma forma que hojas.service.js:
+ * "0991234548" → "099 ••• ••48". El servidor nunca devuelve el número completo.
+ */
+export function mascaraTelefono(valor) {
+  if (valor === null || valor === undefined || valor === '') return valor ?? null;
+  let d = String(valor).replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (/^5930\d{8,9}$/.test(d)) d = `593${d.slice(4)}`;
+  const local = /^593\d{8,9}$/.test(d) ? `0${d.slice(3)}` : d;
+  if (local.length < 5) return '•••• ••';
+  return `${local.slice(0, 3)} ••• ••${local.slice(-2)}`;
+}
+
+/**
+ * Solo ADMINISTRADOR y GERENCIA (GERENTE y cargos derivados) descargan.
+ * Misma regla que backend/src/middleware/hojasAcceso.js, que es la que manda:
+ * esto solo oculta los botones.
+ */
 export function perfilPuedeDescargar() {
   try {
     const p = String(JSON.parse(localStorage.getItem('userProfile') || '{}')?.perfil || '').trim().toUpperCase();
-    return p !== '' && !/^(ASESOR|USUARIO|SUPERVISOR)/.test(p);
+    return p === 'ADMINISTRADOR' || /^GEREN(?:CIA|TE)(?:$|[ _-])/.test(p);
   } catch { return false; }
 }

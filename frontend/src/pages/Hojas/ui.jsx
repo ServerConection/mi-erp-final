@@ -22,6 +22,7 @@ export const TIPO_UI = {
   LISTA:   { label: 'Lista',       ayuda: 'Elegir de un desplegable' },
   FECHA:   { label: 'Fecha',       ayuda: 'Selector de calendario' },
   USUARIO: { label: 'Usuario',     ayuda: 'Elegir un usuario del ERP' },
+  TELEFONO:{ label: 'Teléfono',    ayuda: 'Número protegido, con botón de llamada' },
 };
 
 export const COLORES_HOJA = [

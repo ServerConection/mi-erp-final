@@ -21,7 +21,11 @@ ALTER TABLE public.hoj_historial ADD CONSTRAINT chk_hoj_historial_accion CHECK (
     'HOJA_CREADA', 'HOJA_EDITADA', 'PERMISO_OTORGADO', 'PERMISO_REVOCADO',
     'IMPORTACION',
     -- nuevas
-    'EXPORTACION', 'HOJA_ARCHIVADA', 'HOJA_DESARCHIVADA'
+    'EXPORTACION', 'HOJA_ARCHIVADA', 'HOJA_DESARCHIVADA',
+    -- botón de llamada (ver hojas_telefono.sql). Tiene que estar también aquí:
+    -- esta migración corre en cada arranque y, sin LLAMADA, el CHECK fallaría
+    -- en cuanto el historial tenga una llamada registrada.
+    'LLAMADA'
 ));
 
 -- ── 2. Índices para el panel de auditoría (cruza todas las hojas) ───────────

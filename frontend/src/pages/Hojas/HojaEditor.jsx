@@ -15,11 +15,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, Clock, Columns3, Download, Plus, Search,
+  ArrowLeft, Clock, Columns3, Download, Lock, Plus, Search,
   Share2, Trash2, Upload, Users,
 } from 'lucide-react';
 import {
-  hojasApi, useSocketHoja, puedeEditar, esDueno, descargar, perfilPuedeDescargar,
+  hojasApi, useSocketHoja, puedeEditar, esDueno, descargar, perfilPuedeDescargar, mascaraTelefono,
 } from '../../hooks/useHojas';
 import { Avatar, Cargando, ErrorBox, Modal, NivelBadge, Vacio, Aviso } from './ui';
 import Celda from './Celda';
@@ -28,6 +28,17 @@ import PermisosModal from './PermisosModal';
 import HistorialPanel from './HistorialPanel';
 
 const RETARDO_GUARDADO = 500;
+
+// Botón de llamada (columnas TELEFONO)
+const SONDEO_AUTOMARCADOR_MS = 10000;  // ¿el Automarcador de Bitrix está en "Iniciar"?
+const SONDEO_LLAMADA_MS      = 3000;   // estado de la llamada en curso
+const FASES_OCUPADO = ['enviando', 'cola', 'llamada'];
+const FASE_DE_ESTADO = { pendiente: 'cola', en_llamada: 'llamada', contestada: 'tipificar', no_contesta: 'tipificar', fallida: 'tipificar' };
+const PILDORA_AUTOMARCADOR = {
+  iniciado:     { texto: 'Automarcador conectado · en Iniciar', clase: 'bg-emerald-50 border-emerald-200 text-emerald-800', punto: 'bg-emerald-500' },
+  detenido:     { texto: 'Automarcador detenido',               clase: 'bg-amber-50 border-amber-200 text-amber-800',       punto: 'bg-amber-500' },
+  desconectado: { texto: 'Automarcador sin conectar',           clase: 'bg-rose-50 border-rose-200 text-rose-800',          punto: 'bg-rose-500' },
+};
 
 export default function HojaEditor({ hojaId, onVolver }) {
   const [datos, setDatos]       = useState(null);
@@ -46,6 +57,13 @@ export default function HojaEditor({ hojaId, onVolver }) {
 
   // Timers de guardado diferido, uno por celda.
   const timers = useRef(new Map());
+
+  // Botón de llamada: estado del Automarcador del usuario y la llamada en curso
+  // ({ filaId, columnaId, itemId, fase, inicio, segundos }). Solo una a la vez.
+  const [automarcador, setAutomarcador] = useState(null);  // { estado, mensaje }
+  const [llamada, setLlamada] = useState(null);
+  const llamadaRef = useRef(null);
+  useEffect(() => { llamadaRef.current = llamada; }, [llamada]);
 
   const notificar = (mensaje, tipo = 'info') => setAviso({ mensaje, tipo });
 
@@ -71,16 +89,10 @@ export default function HojaEditor({ hojaId, onVolver }) {
     catch { return null; }
   }, []);
 
-  // Los asesores (perfil USUARIO o ASESOR) no descargan el archivo. El
-  // servidor lo rechaza igual (ver hojas.routes.js); acá solo se evita
-  // mostrar un botón que va a fallar.
-  const puedeDescargar = useMemo(() => {
-    try {
-      const perfil = String(JSON.parse(localStorage.getItem('userProfile') || '{}')?.perfil || '').trim().toUpperCase();
-      return !['ASESOR', 'USUARIO'].includes(perfil);
-    }
-    catch { return false; }
-  }, []);
+  // Solo administradores y gerencia descargan el archivo. El servidor lo
+  // rechaza igual (ver hojas.routes.js); acá solo se evita mostrar un botón
+  // que va a fallar.
+  const puedeDescargar = useMemo(() => perfilPuedeDescargar(), []);
 
   const { avisarFoco } = useSocketHoja(hojaId, {
     // Un cambio que YO hice ya está pintado: ignoro el eco de mi propio evento.
@@ -161,8 +173,16 @@ export default function HojaEditor({ hojaId, onVolver }) {
   }, [seleccion, avisarFoco]);
 
   // ── Guardado de celdas ──────────────────────────────────────────────────────
-  const guardarCelda = useCallback((filaId, columnaId, valor) => {
+  const guardarCelda = useCallback((filaId, columnaId, valor, tipo) => {
     const clave = `${filaId}:${columnaId}`;
+    const esTel = tipo === 'TELEFONO';
+    // El teléfono nunca se pinta completo, ni siquiera a quien lo escribió.
+    const pintado = esTel ? mascaraTelefono(valor) : valor;
+
+    // Registrar algo en la fila que acaba de llamar = ya la tipificó.
+    if (!esTel && llamadaRef.current?.filaId === filaId && llamadaRef.current?.fase === 'tipificar') {
+      setLlamada(null);
+    }
 
     // Guardo el valor previo ANTES de pintar, por si hay que revertir.
     let previo;
@@ -175,7 +195,7 @@ export default function HojaEditor({ hojaId, onVolver }) {
           f.id === filaId
             ? {
                 ...f,
-                valores: { ...f.valores, [columnaId]: valor },
+                valores: { ...f.valores, [columnaId]: pintado },
                 rastro: { ...f.rastro, [columnaId]: { por: yo, at: new Date().toISOString() } },
               }
             : f
@@ -187,7 +207,16 @@ export default function HojaEditor({ hojaId, onVolver }) {
     timers.current.set(clave, setTimeout(async () => {
       timers.current.delete(clave);
       try {
-        await hojasApi.guardarCelda(hojaId, filaId, columnaId, valor);
+        const r = await hojasApi.guardarCelda(hojaId, filaId, columnaId, valor);
+        // Teléfono: lo que vale es la máscara que devuelve el servidor.
+        if (esTel) {
+          setDatos(d => d && ({
+            ...d,
+            filas: d.filas.map(f =>
+              f.id === filaId ? { ...f, valores: { ...f.valores, [columnaId]: r?.data?.valor ?? pintado } } : f
+            ),
+          }));
+        }
       } catch (e) {
         setDatos(d => d && ({
           ...d,
@@ -205,6 +234,98 @@ export default function HojaEditor({ hojaId, onVolver }) {
     const pendientes = timers.current;
     return () => { for (const t of pendientes.values()) clearTimeout(t); };
   }, []);
+
+  // ── Botón de llamada ────────────────────────────────────────────────────────
+  const tieneTelefono = !!datos?.columnas?.some(c => c.tipo === 'TELEFONO');
+
+  // ¿El Automarcador de Bitrix de este usuario está en "Iniciar"? Solo se
+  // pregunta si la hoja tiene teléfonos, y no mientras la pestaña está oculta.
+  useEffect(() => {
+    if (!tieneTelefono) return undefined;
+    let vivo = true;
+    const consultar = async () => {
+      if (document.hidden) return;
+      try {
+        const r = await hojasApi.estadoAutomarcador();
+        if (vivo) setAutomarcador(r.data);
+      } catch { if (vivo) setAutomarcador(a => a || { estado: 'desconectado', mensaje: null }); }
+    };
+    consultar();
+    const t = setInterval(consultar, SONDEO_AUTOMARCADOR_MS);
+    document.addEventListener('visibilitychange', consultar);
+    return () => { vivo = false; clearInterval(t); document.removeEventListener('visibilitychange', consultar); };
+  }, [tieneTelefono]);
+
+  // Seguimiento de la llamada en curso: en cola → en llamada → terminó.
+  const faseLlamada = llamada?.fase;
+  const itemLlamada = llamada?.itemId;
+  useEffect(() => {
+    if (!itemLlamada || !['cola', 'llamada'].includes(faseLlamada)) return undefined;
+    let vivo = true;
+    const consultar = async () => {
+      try {
+        const r = await hojasApi.estadoLlamada(hojaId, itemLlamada);
+        if (!vivo) return;
+        const { estado, desde } = r.data;
+        if (estado === 'omitida') {
+          setLlamada(null);
+          notificar('La llamada no se realizó. Revisa el Automarcador en Bitrix e inténtalo de nuevo.', 'error');
+          return;
+        }
+        const fase = FASE_DE_ESTADO[estado] || 'cola';
+        setLlamada(l => (l && l.itemId === itemLlamada && l.fase !== fase)
+          ? { ...l, fase, inicio: fase === 'llamada' ? (desde ? new Date(desde).getTime() : Date.now()) : l.inicio, segundos: 0 }
+          : l);
+      } catch { /* un sondeo fallido no corta la llamada: se reintenta */ }
+    };
+    consultar();
+    const t = setInterval(consultar, SONDEO_LLAMADA_MS);
+    return () => { vivo = false; clearInterval(t); };
+  }, [hojaId, itemLlamada, faseLlamada]);
+
+  // Reloj de la llamada en curso.
+  useEffect(() => {
+    if (faseLlamada !== 'llamada') return undefined;
+    const t = setInterval(() => {
+      setLlamada(l => l && l.fase === 'llamada'
+        ? { ...l, segundos: Math.max(0, Math.floor((Date.now() - (l.inicio || Date.now())) / 1000)) }
+        : l);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [faseLlamada]);
+
+  // Estable a propósito (sin dependencias de estado): Celda está memorizada y
+  // conserva la función que recibió la primera vez.
+  const llamar = useCallback(async (filaId, columnaId) => {
+    if (FASES_OCUPADO.includes(llamadaRef.current?.fase)) return;
+    setLlamada({ filaId, columnaId, itemId: null, fase: 'enviando', inicio: null, segundos: 0 });
+    try {
+      const r = await hojasApi.llamar(hojaId, filaId, columnaId);
+      setLlamada({ filaId, columnaId, itemId: r.data.itemId, fase: 'cola', inicio: null, segundos: 0 });
+    } catch (e) {
+      setLlamada(null);
+      notificar(e.message, 'error');
+      // Si el servidor dice que el Automarcador no está en Iniciar, se refleja ya.
+      hojasApi.estadoAutomarcador().then(r => setAutomarcador(r.data)).catch(() => {});
+    }
+  }, [hojaId]);
+
+  const datosRef = useRef(null);
+  useEffect(() => { datosRef.current = datos; }, [datos]);
+
+  // "Resultado": lleva a la primera columna de lista de la fila (normalmente
+  // "Resultado") y abre el desplegable para tipificar sin buscar la fila.
+  const tipificar = useCallback((filaId) => {
+    const col = datosRef.current?.columnas?.find(c => c.tipo === 'LISTA');
+    if (!col) { setLlamada(null); return; }
+    setSeleccion({ filaId, columnaId: col.id });
+    setEditando({ filaId, columnaId: col.id });
+  }, []);
+  const bloqueoGeneral = !automarcador
+    ? 'Consultando el Automarcador…'
+    : automarcador.estado !== 'iniciado'
+      ? (automarcador.mensaje || 'Abre el Automarcador en Bitrix y presiona "Iniciar".')
+      : null;
 
   // ── Filas y columnas ────────────────────────────────────────────────────────
   const agregarFila = async () => {
@@ -353,6 +474,16 @@ export default function HojaEditor({ hojaId, onVolver }) {
           </div>
         )}
 
+        {tieneTelefono && automarcador && (
+          <span
+            className={`ml-2 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${PILDORA_AUTOMARCADOR[automarcador.estado]?.clase || ''}`}
+            role="status"
+          >
+            <span className={`h-2 w-2 rounded-full ${PILDORA_AUTOMARCADOR[automarcador.estado]?.punto || ''}`} />
+            {PILDORA_AUTOMARCADOR[automarcador.estado]?.texto}
+          </span>
+        )}
+
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -385,6 +516,13 @@ export default function HojaEditor({ hojaId, onVolver }) {
           )}
         </div>
       </div>
+
+      {tieneTelefono && automarcador && automarcador.estado !== 'iniciado' && (
+        <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          <span className="font-semibold">Para llamar:</span>
+          <span>{automarcador.mensaje || 'abre el Automarcador en Bitrix y presiona "Iniciar".'} Los botones se activan solos.</span>
+        </div>
+      )}
 
       {/* ── Grilla ─────────────────────────────────────────────────────────── */}
       <div className="flex-1 overflow-auto bg-slate-50 p-4">
@@ -429,6 +567,13 @@ export default function HojaEditor({ hojaId, onVolver }) {
                   {columnas.map(col => {
                     const activa   = seleccion?.filaId === fila.id && seleccion?.columnaId === col.id;
                     const enEdicion = editando?.filaId === fila.id && editando?.columnaId === col.id;
+                    const filaLlamando = llamada?.filaId === fila.id;
+                    const esTel = col.tipo === 'TELEFONO';
+                    const fondo = !filaLlamando ? undefined
+                      : llamada.fase === 'tipificar' ? 'bg-amber-50' : 'bg-emerald-50/70';
+                    const llamadaCelda = esTel && filaLlamando && llamada.columnaId === col.id ? llamada : null;
+                    const bloqueoLlamada = !esTel || llamadaCelda ? null
+                      : bloqueoGeneral || (FASES_OCUPADO.includes(llamada?.fase) ? 'Termina la llamada en curso' : null);
                     return (
                       <div key={col.id} style={{ width: col.ancho }} className="shrink-0">
                         <Celda
@@ -440,9 +585,14 @@ export default function HojaEditor({ hojaId, onVolver }) {
                           editando={enEdicion}
                           focoAjeno={focosAjenos[`${fila.id}:${col.id}`]}
                           rastro={fila.rastro?.[col.id]}
+                          fondo={fondo}
+                          llamada={llamadaCelda}
+                          bloqueoLlamada={bloqueoLlamada}
+                          onLlamar={() => llamar(fila.id, col.id)}
+                          onTipificar={() => tipificar(fila.id)}
                           onSeleccionar={() => setSeleccion({ filaId: fila.id, columnaId: col.id })}
                           onEmpezarEdicion={() => { setSeleccion({ filaId: fila.id, columnaId: col.id }); setEditando({ filaId: fila.id, columnaId: col.id }); }}
-                          onCambio={(v) => guardarCelda(fila.id, col.id, v)}
+                          onCambio={(v) => guardarCelda(fila.id, col.id, v, col.tipo)}
                           onSalir={alSalirDeCelda}
                         />
                       </div>
@@ -486,6 +636,11 @@ export default function HojaEditor({ hojaId, onVolver }) {
       <div className="flex items-center gap-4 border-t border-slate-200 bg-white px-4 py-2 text-xs text-slate-500">
         <span>{filasVisibles.length} de {datos.filas.length} registros</span>
         <span>{columnas.length} columnas</span>
+        {tieneTelefono && (
+          <span className="flex items-center gap-1">
+            <Lock className="w-3.5 h-3.5" /> Los teléfonos no se pueden ver, copiar ni descargar. Se llama por Bitrix.
+          </span>
+        )}
         {conectados.length > 0 && (
           <span className="ml-auto flex items-center gap-1.5">
             <Users className="w-3.5 h-3.5" />

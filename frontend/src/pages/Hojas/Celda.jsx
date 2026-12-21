@@ -12,7 +12,66 @@
  */
 
 import { memo, useEffect, useRef, useState } from 'react';
-import { Calendar, ChevronDown, User } from 'lucide-react';
+import { Calendar, ChevronDown, ListChecks, Lock, Phone, User } from 'lucide-react';
+
+// Botón de llamada de las columnas TELEFONO. `llamada` llega desde HojaEditor:
+//   { fase: 'enviando' | 'cola' | 'llamada' | 'tipificar', segundos }
+// `bloqueo` (texto) = no se puede llamar ahora y por qué.
+const ICONO_TEL = <Phone className="w-3.5 h-3.5" aria-hidden="true" />;
+const reloj = (s = 0) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+
+function BotonLlamada({ llamada, bloqueo, onLlamar, onTipificar }) {
+  const parar = (e) => e.stopPropagation();
+  const chip = 'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-semibold';
+  if (llamada?.fase === 'enviando') {
+    return <span className={`${chip} bg-slate-100 text-slate-500`}><span className="h-2 w-2 rounded-full bg-slate-400" />Enviando…</span>;
+  }
+  if (llamada?.fase === 'cola') {
+    return (
+      <span className={`${chip} bg-blue-50 text-blue-700`} title="Contesta en el Automarcador de Bitrix">
+        <span className="h-2 w-2 rounded-full bg-blue-600" />En cola
+      </span>
+    );
+  }
+  if (llamada?.fase === 'llamada') {
+    return (
+      <span className={`${chip} bg-emerald-50 text-emerald-700`} title="En llamada por Bitrix">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />{reloj(llamada.segundos)}
+      </span>
+    );
+  }
+  if (llamada?.fase === 'tipificar') {
+    return (
+      <button
+        type="button"
+        onClick={(e) => { parar(e); onTipificar(); }}
+        className={`${chip} border border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100`}
+        title="La llamada terminó: registra el resultado en esta fila"
+      >
+        <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />Resultado
+      </button>
+    );
+  }
+  if (bloqueo) {
+    return (
+      <button type="button" disabled title={bloqueo} aria-label={`Llamar (no disponible: ${bloqueo})`}
+        className={`${chip} cursor-not-allowed bg-slate-100 text-slate-400`}>
+        {ICONO_TEL}Llamar
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={(e) => { parar(e); onLlamar(); }}
+      onDoubleClick={parar}
+      className={`${chip} bg-emerald-600 text-white hover:bg-emerald-700`}
+      title="Llamar por el Automarcador de Bitrix"
+    >
+      {ICONO_TEL}Llamar
+    </button>
+  );
+}
 
 function CeldaBase({
   valor,
@@ -23,19 +82,28 @@ function CeldaBase({
   editando,
   focoAjeno,       // { nombre, color } si otra persona está parada aquí
   rastro,          // { por, at } — quién escribió este valor y cuándo
+  llamada,         // solo TELEFONO: estado de la llamada de esta fila
+  bloqueoLlamada,  // solo TELEFONO: por qué no se puede llamar ahora (o null)
+  fondo,           // color de fondo de la fila (llamada en curso / por tipificar)
+  onLlamar,
+  onTipificar,
   onSeleccionar,
   onEmpezarEdicion,
   onCambio,
   onSalir,
 }) {
-  const [borrador, setBorrador] = useState(valor ?? '');
+  const [borrador, setBorrador] = useState(columna.tipo === 'TELEFONO' ? '' : (valor ?? ''));
   const ref = useRef(null);
 
   // Si el valor llega desde otro usuario por socket y no estamos editando,
   // se adopta. Si estamos editando, se respeta lo que la persona está tecleando.
+  const esTelefono = columna.tipo === 'TELEFONO';
+
   useEffect(() => {
-    if (!editando) setBorrador(valor ?? '');
-  }, [valor, editando]);
+    // Teléfono: lo que se ve es la máscara, no el número. Editar = escribir
+    // el número nuevo desde cero, nunca partir de "099 ••• ••48".
+    if (!editando) setBorrador(esTelefono ? '' : (valor ?? ''));
+  }, [valor, editando, esTelefono]);
 
   useEffect(() => {
     if (editando && ref.current) {
@@ -45,6 +113,8 @@ function CeldaBase({
   }, [editando]);
 
   const confirmar = (nuevo) => {
+    // En un teléfono, dejar el campo vacío es "no cambiar", no "borrar".
+    if (esTelefono) { if (String(nuevo ?? '').trim()) onCambio(String(nuevo).trim()); return; }
     if (String(nuevo ?? '') !== String(valor ?? '')) onCambio(nuevo === '' ? null : nuevo);
   };
 
@@ -55,7 +125,7 @@ function CeldaBase({
       onSalir('abajo');
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      setBorrador(valor ?? '');
+      setBorrador(esTelefono ? '' : (valor ?? ''));
       onSalir('quedarse');
     } else if (e.key === 'Tab') {
       e.preventDefault();
@@ -129,8 +199,11 @@ function CeldaBase({
       <div className={base} style={estilo}>
         <input
           ref={ref}
-          type={columna.tipo === 'FECHA' ? 'date' : 'text'}
+          type={columna.tipo === 'FECHA' ? 'date' : esTelefono ? 'tel' : 'text'}
           value={borrador ?? ''}
+          placeholder={esTelefono ? (valor ? `Reemplazar ${valor}` : 'Ej. 0991234567') : undefined}
+          aria-label={esTelefono ? `Nuevo número para ${columna.nombre}` : undefined}
+          autoComplete={esTelefono ? 'off' : undefined}
           onChange={(e) => setBorrador(e.target.value)}
           onBlur={() => { confirmar(borrador); onSalir('quedarse'); }}
           onKeyDown={alTeclado}
@@ -157,13 +230,19 @@ function CeldaBase({
 
   return (
     <div
-      className={`${base} flex items-center gap-1 cursor-${bloqueada ? 'default' : 'cell'} ${bloqueada ? 'bg-slate-50/60' : 'bg-white hover:bg-slate-50'} overflow-hidden`}
+      className={`${base} flex items-center gap-1 cursor-${bloqueada ? 'default' : 'cell'} ${fondo || (bloqueada ? 'bg-slate-50/60' : 'bg-white hover:bg-slate-50')} overflow-hidden`}
       style={estilo}
       onClick={onSeleccionar}
       onDoubleClick={() => !bloqueada && onEmpezarEdicion()}
-      title={pista}
+      title={esTelefono ? (valor ? 'Número protegido' : undefined) : pista}
     >
-      <span className="truncate">{mostrado}</span>
+      {esTelefono && valor && <Lock className="w-3 h-3 shrink-0 text-slate-400" aria-hidden="true" />}
+      <span className={`truncate ${esTelefono ? 'select-none font-mono text-[13px] text-slate-600' : ''}`}>{mostrado}</span>
+      {esTelefono && valor && (
+        <span className="ml-auto flex shrink-0 items-center">
+          <BotonLlamada llamada={llamada} bloqueo={bloqueoLlamada} onLlamar={onLlamar} onTipificar={onTipificar} />
+        </span>
+      )}
 
       {!bloqueada && seleccionada && columna.tipo === 'LISTA'   && <ChevronDown className="ml-auto w-3.5 h-3.5 shrink-0 text-slate-400" />}
       {!bloqueada && seleccionada && columna.tipo === 'FECHA'   && <Calendar    className="ml-auto w-3.5 h-3.5 shrink-0 text-slate-400" />}
@@ -193,5 +272,9 @@ export default memo(CeldaBase, (a, b) =>
   a.columna === b.columna &&
   a.usuarios === b.usuarios &&
   a.focoAjeno?.usuarioId === b.focoAjeno?.usuarioId &&
-  a.rastro?.at === b.rastro?.at
+  a.rastro?.at === b.rastro?.at &&
+  a.fondo === b.fondo &&
+  a.bloqueoLlamada === b.bloqueoLlamada &&
+  a.llamada?.fase === b.llamada?.fase &&
+  a.llamada?.segundos === b.llamada?.segundos
 );

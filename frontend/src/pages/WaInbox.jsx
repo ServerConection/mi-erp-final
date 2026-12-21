@@ -714,6 +714,15 @@ export default function WaInbox({ dealId = null, fixedLineName = "", initialConv
   // mismo celular; el asesor toca el ícono de teléfono y llama por Bitrix24.
   const esApkWabot = () => Boolean(window.Capacitor?.isNativePlatform?.())
     || (/Android/i.test(navigator.userAgent) && /; wv\)/.test(navigator.userAgent));
+  // Llamar por WhatsApp Desktop de esta PC: abre el enlace erpllamar: que
+  // atiende el programa de "Llamadas WhatsApp" (instalar-llamadas-whatsapp.bat).
+  const llamarPorWhatsapp = () => {
+    const numero = String(selected?.wa_number || "").replace(/\D/g, "");
+    if (!numero) { alert("Esta conversación no tiene un número válido."); return; }
+    const a = document.createElement("a");
+    a.href = `erpllamar:${numero}`;
+    a.click();
+  };
   const llamarPorBitrix = async () => {
     if (!selected?.id || llamandoBitrix) return;
     const urlDeal = selected.bitrix_deal_id ? bitrixDealUrl(selected.bitrix_deal_id) : null;
@@ -968,6 +977,14 @@ export default function WaInbox({ dealId = null, fixedLineName = "", initialConv
                 className="text-xs bg-amber-50 border border-amber-200 text-amber-700 px-3 py-1.5 rounded-lg hover:bg-amber-100 transition-colors disabled:opacity-60 whitespace-nowrap">
                 {llamandoBitrix ? "Enviando…" : "📞 Llamar (Bitrix)"}
               </button>
+              {/* Llamar por WhatsApp Desktop (solo en PC; requiere el programa instalado) */}
+              {!esApkWabot() && (
+                <button onClick={llamarPorWhatsapp}
+                  title="Llamar con el WhatsApp Desktop de esta PC (requiere el programa de Llamadas WhatsApp)"
+                  className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-100 transition-colors whitespace-nowrap">
+                  📱 Llamar (WhatsApp)
+                </button>
+              )}
               {/* Llamadas: solo por Bitrix (botón de arriba). Se retiran el piloto
                   de WhatsApp Desktop y el enlace wa.me para evitar confusión. */}
               {!dealId && (selected.bitrix_deal_id ? (

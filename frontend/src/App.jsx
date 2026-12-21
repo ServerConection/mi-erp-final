@@ -19,6 +19,7 @@ import HomeModules    from "./pages/HomeModules";
 const Indicadores          = lazy(() => import("./pages/Indicadores"));
 const Horarios             = lazy(() => import("./pages/Horarios"));
 const Soporte              = lazy(() => import("./pages/Soporte"));
+const LlamadasWhatsappCampanas = lazy(() => import("./pages/LlamadasWhatsappCampanas"));
 const PilotoLlamadas       = lazy(() => import("./pages/PilotoLlamadas"));
 const IndicadoresVelsa     = lazy(() => import("./pages/IndicadoresVelsa"));
 const ComparativaSupervisores = lazy(() => import("./pages/ComparativaSupervisores"));
@@ -231,6 +232,7 @@ export default function App() {
             <Route path="ventas"                    element={<Ventas />} />
             <Route path="rrhh"                      element={<TalentoHumano />} />
             <Route path="horarios"                  element={<HorariosRoute><Horarios /></HorariosRoute>} />
+            <Route path="llamadas-whatsapp"         element={<LlamadasWhatsappCampanas />} />
             <Route path="piloto-llamadas"           element={<AdminOnlyRoute><PilotoLlamadas /></AdminOnlyRoute>} />
             <Route path="billetera"                 element={<BilleteraRoute><BilleteraDigital /></BilleteraRoute>} />
             <Route path="comisiones"                element={<ComisionesRoute><Comisiones /></ComisionesRoute>} />

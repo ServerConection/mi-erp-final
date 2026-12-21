@@ -4,6 +4,7 @@ import { getSocketCompartido } from "../utils/socketCompartido";
 import { leerModoOscuro, guardarModoOscuro, aplicarModoOscuro } from "../utils/modoOscuro";
 import { puedeAccederGestionables, puedeAccederBolsaLeads } from '../utils/accesoGestionables';
 import { rutaPermitidaAnalista, rutaPermitidaAtc } from '../utils/accesoAnalista';
+import { puedeAccederAutomarcador } from '../utils/accesoAutomarcador';
 import { puedeAccederAdministracion, puedeAccederBilletera, puedeAccederComisiones, puedeAccederHorarios, puedeVerMenuAdministracion } from '../utils/accesoAdministracion';
 import { registrarVisita, obtenerFavoritos, EVENTO_FAVORITOS } from '../utils/favoritosModulos';
 import {
@@ -452,6 +453,9 @@ const ALL_MENU_ITEMS = [
   { isSeparator: true, name: "sep-ventas", label: "Ventas & Seguimiento" },
   // NEXO IA: copiloto comercial. Antes solo estaba en el dashboard; misma ruta, sin restricción de perfil.
   { name: "NEXO IA", path: "/nexo-ia", icon: "✨", accessCheck: () => true },
+
+  // Campañas de llamadas por WhatsApp Desktop: asesores llaman, supervisión controla.
+  { name: "Llamadas WhatsApp", path: "/llamadas-whatsapp", icon: "📱", accessCheck: (p) => ['ASESOR', 'USUARIO'].includes(p) || puedeAccederAutomarcador(p) },
 
   // Mis negociaciones (deals Bitrix): solo administradores.
   { name: " Mis negociaciones", path: "/mis-negociaciones", icon: "🤝", accessCheck: (p) => isAdmin(p) },

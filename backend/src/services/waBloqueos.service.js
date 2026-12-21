@@ -16,6 +16,19 @@
  *
  * Para borrar el historial de prueba:
  *   DELETE FROM public.wa_bloqueos WHERE origen = 'historico';
+ *
+ * Bloqueos TEMPORALES (código 402) — 2026-12-21
+ *   WhatsApp restringe la cuenta por unas horas. Llega como <failure reason="402"
+ *   expire="<unix>" code="<motivo>">; Baileys lo entrega en lastDisconnect.error
+ *   con output.statusCode = 402 y data = esos atributos.
+ *
+ *   wa_bloqueos_temporales (una fila por bloqueo, no por cada aviso de WhatsApp)
+ *     bloqueado_en  → cuándo llegó el primer 402 de ese bloqueo
+ *     hasta         → hora de fin informada por WhatsApp (NULL si no la envió)
+ *     motivo_codigo → código de motivo de WhatsApp (atributo "code")
+ *     avisos        → cuántos 402 llegaron durante el mismo bloqueo
+ *   Usa los mismos nombres de columna que wa_bloqueos (numero, asesor_id,
+ *   empresa, bloqueado_en) para compartir los filtros del reporte.
  */
 const { query } = require('../config/db');
 
@@ -36,6 +49,22 @@ async function crearTablaYCargarHistorial() {
     CREATE INDEX IF NOT EXISTS idx_wa_bloqueos_fecha  ON public.wa_bloqueos (bloqueado_en DESC);
     CREATE INDEX IF NOT EXISTS idx_wa_bloqueos_asesor ON public.wa_bloqueos (asesor_id, bloqueado_en DESC);
     CREATE INDEX IF NOT EXISTS idx_wa_bloqueos_numero ON public.wa_bloqueos (numero);
+
+    CREATE TABLE IF NOT EXISTS public.wa_bloqueos_temporales (
+      id            BIGSERIAL PRIMARY KEY,
+      line_id       UUID,
+      numero        VARCHAR(30),
+      asesor_id     INTEGER,
+      empresa       VARCHAR(30),
+      motivo_codigo INTEGER,
+      bloqueado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      hasta         TIMESTAMPTZ,
+      ultimo_aviso  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      avisos        INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE INDEX IF NOT EXISTS idx_wa_btemp_fecha  ON public.wa_bloqueos_temporales (bloqueado_en DESC);
+    CREATE INDEX IF NOT EXISTS idx_wa_btemp_asesor ON public.wa_bloqueos_temporales (asesor_id, bloqueado_en DESC);
+    CREATE INDEX IF NOT EXISTS idx_wa_btemp_linea  ON public.wa_bloqueos_temporales (line_id, bloqueado_en DESC);
   `);
 
   // Historial: IPs retiradas por bloqueo real. NOT EXISTS evita duplicar
@@ -94,4 +123,55 @@ async function registrarBloqueo(lineId, codigo = 403) {
   }
 }
 
-module.exports = { asegurarTablaBloqueos, registrarBloqueo };
+// Hora de fin que manda WhatsApp en el atributo "expire" (segundos Unix).
+// Devuelve null si no viene o no es una fecha razonable (hasta 1 año).
+function horaFinBloqueo(datos) {
+  const seg = Number(datos?.expire);
+  if (!Number.isFinite(seg) || seg <= 0) return null;
+  const fecha = new Date(seg * 1000);
+  const ahora = Date.now();
+  if (fecha.getTime() < ahora - 7 * 86400000 || fecha.getTime() > ahora + 366 * 86400000) return null;
+  return fecha;
+}
+
+// Registra un bloqueo temporal (402). Si la línea ya tiene un bloqueo vigente
+// (sin fecha de fin y de las últimas 48 h, o con fin aún no vencido), suma el
+// aviso a ese mismo bloqueo en vez de crear otro. Nunca lanza error.
+// Devuelve la hora de fin conocida (Date) o null.
+async function registrarBloqueoTemporal(lineId, datos = {}) {
+  const hasta = horaFinBloqueo(datos);
+  const motivo = Number.isFinite(Number(datos?.code)) ? Number(datos.code) : null;
+  try {
+    await asegurarTablaBloqueos();
+    const actual = await query(`
+      UPDATE public.wa_bloqueos_temporales
+         SET avisos = avisos + 1, ultimo_aviso = NOW(),
+             hasta = COALESCE($2::timestamptz, hasta),
+             motivo_codigo = COALESCE($3, motivo_codigo)
+       WHERE id = (
+         SELECT id FROM public.wa_bloqueos_temporales
+          WHERE line_id = $1
+            AND ((hasta IS NULL AND bloqueado_en > NOW() - INTERVAL '48 hours')
+                 OR hasta > NOW() - INTERVAL '10 minutes')
+          ORDER BY bloqueado_en DESC LIMIT 1)
+      RETURNING hasta`, [lineId, hasta, motivo]);
+    if (actual.rows.length) return actual.rows[0].hasta || hasta;
+
+    await query(`
+      INSERT INTO public.wa_bloqueos_temporales (line_id, numero, asesor_id, empresa, motivo_codigo, hasta)
+      SELECT l.id,
+             NULLIF(regexp_replace(COALESCE(l.phone_number, ''), '\\D', '', 'g'), ''),
+             l.created_by,
+             NULLIF(UPPER(BTRIM(COALESCE(u.empresa, ''))), ''),
+             $2, $3
+      FROM public.lines l
+      LEFT JOIN public.usuarios u ON u.id = l.created_by
+      WHERE l.id = $1
+    `, [lineId, motivo, hasta]);
+  } catch (e) {
+    console.warn(`[wa-bloqueos] No se pudo registrar el bloqueo temporal de la línea ${lineId}:`, e.message);
+  }
+  return hasta;
+}
+
+module.exports = { asegurarTablaBloqueos, registrarBloqueo, registrarBloqueoTemporal, horaFinBloqueo };

@@ -9,6 +9,10 @@
  *   - Resto (asesores): solo sus propios bloqueos
  *
  * Filtros: ?desde=YYYY-MM-DD&hasta=YYYY-MM-DD&numero=0991...&empresa=NOVONET&asesor_id=12
+ *
+ * 2026-12-21: también los BLOQUEOS TEMPORALES (código 402, wa_bloqueos_temporales).
+ * Comparten los filtros (mismas columnas, alias b). No suman en las tarjetas ni
+ * en el gráfico por hora, que siguen siendo solo de bloqueos 403.
  */
 const db = require('../config/db');
 const { esMandoWabot, empresasVisiblesWabot } = require('../shared/waAccesoEmpresa');
@@ -81,8 +85,10 @@ async function empresasDisponibles(scope) {
   if (scope.tipo === 'propio') return [];
   if (scope.visibles) return scope.visibles;
   const { rows } = await db.query(`
-    SELECT DISTINCT empresa FROM public.wa_bloqueos
-    WHERE empresa IS NOT NULL ORDER BY 1
+    SELECT empresa FROM public.wa_bloqueos WHERE empresa IS NOT NULL
+    UNION
+    SELECT empresa FROM public.wa_bloqueos_temporales WHERE empresa IS NOT NULL
+    ORDER BY 1
   `);
   return rows.map((r) => r.empresa);
 }
@@ -100,7 +106,9 @@ async function asesoresDisponibles(scope) {
   }
   const { rows } = await db.query(`
     SELECT b.asesor_id AS id, ${NOMBRE_ASESOR} AS nombre, MAX(b.empresa) AS empresa
-    FROM public.wa_bloqueos b
+    FROM (SELECT asesor_id, empresa FROM public.wa_bloqueos
+          UNION ALL
+          SELECT asesor_id, empresa FROM public.wa_bloqueos_temporales) b
     LEFT JOIN public.usuarios u ON u.id = b.asesor_id
     WHERE ${where}
     GROUP BY b.asesor_id, u.nombres, u.apellidos, u.usuario
@@ -120,7 +128,7 @@ async function resumen(req, res) {
     await asegurarTablaBloqueos();
     const { params, where } = f;
 
-    const [totales, porHora, porAsesor, empresas, asesores] = await Promise.all([
+    const [totales, porHora, porAsesor, empresas, asesores, temporales] = await Promise.all([
       db.query(`
         SELECT COUNT(*)::int                  AS bloqueos,
                COUNT(DISTINCT b.numero)::int  AS numeros,
@@ -131,21 +139,37 @@ async function resumen(req, res) {
                COUNT(*)::int AS bloqueos
         FROM public.wa_bloqueos b WHERE ${where}
         GROUP BY 1`, params),
+      // Asesores con bloqueos 403 y/o temporales (402): así quien solo tuvo
+      // bloqueos temporales también aparece y se puede abrir su historial.
       db.query(`
-        SELECT b.asesor_id,
+        WITH base AS (
+          SELECT b.asesor_id, b.empresa, b.numero, b.bloqueado_en, 'B' AS tipo
+            FROM public.wa_bloqueos b WHERE ${where}
+          UNION ALL
+          SELECT b.asesor_id, b.empresa, b.numero, b.bloqueado_en, 'T' AS tipo
+            FROM public.wa_bloqueos_temporales b WHERE ${where}
+        )
+        SELECT x.asesor_id,
                ${NOMBRE_ASESOR} AS asesor,
-               MAX(b.empresa) AS empresa,
-               COUNT(DISTINCT b.numero)::int AS numeros,
-               COUNT(*)::int AS bloqueos,
-               MAX(b.bloqueado_en) AS ultimo_en,
-               (ARRAY_AGG(b.numero ORDER BY b.bloqueado_en DESC))[1] AS ultimo_numero
-        FROM public.wa_bloqueos b
-        LEFT JOIN public.usuarios u ON u.id = b.asesor_id
-        WHERE ${where}
-        GROUP BY b.asesor_id, u.nombres, u.apellidos, u.usuario
-        ORDER BY numeros DESC, ultimo_en DESC`, params),
+               MAX(x.empresa) AS empresa,
+               COUNT(DISTINCT x.numero) FILTER (WHERE x.tipo = 'B')::int AS numeros,
+               COUNT(*) FILTER (WHERE x.tipo = 'B')::int AS bloqueos,
+               COUNT(*) FILTER (WHERE x.tipo = 'T')::int AS temporales,
+               MAX(x.bloqueado_en) FILTER (WHERE x.tipo = 'B') AS ultimo_en,
+               (ARRAY_AGG(x.numero ORDER BY x.bloqueado_en DESC) FILTER (WHERE x.tipo = 'B'))[1] AS ultimo_numero,
+               MAX(x.bloqueado_en) AS ultimo_evento
+        FROM base x
+        LEFT JOIN public.usuarios u ON u.id = x.asesor_id
+        GROUP BY x.asesor_id, u.nombres, u.apellidos, u.usuario
+        ORDER BY numeros DESC, temporales DESC, ultimo_evento DESC`, params),
       empresasDisponibles(scope),
       asesoresDisponibles(scope),
+      // Tarjeta "Bloqueos temporales": números distintos, total y cuántos siguen vigentes.
+      db.query(`
+        SELECT COUNT(*)::int                                               AS n,
+               COUNT(DISTINCT b.numero)::int                               AS numeros,
+               COUNT(*) FILTER (WHERE b.hasta IS NOT NULL AND b.hasta > NOW())::int AS activos
+        FROM public.wa_bloqueos_temporales b WHERE ${where}`, params),
     ]);
 
     const horas = Array.from({ length: 24 }, () => 0);
@@ -158,7 +182,12 @@ async function resumen(req, res) {
         alcance: scope.tipo,
         empresas,
         asesores,
-        totales: totales.rows[0],
+        totales: {
+          ...totales.rows[0],
+          temporales: temporales.rows[0]?.n || 0,
+          temporales_numeros: temporales.rows[0]?.numeros || 0,
+          temporales_activos: temporales.rows[0]?.activos || 0,
+        },
         horas,
         filas: porAsesor.rows.map((r) => ({ ...r, asesor: r.asesor || 'Sin asesor asignado' })),
       },
@@ -189,16 +218,30 @@ async function detalleAsesor(req, res) {
       where += ` AND b.asesor_id = $${params.length}`;
     }
 
-    const { rows } = await db.query(`
-      SELECT b.id, b.numero, b.bloqueado_en, b.origen, b.empresa,
-             l.name AS linea
-      FROM public.wa_bloqueos b
-      LEFT JOIN public.lines l ON l.id = b.line_id
-      WHERE ${where}
-      ORDER BY b.bloqueado_en DESC
-      LIMIT 1000`, params);
+    const [bloqueos, temporales] = await Promise.all([
+      db.query(`
+        SELECT b.id, b.numero, b.bloqueado_en, b.origen, b.empresa,
+               l.name AS linea
+        FROM public.wa_bloqueos b
+        LEFT JOIN public.lines l ON l.id = b.line_id
+        WHERE ${where}
+        ORDER BY b.bloqueado_en DESC
+        LIMIT 1000`, params),
+      // Bloqueos temporales (402): duración = hasta − inicio; "activo" si aún no vence.
+      db.query(`
+        SELECT b.id, b.numero, b.bloqueado_en, b.hasta, b.avisos, b.motivo_codigo,
+               l.name AS linea,
+               (b.hasta IS NOT NULL AND b.hasta > NOW()) AS activo,
+               CASE WHEN b.hasta IS NOT NULL
+                    THEN GREATEST(0, EXTRACT(EPOCH FROM (b.hasta - b.bloqueado_en)))::int END AS duracion_seg
+        FROM public.wa_bloqueos_temporales b
+        LEFT JOIN public.lines l ON l.id = b.line_id
+        WHERE ${where}
+        ORDER BY b.bloqueado_en DESC
+        LIMIT 1000`, params),
+    ]);
 
-    return res.json({ success: true, data: rows });
+    return res.json({ success: true, data: bloqueos.rows, temporales: temporales.rows });
   } catch (error) {
     console.error('[wa-bloqueos/detalle]', error);
     return res.status(500).json({ success: false, error: 'No se pudo cargar el detalle del asesor' });

@@ -20,6 +20,23 @@ async function asegurarTrazabilidadHojas() {
     console.error('[Hojas] ⚠️ No se pudo aplicar la migración de trazabilidad:', err.message);
     console.error('[Hojas] ⚠️ El módulo sigue funcionando; no se registrarán exportaciones ni archivados.');
     return false;
+  } finally {
+    // Va DESPUÉS de la trazabilidad y en su propio try: si falla, las
+    // columnas TELÉFONO no se pueden crear, pero el resto del módulo sigue igual.
+    await asegurarTelefonoHojas();
+  }
+}
+
+/** Tipo de columna TELEFONO + acción LLAMADA del historial (botón de llamada). */
+async function asegurarTelefonoHojas() {
+  try {
+    const sql = fs.readFileSync(path.join(__dirname, '../migrations/hojas_telefono.sql'), 'utf8');
+    await pool.query(sql);
+    console.log('[Hojas] Columnas de teléfono protegidas verificadas');
+    return true;
+  } catch (err) {
+    console.error('[Hojas] ⚠️ No se pudo aplicar la migración de teléfonos:', err.message);
+    return false;
   }
 }
 

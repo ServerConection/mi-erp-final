@@ -70,14 +70,9 @@ export default function AuditoriaPanel({ onVolver }) {
   const cambiar = (campo, valor) => setFiltros(f => ({ ...f, [campo]: valor }));
   const activos = Object.values(filtros).filter(Boolean).length;
 
-  // Los asesores (perfil USUARIO o ASESOR) no descargan; el servidor también
-  // lo rechaza (ver hojas.routes.js).
-  const puedeDescargar = (() => {
-    try {
-      const perfil = String(JSON.parse(localStorage.getItem('userProfile') || '{}')?.perfil || '').trim().toUpperCase();
-      return !['ASESOR', 'USUARIO'].includes(perfil);
-    } catch { return false; }
-  })();
+  // Solo administradores y gerencia descargan; el servidor también lo
+  // rechaza (ver hojas.routes.js).
+  const puedeDescargar = perfilPuedeDescargar();
 
   const bajarCsv = async () => {
     setBajando(true);

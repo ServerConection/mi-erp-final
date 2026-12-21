@@ -108,6 +108,16 @@ ALTER TABLE automarcador_bx_items ADD COLUMN IF NOT EXISTS razon_descarte VARCHA
 ALTER TABLE automarcador_bx_items ADD COLUMN IF NOT EXISTS etapa_bitrix VARCHAR(80);
 ALTER TABLE automarcador_bx_items ADD COLUMN IF NOT EXISTS etapa_sync VARCHAR(250);
 ALTER TABLE automarcador_bx_items ADD COLUMN IF NOT EXISTS etapa_sync_at TIMESTAMPTZ;
+-- Presencia (2026-12-18): última vez que la app del asesor en Bitrix consultó
+-- la cola (abierta/detenida) o pidió el siguiente número / el estado de una
+-- llamada (en "Iniciar"). Lo usa Archivos compartidos para saber si el botón
+-- de llamada puede usarse.
+CREATE TABLE IF NOT EXISTS automarcador_bx_presencia (
+  usuario_id        INTEGER PRIMARY KEY,
+  ultimo_cola       TIMESTAMPTZ,
+  ultimo_siguiente  TIMESTAMPTZ,
+  ultimo_estado     TIMESTAMPTZ
+);
 `
 
 let esquemaListo = null
@@ -149,8 +159,7 @@ async function crearCampana(user, { nombre, filtros, asesorIds, items }, db) {
 
   return db.transaction(async (client) => {
     const empresa = empresaDe(user)
-    // Dentro de una misma selección, cada teléfono entra una sola vez. No se
-    // bloquean contactos por campañas o conversaciones anteriores.
+    // Dentro de una misma selección, cada teléfono entra una sola vez.
     const unicos = []
     const vistos = new Set()
     for (const item of items) {
@@ -159,9 +168,34 @@ async function crearCampana(user, { nombre, filtros, asesorIds, items }, db) {
       vistos.add(telefono)
       unicos.push(item)
     }
-    const disponibles = unicos
-    if (!disponibles.length) {
+    if (!unicos.length) {
       const e = new Error('La selección no contiene teléfonos válidos')
+      e.status = 409
+      throw e
+    }
+
+    // 2026-12-21 — Una campaña nueva REEMPLAZA a las anteriores de esos asesores.
+    // Antes, la cola del asesor sumaba todas sus campañas activas más los
+    // "no contestó" que volvían solos con el reintento automático: si tenía 20,
+    // 10 quedaban en no contestó y se le cargaban 15 más, le salían 25.
+    const cierre = await cerrarCampanasAnteriores(client, empresa, ids)
+
+    // Un teléfono que otro asesor todavía tiene en cola en otra campaña activa
+    // no se vuelve a cargar, para que no lo llamen dos personas.
+    const enCola = await client.query(
+      `SELECT DISTINCT RIGHT(regexp_replace(i.telefono, '\\D', '', 'g'), 9) AS tel
+         FROM automarcador_bx_items i
+         JOIN automarcador_bx_campanas c ON c.id = i.campana_id
+        WHERE c.empresa = $1 AND c.estado IN ('activa', 'pausada')
+          AND c.nombre NOT LIKE $2
+          AND (i.estado IN ('pendiente', 'en_llamada') OR i.proximo_intento IS NOT NULL)
+          AND RIGHT(regexp_replace(i.telefono, '\\D', '', 'g'), 9) = ANY($3::text[])`,
+      [empresa, PREFIJO_LLAMADA_DIRECTA + '%', [...vistos]]
+    )
+    const ocupados = new Set(enCola.rows.map(r => r.tel))
+    const disponibles = unicos.filter(it => !ocupados.has(String(it.wa_number || '').replace(/\D/g, '').slice(-9)))
+    if (!disponibles.length) {
+      const e = new Error('Todos los teléfonos de la selección ya están en cola de otro asesor en una campaña activa')
       e.status = 409
       throw e
     }
@@ -190,8 +224,51 @@ async function crearCampana(user, { nombre, filtros, asesorIds, items }, db) {
         `INSERT INTO automarcador_bx_items (campana_id, usuario_id, telefono, nombre_cliente, deal_id)
          VALUES ${valores.join(',')}`, params)
     }
-    return { campana_id: campanaId, total: disponibles.length, por_asesor: porAsesor }
+    return {
+      campana_id: campanaId, total: disponibles.length, por_asesor: porAsesor,
+      omitidos_en_otra_campana: unicos.length - disponibles.length,
+      campanas_finalizadas: cierre.finalizadas, pendientes_cerrados: cierre.cerrados,
+    }
   })
+}
+
+// Prefijo de las campañas internas de llamadas directas (WABOT, Archivos...):
+// no se cierran al crear campañas, son llamadas sueltas del día.
+const PREFIJO_LLAMADA_DIRECTA = 'Llamada directa '
+
+// Cierra lo que esos asesores tenían por llamar en campañas anteriores (activas
+// o pausadas): los pendientes pasan a 'omitida' y se cancelan los reintentos
+// automáticos de los "no contestó". El estado de lo ya llamado no cambia, así
+// que el historial y los reportes quedan igual. Lo que está EN LLAMADA en ese
+// momento se respeta. Una campaña que se queda sin nada por llamar se finaliza;
+// si todavía tiene números de otros asesores, sigue activa para ellos.
+async function cerrarCampanasAnteriores(client, empresa, asesorIds) {
+  const cerrados = await client.query(
+    `UPDATE automarcador_bx_items i
+        SET estado = CASE WHEN i.estado = 'pendiente' THEN 'omitida' ELSE i.estado END,
+            proximo_intento = NULL, updated_at = NOW()
+       FROM automarcador_bx_campanas c
+      WHERE c.id = i.campana_id AND c.empresa = $1 AND c.estado IN ('activa', 'pausada')
+        AND c.nombre NOT LIKE $3
+        AND i.usuario_id = ANY($2::int[])
+        AND i.estado <> 'en_llamada'
+        AND (i.estado = 'pendiente' OR i.proximo_intento IS NOT NULL)
+      RETURNING i.campana_id`,
+    [empresa, asesorIds, PREFIJO_LLAMADA_DIRECTA + '%']
+  )
+  const campanas = [...new Set(cerrados.rows.map(r => r.campana_id))]
+  if (!campanas.length) return { cerrados: 0, finalizadas: [] }
+  const fin = await client.query(
+    `UPDATE automarcador_bx_campanas c SET estado = 'finalizada'
+      WHERE c.id = ANY($1::int[]) AND c.estado IN ('activa', 'pausada')
+        AND NOT EXISTS (
+          SELECT 1 FROM automarcador_bx_items i
+           WHERE i.campana_id = c.id
+             AND (i.estado IN ('pendiente', 'en_llamada') OR i.proximo_intento IS NOT NULL))
+      RETURNING c.id`,
+    [campanas]
+  )
+  return { cerrados: cerrados.rows.length, finalizadas: fin.rows.map(r => r.id) }
 }
 
 const ESTADOS_CAMPANA = ['activa', 'pausada', 'finalizada']
@@ -586,7 +663,9 @@ async function cambiarEstadoCampana(user, campanaId, estado, db) {
 // Encola UNA llamada directa (desde WABOT) para el asesor. Reutiliza la cola del
 // Automarcador: la pagina abierta en Bitrix la toma y marca con phoneTo. Aditivo:
 // no modifica campanas ni items existentes.
-async function encolarLlamadaDirecta(usuarioId, empresa, { telefono, nombre, deal_id }, db) {
+// `origen` (opcional) separa la campaña interna por módulo que pide la llamada
+// (WABOT por defecto, "Archivos compartidos"...), para poder reportarlas aparte.
+async function encolarLlamadaDirecta(usuarioId, empresa, { telefono, nombre, deal_id, origen }, db) {
   const uid = parseInt(usuarioId, 10)
   const tel = String(telefono || '').replace(/\D/g, '').slice(0, 20)
   if (!uid || uid < 1) { const e = new Error('Asesor invalido'); e.status = 400; throw e }
@@ -594,7 +673,7 @@ async function encolarLlamadaDirecta(usuarioId, empresa, { telefono, nombre, dea
   await asegurarEsquema(db)
   const empU = String(empresa || 'NOVONET').trim().toUpperCase()
   const emp = ['NOVONET', 'VELSA', 'SEMILLERO'].includes(empU) ? empU : 'NOVONET'
-  const NOMBRE_CAMP = 'Llamada directa WABOT'
+  const NOMBRE_CAMP = nombreCampanaDirecta(origen)
   const existente = await db.query(
     `SELECT id FROM automarcador_bx_campanas
       WHERE empresa = $1 AND nombre = $2 AND estado = 'activa' ORDER BY id LIMIT 1`, [emp, NOMBRE_CAMP])
@@ -614,8 +693,89 @@ async function encolarLlamadaDirecta(usuarioId, empresa, { telefono, nombre, dea
   return { item_id: r.rows[0].id }
 }
 
+const nombreCampanaDirecta = (origen) =>
+  `${PREFIJO_LLAMADA_DIRECTA}${String(origen || 'WABOT').trim().slice(0, 120) || 'WABOT'}`
+
+// ── Presencia de la app del asesor en Bitrix ──────────────────────────────
+// La app consulta /cola cada 5 s cuando está detenida, y /siguiente (o /estado
+// durante una llamada) cuando está en "Iniciar". Se guarda la última vez de
+// cada una; se escribe como mucho cada 8 s por asesor para no cargar la base.
+const COLUMNA_PRESENCIA = { cola: 'ultimo_cola', siguiente: 'ultimo_siguiente', estado: 'ultimo_estado' }
+const PRESENCIA_THROTTLE_MS = 8000
+const PRESENCIA_VENTANA_SEG = 25
+const ultimaPresencia = new Map()
+async function registrarPresencia(usuarioId, tipo, db) {
+  const columna = COLUMNA_PRESENCIA[tipo]
+  const uid = parseInt(usuarioId, 10)
+  if (!columna || !uid) return
+  const clave = `${uid}:${tipo}`
+  const ahora = Date.now()
+  if ((ultimaPresencia.get(clave) || 0) > ahora - PRESENCIA_THROTTLE_MS) return
+  ultimaPresencia.set(clave, ahora)
+  if (ultimaPresencia.size > 5000) ultimaPresencia.clear()
+  await asegurarEsquema(db)
+  await db.query(
+    `INSERT INTO automarcador_bx_presencia (usuario_id, ${columna}) VALUES ($1, NOW())
+     ON CONFLICT (usuario_id) DO UPDATE SET ${columna} = NOW()`, [uid])
+}
+
+// 'iniciado'     → la app está en "Iniciar" (marca sola los números que llegan)
+// 'detenido'     → la app está abierta en Bitrix pero detenida
+// 'desconectado' → la app no está abierta
+async function estadoPresencia(usuarioId, db) {
+  await asegurarEsquema(db)
+  const r = await db.query(
+    `SELECT GREATEST(ultimo_siguiente, ultimo_estado) > NOW() - make_interval(secs => $2) AS iniciado,
+            ultimo_cola > NOW() - make_interval(secs => $2)                          AS abierto
+       FROM automarcador_bx_presencia WHERE usuario_id = $1`,
+    [parseInt(usuarioId, 10) || 0, PRESENCIA_VENTANA_SEG])
+  const f = r.rows[0]
+  if (f?.iniciado) return 'iniciado'
+  if (f?.abierto) return 'detenido'
+  return 'desconectado'
+}
+
+// Llamada directa del asesor que sigue viva (en cola o en curso) para un
+// origen. Antes de mirar, se descartan las que quedaron en cola más de 10 min
+// sin que la app las tomara: no deben sonar horas después por sorpresa.
+async function llamadaDirectaActiva(usuarioId, origen, db) {
+  await asegurarEsquema(db)
+  const uid = parseInt(usuarioId, 10) || 0
+  const nombre = nombreCampanaDirecta(origen)
+  await db.query(
+    `UPDATE automarcador_bx_items i SET estado = 'omitida', updated_at = NOW()
+       FROM automarcador_bx_campanas c
+      WHERE c.id = i.campana_id AND c.nombre = $2 AND i.usuario_id = $1
+        AND i.estado = 'pendiente' AND i.intentos = 0 AND i.updated_at < NOW() - INTERVAL '10 minutes'`,
+    [uid, nombre])
+  const r = await db.query(
+    `SELECT i.id FROM automarcador_bx_items i
+       JOIN automarcador_bx_campanas c ON c.id = i.campana_id AND c.nombre = $2
+      WHERE i.usuario_id = $1 AND i.estado IN ('pendiente', 'en_llamada')
+      ORDER BY i.id DESC LIMIT 1`,
+    [uid, nombre])
+  return r.rows[0]?.id || null
+}
+
+// Estado de UNA llamada del asesor (para que la pantalla que la pidió muestre
+// En cola → En llamada → Terminada). Solo sus propias llamadas.
+async function estadoItem(usuarioId, itemId, db) {
+  await asegurarEsquema(db)
+  const r = await db.query(
+    `SELECT id, estado, intentos, ultimo_intento, duracion_seg, tipificacion
+       FROM automarcador_bx_items WHERE id = $1 AND usuario_id = $2`,
+    [parseInt(itemId, 10) || 0, parseInt(usuarioId, 10) || 0])
+  return r.rows[0] || null
+}
+
 module.exports = {
   DDL, OPCIONES_ETAPA, ETAPA_DE, marcarEtapa, ESTADOS_CAMPANA, TIPIFICACIONES_FINALES, TIPIFICACIONES_REINTENTO, MAX_INTENTOS, proximoIntento, contactabilidad, ESTADOS_FINALES, TIPIFICACIONES, tipificar, reporte, resumen, control, cambiarEstadoCampana, asegurarEsquema, listarAsesores, crearCampana, listarCampanas, reintentarNoContestados,
+<<<<<<< HEAD
   resumenAsesor, siguiente, registrarResultado, itemEnLlamada, encolarLlamadaDirecta, dealDeItem, TIPIFICACIONES_VENTA,
   _reset: () => { esquemaListo = null; tasasCache = { exp: 0, valor: {} } },
+=======
+  resumenAsesor, siguiente, registrarResultado, itemEnLlamada, encolarLlamadaDirecta,
+  registrarPresencia, estadoPresencia, llamadaDirectaActiva, estadoItem,
+  _reset: () => { esquemaListo = null; tasasCache = { exp: 0, valor: {} }; ultimaPresencia.clear() },
+>>>>>>> a36d4cbf5fc55aee78e12d690334b41b96b694d7
 }

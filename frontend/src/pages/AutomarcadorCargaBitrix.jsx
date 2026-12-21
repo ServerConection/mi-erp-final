@@ -80,7 +80,12 @@ export default function AutomarcadorCargaBitrix() {
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo crear la campaña");
       // Se limpia todo para que no se cree la misma campaña dos veces.
       setForm(formVacio()); setPreview(null); setAsesorIds([]); setCreadaBx(null);
-      mostrarPopup("ok", `Campaña #${j.data.campana_id} creada con ${j.data.total} número(s) para ${Object.keys(j.data.por_asesor || {}).length} asesor(es).`);
+      const extras = [
+        j.data.pendientes_cerrados ? `${j.data.pendientes_cerrados} pendiente(s) de campañas anteriores de esos asesores se cerraron` : "",
+        j.data.campanas_finalizadas?.length ? `campaña(s) finalizada(s): #${j.data.campanas_finalizadas.join(", #")}` : "",
+        j.data.omitidos_en_otra_campana ? `${j.data.omitidos_en_otra_campana} número(s) omitido(s) porque ya están en cola de otro asesor` : "",
+      ].filter(Boolean);
+      mostrarPopup("ok", `Campaña #${j.data.campana_id} creada con ${j.data.total} número(s) para ${Object.keys(j.data.por_asesor || {}).length} asesor(es).${extras.length ? " " + extras.join(" · ") + "." : ""}`);
       cargarCampanas();
     } catch (e) { mostrarPopup("error", e.message || "No se pudo crear la campaña"); }
     finally { setBusy(false); }

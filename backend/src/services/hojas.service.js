@@ -103,6 +103,19 @@ function normalizarValor(valor, columna) {
       return { ok: true, valor: String(id) };
     }
 
+    case 'TELEFONO': {
+      // Un valor enmascarado que vuelve tal cual (copiado de la pantalla) no
+      // es un número: se pide el número completo en vez de guardar basura.
+      if (texto.includes('•')) {
+        return { ok: false, error: `Escribe el número completo en ${columna.nombre}` };
+      }
+      const numero = normalizarTelefono(texto);
+      if (!numero) {
+        return { ok: false, error: `${columna.nombre}: número no válido (ej. 0991234567)` };
+      }
+      return { ok: true, valor: numero };
+    }
+
     case 'TEXTO':
     default: {
       if (texto.length > 2000) {
@@ -113,7 +126,39 @@ function normalizarValor(valor, columna) {
   }
 }
 
+// ══════════════════════════════════════════════════════════════════════════════
+// TELÉFONOS PROTEGIDOS (columna tipo TELEFONO, 2026-12-18)
+// El número completo solo vive en la base y en el servidor. Al navegador, al
+// Excel, al historial y al socket llega siempre enmascarado (099 ••• ••48).
+// Para llamar se manda el id de la fila: el servidor busca el número.
+// ══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Lleva un teléfono de Ecuador a formato internacional sin "+": 593 + 8 o 9
+ * dígitos (celular 5939XXXXXXXX, fijo 593[2-7]XXXXXXX). Devuelve null si no
+ * se puede interpretar como número ecuatoriano.
+ */
+function normalizarTelefono(valor) {
+  let d = String(valor ?? '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (/^5930\d{8,9}$/.test(d)) d = `593${d.slice(4)}`;  // "+593 099…": el 0 sobra
+  else if (/^0\d{8,9}$/.test(d)) d = `593${d.slice(1)}`;
+  else if (/^9\d{8}$/.test(d)) d = `593${d}`;
+  return /^593\d{8,9}$/.test(d) ? d : null;
+}
+
+/** "0991234548" → "099 ••• ••48". Nunca devuelve el número completo. */
+function mascaraTelefono(valor) {
+  if (valor === null || valor === undefined || valor === '') return valor ?? null;
+  const n = normalizarTelefono(valor);
+  const local = n ? `0${n.slice(3)}` : String(valor).replace(/\D/g, '');
+  if (local.length < 5) return '•••• ••';
+  return `${local.slice(0, 3)} ••• ••${local.slice(-2)}`;
+}
+
 module.exports = {
+  normalizarTelefono,
+  mascaraTelefono,
   salaDeHoja,
   emitirAHoja,
   registrarHistorial,

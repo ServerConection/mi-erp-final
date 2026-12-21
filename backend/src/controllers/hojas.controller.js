@@ -187,6 +187,9 @@ exports.opcionesFiltro = async (req, res) => {
 
 // Etiquetas legibles. La bitácora guarda códigos; una pantalla para personas
 // no debería mostrar "CELDA_EDITADA".
+const { mascaraTelefono } = require('../services/hojas.service');
+const tapar = (r, valor) => (r.accion === 'CELDA_EDITADA' && r.columna_tipo === 'TELEFONO' ? mascaraTelefono(valor) : valor);
+
 const ETIQUETA_ACCION = {
   HOJA_CREADA:       'Creó el archivo',
   HOJA_EDITADA:      'Editó los datos del archivo',
@@ -202,6 +205,7 @@ const ETIQUETA_ACCION = {
   PERMISO_REVOCADO:  'Quitó el acceso a alguien',
   IMPORTACION:       'Importó un Excel',
   EXPORTACION:       'Descargó el archivo',
+  LLAMADA:           'Llamó desde el archivo',
 };
 
 /**
@@ -243,7 +247,7 @@ exports.auditoria = async (req, res) => {
     const sql = `
       SELECT hh.id, hh.accion, hh.created_at, hh.valor_anterior, hh.valor_nuevo,
              hh.hoja_id, h.nombre AS hoja_nombre, h.empresa,
-             c.nombre AS columna_nombre,
+             c.nombre AS columna_nombre, c.tipo AS columna_tipo,
              u.usuario, u.nombres, u.apellidos
         FROM hoj_historial hh
         JOIN hoj_hojas h ON h.id = hh.hoja_id
@@ -266,8 +270,10 @@ exports.auditoria = async (req, res) => {
       archivo:       r.hoja_nombre,
       empresa:       r.empresa,
       columna:       r.columna_nombre,
-      valorAnterior: r.valor_anterior,
-      valorNuevo:    r.valor_nuevo,
+      // Teléfonos protegidos: también en la auditoría (y su CSV) van tapados,
+      // incluso cambios viejos de una columna que se protegió después.
+      valorAnterior: tapar(r, r.valor_anterior),
+      valorNuevo:    tapar(r, r.valor_nuevo),
     }));
 
     if (csv) {
@@ -344,10 +350,10 @@ exports.crear = async (req, res) => {
         [
           hoja.id,
           String(c.nombre || `Columna ${i + 1}`).slice(0, 100),
-          ['TEXTO', 'LISTA', 'FECHA', 'USUARIO'].includes(c.tipo) ? c.tipo : 'TEXTO',
+          ['TEXTO', 'LISTA', 'FECHA', 'USUARIO', 'TELEFONO'].includes(c.tipo) ? c.tipo : 'TEXTO',
           JSON.stringify(Array.isArray(c.opciones) ? c.opciones : []),
           i,
-          parseInt(c.ancho, 10) || 180,
+          parseInt(c.ancho, 10) || (c.tipo === 'TELEFONO' ? 240 : 180),
           c.soloLectura === true,
         ]
       );

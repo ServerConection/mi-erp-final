@@ -54,7 +54,7 @@ function montar({ flow, campania = null, botLinea = 'bot-1' }) {
 const flujo = (min = 10, destino = 'rec') => ({
   nodes: [
     { id: 's', type: 'startNode' },
-    { id: 'p', type: 'waitResponseNode', data: { question: 'Nombre?', variable: 'nombre', timeoutMinutes: min } },
+    { id: 'p', type: 'waitResponseNode', data: { question: 'Nombre?', variable: 'nombre', timeoutSeconds: min } },
     { id: 'ok', type: 'messageNode', data: { text: 'Hola {{nombre}}' } },
     { id: 'rec', type: 'messageNode', data: { text: 'Sigues ahi?' } },
   ],
@@ -79,7 +79,7 @@ test('si responde a tiempo, sigue el camino normal y se cancela', async () => {
   assert.deepEqual(db.enviados, ['Nombre?', 'Hola Ana'])
 })
 
-test('sin minutos configurados no se programa nada', async () => {
+test('sin segundos configurados no se programa nada', async () => {
   const db = montar({ flow: flujo(0) })
   await db.escribe('hola'); await db.revisar()
   assert.equal(db.conv.context_data._timeoutAt, undefined)
@@ -87,7 +87,7 @@ test('sin minutos configurados no se programa nada', async () => {
   assert.deepEqual(db.enviados, ['Nombre?', 'Hola Ana'])
 })
 
-test('con minutos pero sin conexion ⏰ no se programa nada', async () => {
+test('con segundos pero sin conexion ⏰ no se programa nada', async () => {
   const f = flujo(); f.edges.shift()
   const db = montar({ flow: f })
   await db.escribe('hola')
@@ -134,7 +134,7 @@ test('menu: opcion no reconocida reinicia el tiempo; opcion valida sigue su ruta
   const db = montar({ flow: {
     nodes: [
       { id: 's', type: 'startNode' },
-      { id: 'm', type: 'pollNode', data: { title: 'Menu', timeoutMinutes: 5, options: [{ label: 'Planes', nextNodeId: 'ok' }] } },
+      { id: 'm', type: 'pollNode', data: { title: 'Menu', timeoutSeconds: 5, options: [{ label: 'Planes', nextNodeId: 'ok' }] } },
       { id: 'ok', type: 'messageNode', data: { text: 'Planes!' } },
       { id: 'rec', type: 'messageNode', data: { text: 'Sigues ahi?' } },
     ],
@@ -145,4 +145,16 @@ test('menu: opcion no reconocida reinicia el tiempo; opcion valida sigue su ruta
   await db.escribe('1'); await db.revisar()
   assert.equal(db.enviados.at(-1), 'Planes!')
   assert.ok(!db.enviados.includes('Sigues ahi?'))
+})
+
+test('sin pregunta: solo espera; si responde guarda la variable y sigue, si no va a ⏰', async () => {
+  for (const responde of [true, false]) {
+    const f = flujo(); f.nodes[1].data.question = ''
+    const db = montar({ flow: f })
+    await db.escribe('hola')
+    assert.deepEqual(db.enviados, [])
+    if (responde) await db.escribe('Ana')
+    await db.revisar()
+    assert.deepEqual(db.enviados, [responde ? 'Hola Ana' : 'Sigues ahi?'])
+  }
 })

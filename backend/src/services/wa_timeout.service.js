@@ -2,11 +2,12 @@ const { query } = require('../config/db')
 const FlowEngine = require('./FlowEngine')
 
 /**
- * Chatbot WABOT: "si no responde en X minutos, ir a otro nodo".
+ * Chatbot WABOT: "si no responde en X segundos, ir a otro nodo".
  *
  * El vencimiento lo guarda FlowEngine en conversations.context_data
  * (_timeoutAt). Aquí solo se buscan los vencidos y se pide al motor que siga
- * por la salida 'timeout' del nodo. Solo se miran líneas conectadas en ESTE
+ * por la salida 'timeout' del nodo. Cada espera programa una revisión justo al
+ * vencer; la revisión periódica cubre reinicios y líneas caídas. Solo se miran líneas conectadas en ESTE
  * proceso: si la línea está caída, el vencimiento espera a que vuelva.
  */
 const REVISAR_CADA_MS = parseInt(process.env.WA_TIMEOUT_CHECK_MS || '15000', 10)
@@ -22,16 +23,23 @@ class TimeoutService {
   start() {
     this.interval = setInterval(() => this.checkTimeouts(), REVISAR_CADA_MS)
     this.interval.unref?.()
+    this.baileysManager.alProgramarTimeout = (segundos) => this.programar(segundos)
     console.log(`[TimeoutService] Iniciado — revisando cada ${REVISAR_CADA_MS / 1000}s`)
   }
 
+  programar(segundos) {
+    if (segundos > 3600) return // esperas largas: basta la revisión periódica
+    setTimeout(() => this.checkTimeouts(), segundos * 1000 + 250).unref?.()
+  }
+
   stop() {
+    this.baileysManager.alProgramarTimeout = null
     if (this.interval) clearInterval(this.interval)
     this.interval = null
   }
 
   async checkTimeouts() {
-    if (this.revisando) return
+    if (this.revisando) { this.repetir = true; return }
     this.revisando = true
     try {
       const lineas = Object.entries(this.baileysManager.getAllStatuses())
@@ -78,6 +86,11 @@ class TimeoutService {
       console.error('[TimeoutService] Error:', err.message)
     } finally {
       this.revisando = false
+    }
+    // Venció otra espera mientras se revisaba: mirar de nuevo.
+    if (this.repetir) {
+      this.repetir = false
+      await this.checkTimeouts()
     }
   }
 }

@@ -20,7 +20,7 @@ export function empresaGestionables(valor) {
   return null;
 }
 
-const USUARIOS_GESTIONABLES = new Set(['ARODRIGUEZ', 'DCRUZ', 'JASIMBANA']);
+const USUARIOS_GESTIONABLES = new Set(['ARODRIGUEZ', 'DCRUZ', 'JASIMBANA', 'JNAVARRETE']);
 
 export function tieneAccesoGestionables(usuario, empresaObjetivo) {
   const perfilOriginal = normalizar(usuario?.perfil || usuario?.rol);

@@ -12,7 +12,7 @@ import {
   IdCard, Stethoscope, Receipt, Brain, Handshake, Activity, LifeBuoy, ShoppingCart,
   Monitor, Bell, SearchCheck, Search, Shuffle, Tv, Smartphone, Package, Megaphone,
   BookOpen, FileSpreadsheet, Folder, Briefcase, CreditCard, MessageCircle, Home,
-  Target, Headset, PhoneCall, AlarmClock, Sparkles, PhoneOff,
+  Target, Headset, PhoneCall, AlarmClock, Sparkles, PhoneOff, X,
 } from "lucide-react";
 
 const API = import.meta.env.VITE_API_URL;
@@ -615,6 +615,34 @@ const ALL_MENU_ITEMS = [
 // ─────────────────────────────────────────────────────────────────────────────
 // DASHBOARD LAYOUT
 // ─────────────────────────────────────────────────────────────────────────────
+// ── Buscador del menú lateral (2026-12-22) ──────────────────────────────────
+// Normaliza para comparar sin tildes ni mayúsculas. Se hace carácter por
+// carácter para que el texto normalizado mida lo mismo que el original y así
+// poder resaltar la coincidencia en el nombre real.
+const normalizarBusqueda = (texto) =>
+  Array.from(String(texto || '')).map((ch) => {
+    const n = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return n.length === ch.length ? n : ch.toLowerCase();
+  }).join('');
+
+const MAX_SUGERENCIAS = 8;
+
+function TextoResaltado({ texto, consulta }) {
+  const limpio = String(texto || '').trim();
+  const q = normalizarBusqueda(consulta.trim());
+  const idx = q ? normalizarBusqueda(limpio).indexOf(q) : -1;
+  if (idx < 0) return <>{limpio}</>;
+  return (
+    <>
+      {limpio.slice(0, idx)}
+      <mark style={{ background: 'rgba(96,165,250,.28)', color: '#ffffff', borderRadius: 3, padding: '0 1px' }}>
+        {limpio.slice(idx, idx + q.length)}
+      </mark>
+      {limpio.slice(idx + q.length)}
+    </>
+  );
+}
+
 export default function DashboardLayout() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -808,6 +836,26 @@ export default function DashboardLayout() {
     return () => window.removeEventListener(EVENTO_FAVORITOS, refrescar);
   }, []);
 
+  // ── Buscador del menú: texto, sugerencia seleccionada y atajo Ctrl + K ──
+  const [busquedaMenu, setBusquedaMenu] = useState('');
+  const [sugerenciaSel, setSugerenciaSel] = useState(0);
+  const inputBusquedaRef = useRef(null);
+  const enfocarBuscador = () => {
+    setIsDesktopCollapsed(false);
+    if (window.innerWidth < 768) setSidebarOpen(true);   // en celular abre el menú
+    setTimeout(() => inputBusquedaRef.current?.focus(), 60);
+  };
+  useEffect(() => {
+    const alPresionar = (e) => {
+      if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k') {
+        e.preventDefault();
+        enfocarBuscador();
+      }
+    };
+    window.addEventListener('keydown', alPresionar);
+    return () => window.removeEventListener('keydown', alPresionar);
+  }, []);
+
   const handleLogout = () => {
     if (socketSingleton) {
       socketSingleton.disconnect();
@@ -899,6 +947,52 @@ export default function DashboardLayout() {
   // Los 6 módulos más visitados entre los que el usuario puede ver hoy (sin "Inicio").
   const favoritos = obtenerFavoritos(usuarioFavoritos, navItems.filter(i => !i.isGroup), 6);
 
+  // ── Sugerencias del buscador ──
+  // Salen de los mismos ítems que el usuario ya ve (respeta permisos). Incluye
+  // los hijos de grupos cerrados y guarda su categoría y grupo para mostrarlos.
+  const itemsBuscables = [];
+  {
+    let categoria = '';
+    const nombreGrupo = {};
+    for (const item of menuItems) {
+      if (item.isSeparator) { categoria = item.label; continue; }
+      if (item.isGroup) { nombreGrupo[item.groupId] = item.name.trim(); continue; }
+      if (!item.path) continue;
+      itemsBuscables.push({ ...item, categoria, grupo: item.group ? (nombreGrupo[item.group] || '') : '' });
+    }
+  }
+  const consultaMenu = normalizarBusqueda(busquedaMenu.trim());
+  const resultadosBusqueda = !consultaMenu ? [] : itemsBuscables
+    .map((item) => {
+      const nombre = normalizarBusqueda(item.name.trim());
+      const extra = normalizarBusqueda(`${item.categoria} ${item.grupo}`);
+      let puntaje = -1;
+      if (nombre.startsWith(consultaMenu)) puntaje = 0;
+      else if (nombre.split(/\s+/).some((pal) => pal.startsWith(consultaMenu))) puntaje = 1;
+      else if (nombre.includes(consultaMenu)) puntaje = 2;
+      else if (extra.includes(consultaMenu)) puntaje = 3;
+      return { item, puntaje };
+    })
+    .filter((r) => r.puntaje >= 0)
+    .sort((a, b) => a.puntaje - b.puntaje || a.item.name.trim().localeCompare(b.item.name.trim(), 'es'))
+    .map((r) => r.item);
+  const sugerencias = resultadosBusqueda.slice(0, MAX_SUGERENCIAS);
+  const selActual = Math.min(sugerenciaSel, Math.max(sugerencias.length - 1, 0));
+
+  const abrirSugerencia = (item) => {
+    if (!item) return;
+    navigate(item.path);
+    setBusquedaMenu('');
+    setSugerenciaSel(0);
+    setSidebarOpen(false);
+  };
+  const teclaBuscador = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setSugerenciaSel(Math.min(selActual + 1, sugerencias.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setSugerenciaSel(Math.max(selActual - 1, 0)); }
+    else if (e.key === 'Enter') { e.preventDefault(); abrirSugerencia(sugerencias[selActual]); }
+    else if (e.key === 'Escape') { e.preventDefault(); setBusquedaMenu(''); setSugerenciaSel(0); e.currentTarget.blur(); }
+  };
+
   return (
     <>
       {broadcast && (
@@ -908,6 +1002,8 @@ export default function DashboardLayout() {
       {/* ── Estilos del layout claro ── */}
       <style>{`
         .dl-sidebar-scrollbar::-webkit-scrollbar { width: 4px; }
+        .dl-buscador::placeholder { color: #8a9bc2; }
+        .dl-buscador:focus { background: rgba(255,255,255,.11) !important; border-color: rgba(96,165,250,.55) !important; }
         .dl-sidebar-scrollbar::-webkit-scrollbar-track { background: transparent; }
         .dl-sidebar-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 99px; }
         .dl-sidebar-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.22); }
@@ -1002,11 +1098,109 @@ export default function DashboardLayout() {
             )}
           </div>
 
+          {/* Buscador del menú (fijo arriba; Ctrl + K lo enfoca) */}
+          <div className="shrink-0" style={{ padding: isDesktopCollapsed ? "0.75rem 0.5rem 0" : "0.75rem 0.75rem 0" }}>
+            {isDesktopCollapsed ? (
+              <button
+                type="button"
+                onClick={enfocarBuscador}
+                title="Buscar módulo (Ctrl + K)"
+                className="w-full flex items-center justify-center dl-nav-btn"
+                style={{ borderRadius: 10, padding: "0.6rem 0", color: "#cbd5e1", background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.08)", cursor: "pointer" }}
+              >
+                <Search size={20} />
+              </button>
+            ) : (
+              <div style={{ position: "relative" }}>
+                <Search size={15} style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", color: "#8a9bc2", pointerEvents: "none" }} />
+                <input
+                  ref={inputBusquedaRef}
+                  value={busquedaMenu}
+                  onChange={(e) => { setBusquedaMenu(e.target.value); setSugerenciaSel(0); }}
+                  onKeyDown={teclaBuscador}
+                  placeholder="Buscar módulo…"
+                  aria-label="Buscar módulo en el menú"
+                  className="dl-buscador"
+                  style={{
+                    width: "100%", borderRadius: 10, padding: "0.5rem 2rem 0.5rem 2.1rem",
+                    fontSize: "0.8rem", color: "#f8fafc", outline: "none",
+                    background: "rgba(255,255,255,.07)", border: "1px solid rgba(255,255,255,.10)",
+                  }}
+                />
+                {busquedaMenu ? (
+                  <button
+                    type="button"
+                    onClick={() => { setBusquedaMenu(''); setSugerenciaSel(0); inputBusquedaRef.current?.focus(); }}
+                    title="Limpiar búsqueda"
+                    style={{ position: "absolute", right: 7, top: "50%", transform: "translateY(-50%)", color: "#8a9bc2", background: "transparent", border: "none", cursor: "pointer", display: "flex", padding: 2 }}
+                  >
+                    <X size={14} />
+                  </button>
+                ) : (
+                  <span style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", fontSize: "0.58rem", color: "#7c8db5", border: "1px solid rgba(255,255,255,.12)", borderRadius: 5, padding: "1px 5px", pointerEvents: "none" }}>
+                    Ctrl K
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Nav */}
           <nav
             className="flex-1 dl-sidebar-scrollbar overflow-y-auto"
             style={{ padding: isDesktopCollapsed ? "1rem 0.5rem" : "1rem 0.75rem" }}
           >
+            {consultaMenu && !isDesktopCollapsed ? (
+              <div>
+                <p style={{ fontSize: "0.58rem", fontWeight: 800, color: "#7c8db5", textTransform: "uppercase", letterSpacing: "0.14em", padding: "0 0.5rem", marginBottom: "0.5rem" }}>
+                  {resultadosBusqueda.length > 0 ? "Sugerencias" : "Sin resultados"}
+                </p>
+                {resultadosBusqueda.length === 0 && (
+                  <p style={{ fontSize: "0.75rem", color: "#a3b1cc", padding: "0 0.5rem" }}>
+                    No hay módulos que coincidan con “{busquedaMenu.trim()}”.
+                  </p>
+                )}
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  {sugerencias.map((item, idx) => {
+                    const marcado = idx === selActual;
+                    const detalle = [item.categoria, item.grupo].filter(Boolean).join(" · ");
+                    return (
+                      <button
+                        key={`sug-${item.path}`}
+                        onClick={() => abrirSugerencia(item)}
+                        onMouseEnter={() => setSugerenciaSel(idx)}
+                        className="w-full flex items-center dl-nav-btn"
+                        style={{
+                          borderRadius: 10, padding: "0.48rem 0.75rem", gap: 10, textAlign: "left",
+                          borderLeft: marcado ? "3px solid #60a5fa" : "3px solid transparent",
+                          color: marcado ? "#ffffff" : "#cbd5e1",
+                          background: marcado ? "rgba(59,130,246,.16)" : "transparent",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <IconoMenu emoji={item.icon} size={17} activo={marcado} />
+                        <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                          <span className="truncate" style={{ fontSize: "0.8rem", fontWeight: 600 }}>
+                            <TextoResaltado texto={item.name} consulta={busquedaMenu} />
+                          </span>
+                          {detalle && (
+                            <span className="truncate" style={{ fontSize: "0.65rem", color: "#7c8db5" }}>{detalle}</span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {resultadosBusqueda.length > sugerencias.length && (
+                  <p style={{ fontSize: "0.65rem", color: "#7c8db5", padding: "0.5rem 0.5rem 0" }}>
+                    +{resultadosBusqueda.length - sugerencias.length} más · sigue escribiendo para afinar
+                  </p>
+                )}
+                <p style={{ fontSize: "0.6rem", color: "#5b6b91", padding: "0.75rem 0.5rem 0" }}>
+                  ↑ ↓ para moverte · Enter para abrir · Esc para limpiar
+                </p>
+              </div>
+            ) : (<>
             {/* ── Favoritos: 6 módulos más visitados por el usuario ── */}
             {favoritos.length > 0 && (
               <div style={{ marginBottom: "0.9rem" }}>
@@ -1148,6 +1342,7 @@ export default function DashboardLayout() {
                 );
               })}
             </div>
+            </>)}
           </nav>
 
           {/* Footer usuario */}

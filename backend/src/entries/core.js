@@ -58,6 +58,7 @@ app.use('/api/regularizaciones',  require('../routes/regularizaciones.routes'));
 app.use('/api/carpeta-compartida', require('../routes/carpetaCompartida.routes'));
 app.use('/api/bot-vendedor',     require('../routes/botVendedor.routes'));
 app.use('/api/bot-atc',          require('../routes/botAtc.routes'));
+app.use('/api/auditoria-bots',   require('../routes/auditoriaBots.routes'));
 app.use('/api/tareas',            require('../routes/tareas.routes'));
 app.use('/api/hojas',             require('../routes/hojas.routes'));
 app.use('/api/chat',              require('../routes/chat.routes'));

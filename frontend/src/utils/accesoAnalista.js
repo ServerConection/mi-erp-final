@@ -13,6 +13,7 @@ export const RUTAS_ANALISTA = new Set([
   '/automarcador', '/llamadas-whatsapp',
   '/archivos-compartidos', '/evaluaciones',
   '/comisiones',
+  '/auditoria-bots',
 ]);
 
 // Rutas extra para analistas puntuales (mismos permisos que arodriguez).

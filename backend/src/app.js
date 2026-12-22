@@ -277,6 +277,7 @@ app.use('/api/regularizaciones', require('./routes/regularizaciones.routes'));
 app.use('/api/carpeta-compartida', require('./routes/carpetaCompartida.routes'));
 app.use('/api/bot-vendedor', require('./routes/botVendedor.routes'));
 app.use('/api/bot-atc', require('./routes/botAtc.routes'));
+app.use('/api/auditoria-bots', require('./routes/auditoriaBots.routes'));
 app.use('/api/llamadas', llamadasRoutes);
 app.use('/api/gestionables-asesores', require('./routes/gestionables.routes'));
 app.use('/api/mis-negociaciones', require('./routes/misNegociaciones.routes'));

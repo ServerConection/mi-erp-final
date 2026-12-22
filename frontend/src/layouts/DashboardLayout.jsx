@@ -593,6 +593,9 @@ const ALL_MENU_ITEMS = [
   // Bot ATC (piloto): filtra servicio al cliente en chats nuevos. Solo administración.
   { name: "Bot ATC", path: "/bot-atc", icon: "🎧", isChild: true, group: "wabot",
     accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
+  // Auditoría de Bots: revisar y calificar los chats del Bot ATC y del Bot Vendedor.
+  { name: "Auditoría de Bots", path: "/auditoria-bots", icon: "🛡️", isChild: true, group: "wabot",
+    accessCheck: (p) => ['ADMINISTRADOR', 'ANALISTA'].includes((p || '').toUpperCase()) },
   { name: "Uso y cobertura", path: "/whatsapp/uso", icon: "📈", isChild: true, group: "wabot",
     accessCheck: (p) => ['ADMINISTRADOR', 'GERENCIA', 'GERENTE', 'DATOS', 'ANALISTA', 'SUPERVISOR', 'COORDINADOR'].includes((p || '').toUpperCase()) },
   { name: "Apertura de chats", path: "/whatsapp/apertura-chats", icon: "👁️", isChild: true, group: "wabot",

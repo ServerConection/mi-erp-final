@@ -62,6 +62,7 @@ const ArchivosCompartidos  = lazy(() => import("./pages/Hojas"));
 const CarpetaCompartida    = lazy(() => import("./pages/CarpetaCompartida"));
 const BotVendedor          = lazy(() => import("./pages/BotVendedor"));
 const BotAtc               = lazy(() => import("./pages/BotAtc"));
+const AuditoriaBots        = lazy(() => import("./pages/AuditoriaBots"));
 const ChatInterno          = lazy(() => import("./pages/Chat"));
 const Evaluaciones         = lazy(() => import("./pages/Evaluaciones"));
 const Forecast             = lazy(() => import("./pages/Forecast"));
@@ -287,6 +288,7 @@ export default function App() {
             <Route path="carpeta-compartida"       element={<CarpetaCompartida />} />
             <Route path="bot-vendedor"             element={<BotVendedor />} />
             <Route path="bot-atc"                  element={<BotAtc />} />
+            <Route path="auditoria-bots"           element={<AuditoriaBots />} />
             <Route path="chat"                     element={<ChatInterno />} />
             <Route path="evaluaciones"             element={<Evaluaciones />} />
             <Route path="forecast"                 element={<Forecast />} />

@@ -91,7 +91,7 @@ const fechaHoraEc = (t) => new Date(t).toLocaleString('sv-SE', { timeZone: 'Amer
 
 async function reporte(req, res) {
   try {
-    if (String(req.user?.perfil || '').trim().toUpperCase() !== 'ADMINISTRADOR') {
+    if (!require('../shared/waAccesoEmpresa').accesoTotalWabot(req.user)) {
       return res.status(403).json({ success: false, error: 'Acceso exclusivo para administradores' })
     }
     await asegurarTabla()
@@ -141,7 +141,7 @@ async function reporte(req, res) {
 
 async function detalle(req, res) {
   try {
-    if (String(req.user?.perfil || '').trim().toUpperCase() !== 'ADMINISTRADOR') {
+    if (!require('../shared/waAccesoEmpresa').accesoTotalWabot(req.user)) {
       return res.status(403).json({ success: false, error: 'Acceso exclusivo para administradores' })
     }
     await asegurarTabla()

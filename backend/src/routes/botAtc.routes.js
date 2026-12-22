@@ -19,7 +19,7 @@ const atc = require('../services/botAtc.service');
 const bot = require('../services/botVendedor.service');
 
 const router = express.Router();
-router.use(verificarToken, soloAdmin);
+router.use(verificarToken, require('../shared/waAccesoEmpresa').soloWabotTotal);
 
 const ok = (res, data) => res.json({ success: true, data });
 const fallo = (res, e, status = 500) => {
@@ -56,7 +56,7 @@ router.put('/config', async (req, res) => {
     for (const k of ['saliente_inicio', 'saliente_fin']) {
       if (valores[k] !== undefined && (bot.aMinutos(valores[k]) === null || bot.aMinutos(valores[k]) >= 1440)) return fallo(res, new Error('Hora inválida, usa HH:MM'), 400);
     }
-    for (const [k, min, max] of [['saliente_intervalo', 20, 600], ['saliente_max', 1, 5000]]) {
+    for (const [k, min, max] of [['saliente_intervalo', 0, 600], ['saliente_max', 1, 5000]]) {
       if (valores[k] !== undefined) {
         const n = parseInt(valores[k], 10);
         if (!(n >= min && n <= max)) return fallo(res, new Error(`${k} debe estar entre ${min} y ${max}`), 400);

@@ -577,29 +577,29 @@ const ALL_MENU_ITEMS = [
   { name: "Contactos",   path: "/whatsapp/contactos", icon: "👥", isChild: true, group: "wabot", accessCheck: (p) => p !== 'CONSULTOR' },
   // Plantillas del Inbox: las gestionan administración, gerencia y supervisores.
   { name: "Plantillas",  path: "/whatsapp/plantillas", icon: "🗂️", isChild: true, group: "wabot",
-    accessCheck: (p) => { const x = (p || '').toUpperCase(); return ['ADMINISTRADOR', 'SUPERVISOR', 'GERENCIA', 'GERENTE'].includes(x) || /^GEREN(CIA|TE)[ _-]/.test(x); } },
+    accessCheck: (p, _e, u) => { if (esJasimbana(u)) return true; const x = (p || '').toUpperCase(); return ['ADMINISTRADOR', 'SUPERVISOR', 'GERENCIA', 'GERENTE'].includes(x) || /^GEREN(CIA|TE)[ _-]/.test(x); } },
   { name: "Respaldos",   path: "/whatsapp/respaldos", icon: "🗂️", isChild: true, group: "wabot",
-    accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
+    accessCheck: (p, _e, u) => esJasimbana(u) || (p || '').toUpperCase() === 'ADMINISTRADOR' },
   { name: "Presentación", path: "/whatsapp/presentacion", icon: "🪪", isChild: true, group: "wabot", accessCheck: (p) => p !== 'CONSULTOR' },
   // Respaldos y Llamadas WA son herramientas exclusivas de administración.
   { name: "Llamadas WA",  path: "/whatsapp/llamadas",  icon: "📞", isChild: true, group: "wabot",
-    accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
+    accessCheck: (p, _e, u) => esJasimbana(u) || (p || '').toUpperCase() === 'ADMINISTRADOR' },
   // Panel de control de líneas: solo perfiles de mando (no asesores ni consultores)
   { name: "Control de líneas", path: "/whatsapp/control-lineas", icon: "📊", isChild: true, group: "wabot",
     accessCheck: (p) => ['ADMINISTRADOR', 'GERENCIA', 'DATOS', 'ANALISTA', 'SUPERVISOR'].includes((p || '').toUpperCase()) },
   // Bot Vendedor IA: prompt, reglas y conocimiento del bot de WhatsApp. Solo administración.
   { name: "Bot Vendedor IA", path: "/bot-vendedor", icon: "🤖", isChild: true, group: "wabot",
-    accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
+    accessCheck: (p, _e, u) => esJasimbana(u) || (p || '').toUpperCase() === 'ADMINISTRADOR' },
   // Bot ATC (piloto): filtra servicio al cliente en chats nuevos. Solo administración.
   { name: "Bot ATC", path: "/bot-atc", icon: "🎧", isChild: true, group: "wabot",
-    accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
+    accessCheck: (p, _e, u) => esJasimbana(u) || (p || '').toUpperCase() === 'ADMINISTRADOR' },
   // Auditoría de Bots: revisar y calificar los chats del Bot ATC y del Bot Vendedor.
   { name: "Auditoría de Bots", path: "/auditoria-bots", icon: "🛡️", isChild: true, group: "wabot",
     accessCheck: (p) => ['ADMINISTRADOR', 'ANALISTA'].includes((p || '').toUpperCase()) },
   { name: "Uso y cobertura", path: "/whatsapp/uso", icon: "📈", isChild: true, group: "wabot",
     accessCheck: (p) => ['ADMINISTRADOR', 'GERENCIA', 'GERENTE', 'DATOS', 'ANALISTA', 'SUPERVISOR', 'COORDINADOR'].includes((p || '').toUpperCase()) },
   { name: "Apertura de chats", path: "/whatsapp/apertura-chats", icon: "👁️", isChild: true, group: "wabot",
-    accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
+    accessCheck: (p, _e, u) => esJasimbana(u) || (p || '').toUpperCase() === 'ADMINISTRADOR' },
 
   { isSeparator: true, name: "sep-herramientas", label: "Herramientas" },
   // ── Archivos compartidos (planillas colaborativas) ──────────────────────────

@@ -5,6 +5,7 @@ const {
   getIndicadoresDashboard,
   getMonitoreoDiario,
   getReporte180,
+  getMapaCalorNovonet,
   getConsultaDescargaNovonet,
   getActivacionesPorDia,
   forceRefreshNovonet
@@ -136,6 +137,8 @@ router.use(restringirTvEmpresa('NOVONET'));
 router.get('/dashboard', getIndicadoresDashboard);
 router.get('/monitoreo-diario', getMonitoreoDiario);
 router.get('/reporte180', getReporte180);
+// Mapa de calor del Reporte 180°: se pide solo al abrir la sección.
+router.get('/reporte180/mapa-calor', getMapaCalorNovonet);
 router.get('/consulta-descarga', getConsultaDescargaNovonet);
 router.get('/detalle-crm-master', async (req, res) => {
   const usuario = String(req.user?.usuario || req.user?.username || '').trim().toLowerCase();

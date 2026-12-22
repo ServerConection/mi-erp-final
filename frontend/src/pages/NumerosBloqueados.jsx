@@ -2,11 +2,13 @@
 // NÚMEROS BLOQUEADOS (2026-12-18)
 // Líneas de WaBot que WhatsApp bloqueó (código 403), por asesor y por hora.
 // Datos: GET /api/wa/bloqueos y /api/wa/bloqueos/asesor/:id
+// 2026-12-21: también los BLOQUEOS TEMPORALES (código 402: WhatsApp restringe
+// la cuenta por unas horas), con su duración, en el historial de cada asesor.
 // Alcance (lo resuelve el backend): ADMINISTRADOR todo · mandos WaBot su
 // empresa · asesores solo lo suyo.
 // ─────────────────────────────────────────────────────────────────────────────
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { PhoneOff, Clock, Search, ChevronDown, X } from "lucide-react";
+import { PhoneOff, Clock, Search, ChevronDown, X, Hourglass } from "lucide-react";
 import { fetchConSesion } from "../utils/sesion";
 
 const ZONA = "America/Guayaquil";
@@ -32,6 +34,17 @@ const formatoFecha = (iso) =>
         timeZone: ZONA, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
       })
     : "—";
+
+// Duración de un bloqueo temporal: 86400 s → "24 h", 5400 s → "1 h 30 min"
+const formatoDuracion = (seg) => {
+  if (seg == null) return "No informada";
+  const min = Math.round(seg / 60);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (h >= 48 && m === 0 && h % 24 === 0) return `${h / 24} días`;
+  return m ? `${h} h ${m} min` : `${h} h`;
+};
 
 const franja = (h) => `${String(h).padStart(2, "0")}:00 – ${String((h + 1) % 24).padStart(2, "0")}:00`;
 
@@ -178,13 +191,13 @@ export default function NumerosBloqueados() {
       const res = await fetchConSesion(`${API}/asesor/${id}?${parametros(aplicados || filtros)}`);
       const json = await res.json();
       if (!json.success) throw new Error(json.error || "Error al cargar");
-      setDetalles((p) => ({ ...p, [id]: { filas: json.data } }));
+      setDetalles((p) => ({ ...p, [id]: { filas: json.data, temporales: json.temporales || [] } }));
     } catch (e) {
       setDetalles((p) => ({ ...p, [id]: { error: e.message } }));
     }
   };
 
-  const totales = data?.totales || { bloqueos: 0, numeros: 0, asesores: 0 };
+  const totales = data?.totales || { bloqueos: 0, numeros: 0, asesores: 0, temporales: 0, temporales_numeros: 0, temporales_activos: 0 };
   const horas = data?.horas || Array(24).fill(0);
   const esPropio = data?.alcance === "propio";
   // Si hay empresa elegida en el filtro (aún sin aplicar), el selector muestra solo sus asesores
@@ -265,7 +278,7 @@ export default function NumerosBloqueados() {
       </form>
 
       {/* ── TARJETAS ── */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Números bloqueados</span>
@@ -273,11 +286,26 @@ export default function NumerosBloqueados() {
           </div>
           <div className="text-4xl font-black text-slate-900 mt-3 tabular-nums">{totales.numeros}</div>
           <div className="text-[10px] font-bold text-slate-400 mt-1">
-            {totales.bloqueos} bloqueos · {totales.asesores} {totales.asesores === 1 ? "asesor" : "asesores"}
+            {totales.bloqueos} {totales.bloqueos === 1 ? "bloqueo" : "bloqueos"} · {totales.asesores} {totales.asesores === 1 ? "asesor" : "asesores"}
           </div>
         </div>
 
-        <div className="md:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+        {/* Bloqueos temporales (402) — 2026-12-21 */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Bloqueos temporales</span>
+            <Hourglass size={16} className="text-amber-500" />
+          </div>
+          <div className="text-4xl font-black text-slate-900 mt-3 tabular-nums">{totales.temporales_numeros || 0}</div>
+          <div className="text-[10px] font-bold text-slate-400 mt-1">
+            {totales.temporales || 0} {totales.temporales === 1 ? "bloqueo" : "bloqueos"} ·{" "}
+            <span className={totales.temporales_activos ? "text-amber-600 font-black" : ""}>
+              {totales.temporales_activos || 0} {totales.temporales_activos === 1 ? "activo" : "activos"} ahora
+            </span>
+          </div>
+        </div>
+
+        <div className="sm:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Horas de mayor bloqueo</span>
             <Clock size={16} className="text-amber-500" />
@@ -327,12 +355,13 @@ export default function NumerosBloqueados() {
                 {!esPropio && <th className="px-4 py-2.5 text-left">Empresa</th>}
                 <th className="px-4 py-2.5 text-left">Último número bloqueado</th>
                 <th className="px-4 py-2.5 text-center">Total números bloqueados</th>
+                <th className="px-4 py-2.5 text-center">Bloqueos temporales</th>
                 <th className="px-4 py-2.5 text-center w-28"> </th>
               </tr>
             </thead>
             <tbody>
               {!(data?.filas || []).length && (
-                <tr><td colSpan={esPropio ? 4 : 5} className="text-center py-10 text-slate-400 font-bold">
+                <tr><td colSpan={esPropio ? 5 : 6} className="text-center py-10 text-slate-400 font-bold">
                   {loading ? "Cargando..." : "No hay números bloqueados en el período seleccionado"}
                 </td></tr>
               )}
@@ -347,11 +376,17 @@ export default function NumerosBloqueados() {
                       {!esPropio && <td className="px-4 py-3 text-[10px] font-black text-slate-500">{f.empresa || "—"}</td>}
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="font-black text-slate-900 tabular-nums">{formatoNumero(f.ultimo_numero)}</div>
-                        <div className="text-[10px] font-bold text-slate-400">{formatoFecha(f.ultimo_en)}</div>
+                        <div className="text-[10px] font-bold text-slate-400">{f.ultimo_en ? formatoFecha(f.ultimo_en) : "Sin bloqueos definitivos"}</div>
                       </td>
                       <td className="px-4 py-3 text-center">
                         <span className="inline-block min-w-[36px] px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 font-black tabular-nums">
                           {f.numeros}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span className={`inline-block min-w-[36px] px-2 py-0.5 rounded-full border font-black tabular-nums ${
+                          f.temporales ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-slate-50 text-slate-400 border-slate-200"}`}>
+                          {f.temporales || 0}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center">
@@ -365,10 +400,13 @@ export default function NumerosBloqueados() {
 
                     {open && (
                       <tr className="bg-slate-50/70">
-                        <td colSpan={esPropio ? 4 : 5} className="px-4 pb-4 pt-1">
+                        <td colSpan={esPropio ? 5 : 6} className="px-4 pb-4 pt-1">
                           {det?.loading && <p className="py-4 text-center text-[11px] font-bold text-slate-400">Cargando números...</p>}
                           {det?.error && <p className="py-4 text-center text-[11px] font-bold text-red-600">{det.error}</p>}
-                          {det?.filas && (
+                          {det?.filas && det.filas.length === 0 && (
+                            <p className="py-3 text-center text-[11px] font-bold text-slate-400">Sin números bloqueados definitivamente en este período.</p>
+                          )}
+                          {det?.filas && det.filas.length > 0 && (
                             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden max-h-80 overflow-y-auto">
                               <table className="min-w-full text-[11px]">
                                 <thead className="bg-slate-100 sticky top-0">
@@ -398,6 +436,59 @@ export default function NumerosBloqueados() {
                                   ))}
                                 </tbody>
                               </table>
+                            </div>
+                          )}
+
+                          {/* Bloqueos temporales (402): WhatsApp restringe la cuenta por unas horas */}
+                          {det?.temporales && (
+                            <div className="mt-4">
+                              <h3 className="flex items-center gap-2 text-[10px] font-black text-slate-800 uppercase tracking-widest mb-2">
+                                <Hourglass size={13} className="text-amber-600" /> Bloqueos temporales
+                                <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[9px] tabular-nums">{det.temporales.length}</span>
+                              </h3>
+                              {det.temporales.length === 0 ? (
+                                <p className="py-3 text-center text-[11px] font-bold text-slate-400">Sin bloqueos temporales en este período.</p>
+                              ) : (
+                                <div className="bg-white border border-amber-200 rounded-xl overflow-hidden max-h-80 overflow-y-auto">
+                                  <table className="min-w-full text-[11px]">
+                                    <thead className="bg-amber-50 sticky top-0">
+                                      <tr className="text-[9px] font-black text-amber-800 uppercase tracking-wider">
+                                        <th className="px-3 py-2 text-left">#</th>
+                                        <th className="px-3 py-2 text-left">Número</th>
+                                        <th className="px-3 py-2 text-left">Línea</th>
+                                        <th className="px-3 py-2 text-left">Inicio del bloqueo</th>
+                                        <th className="px-3 py-2 text-left">Duración</th>
+                                        <th className="px-3 py-2 text-left">Estado</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {det.temporales.map((t, i) => (
+                                        <tr key={t.id} className="border-t border-amber-100">
+                                          <td className="px-3 py-2 text-slate-400 font-bold tabular-nums">{i + 1}</td>
+                                          <td className="px-3 py-2 font-black text-slate-900 tabular-nums">{formatoNumero(t.numero)}</td>
+                                          <td className="px-3 py-2 font-bold text-slate-600">{t.linea || "—"}</td>
+                                          <td className="px-3 py-2 font-bold text-slate-700 whitespace-nowrap">{formatoFecha(t.bloqueado_en)}</td>
+                                          <td className="px-3 py-2 font-black text-slate-900 whitespace-nowrap tabular-nums"
+                                            title={t.hasta ? `Hasta ${formatoFecha(t.hasta)}` : "WhatsApp no informó la hora de fin"}>
+                                            {formatoDuracion(t.duracion_seg)}
+                                          </td>
+                                          <td className="px-3 py-2 whitespace-nowrap">
+                                            {t.activo ? (
+                                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-black uppercase">
+                                                Activo hasta {formatoFecha(t.hasta)}
+                                              </span>
+                                            ) : t.hasta ? (
+                                              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[9px] font-black uppercase">Vencido</span>
+                                            ) : (
+                                              <span className="px-2 py-0.5 rounded-full bg-slate-50 text-slate-500 border border-slate-200 text-[9px] font-black uppercase">Sin hora de fin</span>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
                             </div>
                           )}
                         </td>

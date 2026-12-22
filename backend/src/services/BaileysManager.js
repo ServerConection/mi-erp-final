@@ -23,7 +23,7 @@ const {
 } = require('./proxyPool.service')
 const { useDbAuthState, migrarDesdeDisco, borrarSesion } = require('./baileysAuthPg.service')
 const lineLock = require('./lineLock.service')
-const { registrarBloqueo } = require('./waBloqueos.service')
+const { registrarBloqueo, registrarBloqueoTemporal } = require('./waBloqueos.service')
 const { isAdminOnlyNumber, isPrivateOwner } = require('./waPrivacy')
 
 // WABOT-BITRIX / Opción B — dónde vive el estado de sesión de Baileys.
@@ -771,6 +771,33 @@ class BaileysManager {
         console.log(`[Line ${lineId}] Desconectada. Código: ${statusCode}. Reconectar: ${shouldReconnect} (intento ${attempts}/${MAX_RETRIES})`)
         delete this.instances[lineId]
         if (this.reconnectTimers[lineId]) { clearTimeout(this.reconnectTimers[lineId]); delete this.reconnectTimers[lineId] }
+
+        // 402 = BLOQUEO TEMPORAL de WhatsApp (la cuenta queda restringida por
+        // unas horas). WhatsApp envía la hora de fin en el atributo "expire"
+        // (Baileys lo deja en lastDisconnect.error.data). Reintentar mientras
+        // dura no sirve y puede empeorar la reputación del número: se registra
+        // en Números Bloqueados y la línea se reconecta sola cuando vence
+        // (2026-12-21). Las credenciales NO se borran.
+        if (statusCode === 402) {
+          const datos = lastDisconnect?.error?.data || {}
+          const hasta = await registrarBloqueoTemporal(lineId, datos)
+          delete this.reconnectAttempts[lineId]
+          this._updateLineStatus(lineId, 'error')
+          const aviso = { lineId, status: 'error', motivo: 'bloqueo_temporal', hasta: hasta ? new Date(hasta).toISOString() : null }
+          this.io.emit('line:status', aviso)
+          this.io.emit(`line:status:${lineId}`, aviso)
+          const espera = hasta ? new Date(hasta).getTime() - Date.now() + 60 * 1000 : null
+          if (espera && espera > 0) {
+            console.warn(`[Line ${lineId}] ⏳ Código 402: bloqueo temporal de WhatsApp hasta ${new Date(hasta).toISOString()}. Se reconectará sola al vencer.`)
+            this.reconnectTimers[lineId] = setTimeout(() => {
+              delete this.reconnectTimers[lineId]
+              this.connect(lineId, null, { automatico: true }).catch(err => console.warn(`[Line ${lineId}] Reconexión tras bloqueo temporal falló:`, err.message))
+            }, Math.min(espera, 2147483000))
+          } else {
+            console.warn(`[Line ${lineId}] ⏳ Código 402: bloqueo temporal de WhatsApp sin hora de fin. Reconexión detenida — pulsa "Conectar" cuando se levante.`)
+          }
+          return
+        }
 
         // 401 = las credenciales del disco ya no valen. Es AQUÍ (y solo aquí)
         // donde se borran: WhatsApp lo acaba de confirmar. Se hace un único

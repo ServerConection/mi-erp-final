@@ -22,6 +22,8 @@ function crearRouter({
   router.post('/estado', express.json({ limit: '4kb' }), c.autenticar, c.estado)
   router.post('/tipificar', express.json({ limit: '4kb' }), c.autenticar, c.tipificar)
   router.get('/razones', c.autenticar, c.razones)
+  // Nombres reales de las etapas del embudo de la llamada (2026-12-21).
+  router.post('/etapas', express.json({ limit: '4kb' }), c.autenticar, c.etapas)
   return router
 }
 

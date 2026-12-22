@@ -9,6 +9,9 @@ import { fetchConSesion } from "../utils/sesion";
 import { registrarFiltrosModulo, usarAuditoriaModulo } from '../utils/registrarAccesoModulo.js';
 import TablaOrigenesEtapas from '../components/TablaOrigenesEtapas';
 import SeccionPlegable from '../components/SeccionPlegable';
+import SelectorBuscable from '../components/SelectorBuscable';
+import MapaCalor180 from '../components/MapaCalor180';
+import { Inbox, CircleCheck, Wrench, Trash2, Target, Users, Telescope, Loader2, AlertTriangle, RotateCw } from 'lucide-react';
 import { TOOLTIPS_INDICADORES as TIP } from "../utils/indicadoresTooltips";
 import { calcularStatsIndicadores } from "../utils/indicadoresStats";
 import { ValorBarra } from "../utils/etiquetaBarra";
@@ -645,6 +648,12 @@ export default function ReporteComercialCore({
   // filtrosAplicados = los que realmente usa la consulta; solo se actualizan al presionar "APLICAR FILTROS"
   const [filtrosAplicados, setFiltrosAplicados] = useState({ fechaDesde: getPrimerDiaMesEcuador(), fechaHasta: getFechaHoyEcuador(), asesor: [], supervisor: "", estadoNetlife: "", estadoRegularizacion: "", etapaCRM: [], etapaJotform: "", canal: [], idBitrix: "", gestionables: "", fechaActivacionDesde: "", fechaActivacionHasta: "" });
   const [filtros180, setFiltros180]     = useState({ fechaDesde: getPrimerDiaMesEcuador(), fechaHasta: getFechaHoyEcuador(), asesor: "", supervisor: "", estadoNetlife: "", estadoRegularizacion: "", etapaCRM: [], etapaJotform: "", fechaActivacionDesde: "", fechaActivacionHasta: "" });
+  // Filtros del último "Aplicar" que llegó bien: el mapa de calor usa estos y no
+  // los que el usuario está editando todavía (2026-12-18).
+  const [filtrosAplicados180, setFiltrosAplicados180] = useState(filtros180);
+  // Error del último intento del Reporte 180° (antes solo iba a la consola y la
+  // pantalla se quedaba en 0, como si no hubiera datos).
+  const [error180, setError180] = useState(null);
 
   // ── Filtros INDEPENDIENTES para el gráfico de activaciones por fecha de activación ──
   // No afectan ningún otro KPI ni el dashboard principal.
@@ -908,6 +917,7 @@ export default function ReporteComercialCore({
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setLoading(true);
+    setError180(null);
     try {
       const filtrosActivos = filtrosOverride || filtros180;
       const p = new URLSearchParams(Object.fromEntries(
@@ -917,9 +927,13 @@ export default function ReporteComercialCore({
       ));
       const res    = await fetchConSesion(`${import.meta.env.VITE_API_URL}${apiBase}/reporte180?${p}`, { signal: ctrl.signal });
       const result = await res.json();
-      if (result.success) setReporte180Data(result);
+      if (result.success) { setReporte180Data(result); setFiltrosAplicados180(filtrosActivos); }
+      else setError180(result.error || `No se pudo cargar el reporte (código ${res.status}).`);
     } catch (e) {
-      if (e.name !== 'AbortError') console.error("Error Reporte180:", e);
+      if (e.name !== 'AbortError') {
+        console.error("Error Reporte180:", e);
+        setError180('No se pudo conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.');
+      }
     } finally { if (!ctrl.signal.aborted) setLoading(false); }
   };
 
@@ -2519,6 +2533,11 @@ ${asesoresPDF.length>0?`
           loading={loading}
           etapasCRM={data.etapasCRM}
           ETAPAS_JOTFORM={ETAPAS_JOTFORM}
+          nombresAsesores={nombresAsesores.map(a => a.nombre_grupo).filter(Boolean)}
+          filtrosAplicados={filtrosAplicados180}
+          error={error180}
+          apiBase={apiBase}
+          empresa={empresa}
         />
       ) : tabActiva === "EFECTIVIDAD" ? (
         <EfectividadDiaria empresa="novonet" />
@@ -2835,8 +2854,9 @@ function ConsultaDescargaNovonet({ apiBase = '/api/indicadores', empresa = 'NOVO
 // ======================================================
 // REPORTE 180°
 // ======================================================
-function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ETAPAS_JOTFORM }) {
-  const { kpis, embudoCRM, embudoJotform, mapaCalor, planesPorCategoria } = data;
+function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ETAPAS_JOTFORM, nombresAsesores = [], filtrosAplicados = filtros, error = null, apiBase = '/api/indicadores', empresa = 'NOVONET' }) {
+  // mapaCalor ya no viene en este payload: el mapa se pide aparte al abrirlo (2026-12-18).
+  const { kpis, embudoCRM, embudoJotform, planesPorCategoria } = data;
   const METAS_BASE = { ingresos_jot: 1100, ventas_activas: 1000, ventas_servicio: 0, pct_descarte: 23, pct_efectividad: 90, pct_tercera_edad: 15 };
   const METAS = {
     ingresos_jot:     metaDinamica(METAS_BASE.ingresos_jot,     filtros.fechaDesde, filtros.fechaHasta),
@@ -2848,13 +2868,6 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
   };
   const COLORES_EMBUDO_CRM = ['#1d4ed8','#2563eb','#3b82f6','#60a5fa','#93c5fd','#bfdbfe'];
   const COLORES_EMBUDO_JOT = ['#065f46','#047857','#059669','#10b981','#34d399','#6ee7b7'];
-
-  const fechas   = [...new Set((mapaCalor || []).map(r => r.fecha))].sort();
-  const ciudades = [...new Set((mapaCalor || []).map(r => r.ciudad))];
-  const mapaIndex = {};
-  (mapaCalor || []).forEach(r => { mapaIndex[`${r.ciudad}__${r.fecha}`] = r.total; });
-  const maxCalor = Math.max(...(mapaCalor || []).map(r => r.total), 1);
-  const heatColor = (val) => { if (!val) return '#1e293b'; const r = val / maxCalor; if (r < 0.25) return '#164e63'; if (r < 0.5) return '#0e7490'; if (r < 0.75) return '#06b6d4'; return '#22d3ee'; };
 
   const totalBaseEmbudoCRM = (embudoCRM || []).reduce((acc, item) => acc + Number(item.total || 0), 0) || 1;
   const totalBaseEmbudoJOT = (embudoJotform || []).reduce((acc, item) => acc + Number(item.total || 0), 0) || 1;
@@ -2880,7 +2893,7 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
     setFiltros(prev => ({ ...prev, [campo]: valor }));
   };
 
-  const inputCls  = "bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-[10px] font-bold text-slate-800 outline-none focus:border-violet-500 transition-colors uppercase";
+  const inputCls  = "bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-[10px] font-bold text-slate-900 outline-none focus:border-violet-500 transition-colors uppercase";
   const selectCls = "bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-[10px] font-bold text-slate-800 outline-none appearance-none uppercase";
 
   const GraficoEmbudoCRM = () => (
@@ -2993,21 +3006,27 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
     <div className="animate-in slide-in-from-right-5 duration-500 space-y-6">
       <div className="bg-violet-600 text-white p-5 rounded-2xl flex justify-between items-center shadow-xl border-b-4 border-violet-700">
         <div>
-          <h2 className="text-lg font-black italic tracking-tighter flex items-center gap-2 uppercase">🔭 REPORTE 180° — VISIÓN ANALÍTICA</h2>
+          <h2 className="text-lg font-black italic tracking-tighter flex items-center gap-2 uppercase"><Telescope size={20} strokeWidth={2.2} /> REPORTE 180° — VISIÓN ANALÍTICA</h2>
           <p className="text-[9px] font-bold text-violet-300 tracking-[0.2em] uppercase">
-            KPIs · EMBUDOS · MAPA DE CALOR
+            KPIs · EMBUDOS · PLANES · MAPA DE CALOR
             <span className="ml-3 bg-violet-700 px-2 py-0.5 rounded-full text-violet-200 not-italic">
-              📅 {calcularDiasFiltro(filtros.fechaDesde, filtros.fechaHasta)} DÍA(S) DE {diasDelMes(filtros.fechaDesde)}
+              {calcularDiasFiltro(filtros.fechaDesde, filtros.fechaHasta)} DÍA(S) DE {diasDelMes(filtros.fechaDesde)}
             </span>
           </p>
         </div>
-        <button onClick={() => onFetch(filtros)} className="bg-white/10 hover:bg-white/20 px-6 py-2 rounded-xl text-[10px] font-black backdrop-blur-sm transition-all border border-white/20 uppercase">{loading ? "CARGANDO..." : "APLICAR"}</button>
+        {/* El botón "Aplicar" de esta franja se quitó: duplicaba "Aplicar filtros" del panel.
+            En su lugar queda el aviso de carga (2026-12-18). */}
+        {loading && (
+          <span className="flex items-center gap-2 bg-white/15 border border-white/25 px-4 py-2 rounded-xl text-[10px] font-black tracking-widest uppercase" role="status">
+            <Loader2 size={14} className="animate-spin" /> Cargando reporte…
+          </span>
+        )}
       </div>
 
       <div className="relative z-30 bg-slate-50 rounded-2xl shadow-sm overflow-visible border border-slate-200">
         <div className="p-5 grid grid-cols-1 md:grid-cols-4 lg:grid-cols-8 gap-4 items-end">
           <div className="lg:col-span-2 flex flex-col gap-2">
-            <label className="text-[9px] font-black text-violet-400 italic tracking-widest uppercase">PERÍODO</label>
+            <label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">PERÍODO</label>
             <div className="flex bg-white border border-slate-300 rounded-2xl p-1.5 shadow-inner">
               <input type="date" className="bg-transparent text-slate-800 text-center text-[11px] font-bold outline-none w-full"
                 value={filtros.fechaDesde} onChange={e => updateFiltro180('fechaDesde', e.target.value)} />
@@ -3017,8 +3036,8 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
             </div>
           </div>
           <div className="lg:col-span-2 flex flex-col gap-2">
-            <label className="text-[9px] font-black text-purple-400 italic tracking-widest uppercase" title="Filtro opcional e independiente. Vacío = no afecta nada.">📅 F. ACTIVACIÓN (OPC.)</label>
-            <div className="flex bg-white border border-purple-300 rounded-2xl p-1.5 shadow-inner">
+            <label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase" title="Filtro opcional e independiente. Vacío = no afecta nada.">F. ACTIVACIÓN (OPC.)</label>
+            <div className="flex bg-white border border-slate-300 rounded-2xl p-1.5 shadow-inner">
               <input type="date" className="bg-transparent text-slate-800 text-center text-[11px] font-bold outline-none w-full"
                 value={filtros.fechaActivacionDesde || ''} onChange={e => updateFiltro180('fechaActivacionDesde', e.target.value)} />
               <div className="text-slate-400 px-2 font-black self-center">-</div>
@@ -3026,13 +3045,16 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
                 value={filtros.fechaActivacionHasta || ''} onChange={e => updateFiltro180('fechaActivacionHasta', e.target.value)} />
             </div>
           </div>
-          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-500 italic uppercase">ASESOR</label>
-            <input type="text" placeholder="BUSCAR..." className={inputCls} value={filtros.asesor} onChange={e => updateFiltro180('asesor', e.target.value)} />
+          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">ASESOR</label>
+            {/* Lista de asesores: se escribe para buscar (sin tildes ni mayúsculas) */}
+            <SelectorBuscable valor={filtros.asesor} opciones={nombresAsesores} textoTodos="TODOS"
+              onCambiar={(v) => updateFiltro180('asesor', v)}
+              className={inputCls} />
           </div>
-          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-500 italic uppercase">SUPERVISOR</label>
+          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">SUPERVISOR</label>
             <input type="text" placeholder="BUSCAR..." className={inputCls} value={filtros.supervisor} onChange={e => updateFiltro180('supervisor', e.target.value)} />
           </div>
-          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-500 italic uppercase">ETAPA CRM</label>
+          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">ETAPA CRM</label>
             <MultiSelectCanal
               value={filtros.etapaCRM || []}
               onChange={vals => updateFiltro180('etapaCRM', vals)}
@@ -3041,92 +3063,88 @@ function Reporte180({ data, filtros, setFiltros, onFetch, loading, etapasCRM, ET
               placeholder="TODAS LAS ETAPAS"
             />
           </div>
-          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-500 italic uppercase">NETLIFE</label>
+          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">NETLIFE</label>
             <select className={selectCls} value={filtros.estadoNetlife} onChange={e => updateFiltro180('estadoNetlife', e.target.value)}>
               <option value="">TODOS</option><option value="ACTIVO">ACTIVO</option><option value="RECHAZADO">RECHAZADO</option>
             </select>
           </div>
-          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-500 italic uppercase">ETAPA JOT</label>
+          <div className="flex flex-col gap-2"><label className="text-[9px] font-black text-slate-900 italic tracking-widest uppercase">ETAPA JOT</label>
             <select className={selectCls} value={filtros.etapaJotform} onChange={e => updateFiltro180('etapaJotform', e.target.value)}>
               <option value="">TODAS</option>
               {(ETAPAS_JOTFORM || []).map((etapa, i) => <option key={i} value={etapa}>{etapa}</option>)}
             </select>
           </div>
-          <button onClick={() => onFetch(filtros)} className="bg-violet-600 hover:bg-violet-500 text-white h-[42px] rounded-xl text-[10px] font-black shadow-lg transition-all active:scale-95 uppercase">APLICAR FILTROS</button>
+          <button onClick={() => onFetch(filtros)} disabled={loading} aria-busy={loading} className="bg-violet-600 hover:bg-violet-500 disabled:opacity-70 disabled:cursor-wait text-white h-[42px] rounded-xl text-[10px] font-black shadow-lg transition-all active:scale-95 uppercase">{loading ? "CARGANDO..." : "APLICAR FILTROS"}</button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
-        <KpiCard180 index={0} label="VENTAS INGRESOS JOT" meta={METAS.ingresos_jot}     real={kpis.ingresos_jot}             tipo="numero"     color="indigo" />
-        <KpiCard180 index={1} label="VENTAS ACTIVAS"       meta={METAS.ventas_activas}   real={kpis.ventas_activas}           tipo="numero"     color="teal" />
-        <KpiCard180 index={5} label="VENTA SERVICIO"       meta={METAS.ventas_servicio}  real={kpis.ventas_servicio}          tipo="numero"     color="emerald" />
-        <KpiCard180 index={2} label="DESCARTE"             meta={METAS.pct_descarte}     real={Number(kpis.pct_descarte)}     tipo="porcentaje" color="amber"  invertido={true} />
-        <KpiCard180 index={3} label="EFECTIVIDAD"          meta={METAS.pct_efectividad}  real={Number(kpis.pct_efectividad)}  tipo="porcentaje" color="sky" />
-        <KpiCard180 index={4} label="TERCERA EDAD"         meta={METAS.pct_tercera_edad} real={Number(kpis.pct_tercera_edad)} tipo="porcentaje" color="rose" />
+      {error && !loading && (
+        <div className="flex flex-wrap items-center gap-3 bg-red-50 border border-red-200 text-red-700 rounded-2xl px-5 py-4" role="alert">
+          <AlertTriangle size={18} className="shrink-0" />
+          <div className="flex-1 min-w-[220px]">
+            <p className="text-[10px] font-black uppercase tracking-wider">No se pudo cargar el Reporte 180°</p>
+            <p className="text-[11px] font-semibold mt-0.5">{error}</p>
+          </div>
+          <button type="button" onClick={() => onFetch(filtros)}
+            className="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest">
+            <RotateCw size={13} /> Reintentar
+          </button>
+        </div>
+      )}
+
+      {/* Mientras carga (o si falló), los números se atenúan para que un 0 no se
+          lea como dato real. */}
+      <div className="relative space-y-6" aria-busy={loading}>
+        {loading && (
+          <div className="absolute inset-0 z-20 flex items-start justify-center pt-24 bg-white/60 backdrop-blur-[1px] rounded-2xl">
+            <span className="flex items-center gap-2 bg-white border border-slate-200 shadow-lg px-5 py-3 rounded-xl text-[10px] font-black text-slate-700 uppercase tracking-widest">
+              <Loader2 size={16} className="animate-spin text-violet-600" /> Cargando reporte… puede tardar hasta un minuto
+            </span>
+          </div>
+        )}
+      <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 ${error && !loading ? 'opacity-40' : ''}`}>
+        {/* Estilo semáforo (2026-12-18): número negro y color según la meta.
+            Las metas de cantidad ya vienen prorrateadas al período (metaDinamica). */}
+        <KpiCard180 estilo="semaforo" Icono={Inbox}       index={0} label="VENTAS INGRESOS JOT" meta={METAS.ingresos_jot}     real={kpis.ingresos_jot}             tipo="numero"     rotuloMeta="META A LA FECHA" notaMeta={`Mes: ${Number(METAS_BASE.ingresos_jot).toLocaleString()}`} />
+        <KpiCard180 estilo="semaforo" Icono={CircleCheck} index={1} label="VENTAS ACTIVAS"       meta={METAS.ventas_activas}   real={kpis.ventas_activas}           tipo="numero"     rotuloMeta="META A LA FECHA" notaMeta={`Mes: ${Number(METAS_BASE.ventas_activas).toLocaleString()}`} />
+        <KpiCard180 estilo="semaforo" Icono={Wrench}      index={5} label="VENTA SERVICIO"       meta={METAS.ventas_servicio}  real={kpis.ventas_servicio}          tipo="numero" />
+        <KpiCard180 estilo="semaforo" Icono={Trash2}      index={2} label="DESCARTE"             meta={METAS.pct_descarte}     real={Number(kpis.pct_descarte)}     tipo="porcentaje" invertido={true} rotuloMeta="TOPE" />
+        <KpiCard180 estilo="semaforo" Icono={Target}      index={3} label="EFECTIVIDAD"          meta={METAS.pct_efectividad}  real={Number(kpis.pct_efectividad)}  tipo="porcentaje" />
+        <KpiCard180 estilo="semaforo" Icono={Users}       index={4} label="TERCERA EDAD"         meta={METAS.pct_tercera_edad} real={Number(kpis.pct_tercera_edad)} tipo="porcentaje" />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className={`grid grid-cols-1 lg:grid-cols-3 gap-6 ${error && !loading ? 'opacity-40' : ''}`}>
         <ExpandableChart title={`EMBUDO CRM — ETAPAS DE NEGOCIACIÓN — TOTAL: ${totalBaseEmbudoCRM}`} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md" modalHeight={620}>
-          <h3 className="text-[10px] font-black text-blue-600 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
-            <span className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></span>
+          <h3 className="text-[10px] font-black text-slate-800 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
+            <span className="w-2 h-2 bg-violet-500 rounded-full"></span>
             EMBUDO CRM — ETAPAS DE NEGOCIACIÓN
-            <span className="ml-2 bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full text-[8px] font-black">TOTAL: {totalBaseEmbudoCRM}</span>
+            <span className="ml-2 bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full text-[8px] font-black not-italic">TOTAL: {totalBaseEmbudoCRM}</span>
           </h3>
           <ChartArea h={340}><GraficoEmbudoCRM /></ChartArea>
         </ExpandableChart>
 
         <ExpandableChart title={`EMBUDO JOTFORM — ESTADOS NETLIFE — TOTAL: ${totalBaseEmbudoJOT}`} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md" modalHeight={620}>
-          <h3 className="text-[10px] font-black text-emerald-600 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
-            <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
+          <h3 className="text-[10px] font-black text-slate-800 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
+            <span className="w-2 h-2 bg-violet-500 rounded-full"></span>
             EMBUDO JOTFORM — ESTADOS NETLIFE
-            <span className="ml-2 bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-[8px] font-black">TOTAL: {totalBaseEmbudoJOT}</span>
+            <span className="ml-2 bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full text-[8px] font-black not-italic">TOTAL: {totalBaseEmbudoJOT}</span>
           </h3>
           <ChartArea h={340}><GraficoEmbudoJOT /></ChartArea>
         </ExpandableChart>
 
         <ExpandableChart title="PLANES POR CATEGORÍA — NOVONET" className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md" modalHeight={620}>
-          <h3 className="text-[10px] font-black text-violet-600 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
-            <span className="w-2 h-2 bg-violet-500 rounded-full animate-pulse"></span>
+          <h3 className="text-[10px] font-black text-slate-800 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
+            <span className="w-2 h-2 bg-violet-500 rounded-full"></span>
             PLANES POR CATEGORÍA — INGRESADOS / ACTIVOS
           </h3>
           <p className="text-[8px] font-bold text-slate-400 mb-2 uppercase">VELOCIDAD = RANGO DE REFERENCIA FIJO POR CATEGORÍA, NO POR VENTA INDIVIDUAL. % = PARTICIPACIÓN SOBRE EL TOTAL DE PLANES (SERV. ADICIONALES SOBRE EL MISMO TOTAL).</p>
           <TablaPlanesPorCategoria />
         </ExpandableChart>
       </div>
-
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-md">
-        <h3 className="text-[10px] font-black text-cyan-600 mb-4 italic tracking-widest flex items-center gap-2 uppercase">
-          <span className="w-2 h-2 bg-cyan-500 rounded-full animate-pulse"></span>
-          MAPA DE CALOR — INGRESOS JOT POR CIUDAD Y FECHA
-          <span className="ml-auto flex items-center gap-3 text-[8px] not-italic font-bold text-slate-500">
-            <span className="flex items-center gap-1"><span className="w-3 h-3 rounded inline-block" style={{backgroundColor:'#164e63'}}></span> BAJO</span>
-            <span className="flex items-center gap-1"><span className="w-3 h-3 rounded inline-block" style={{backgroundColor:'#0e7490'}}></span> MEDIO</span>
-            <span className="flex items-center gap-1"><span className="w-3 h-3 rounded inline-block" style={{backgroundColor:'#22d3ee'}}></span> ALTO</span>
-          </span>
-        </h3>
-        {fechas.length === 0 ? (
-          <div className="text-center text-slate-500 text-[10px] py-12 uppercase">SIN DATOS PARA EL PERÍODO SELECCIONADO</div>
-        ) : (
-          <div className="overflow-auto max-h-[500px]">
-            <table className="text-[8px] font-mono border-collapse w-full">
-              <thead className="sticky top-0 z-10">
-                <tr>
-                  <th className="bg-slate-100 text-slate-600 p-2 text-left font-black sticky left-0 z-20 border-r border-slate-200 min-w-[120px] uppercase">CIUDAD</th>
-                  {fechas.map(f => <th key={f} className="bg-slate-100 text-slate-600 p-1 font-black min-w-[36px] text-center border-l border-slate-200">{f ? f.split('-').slice(1).join('/') : f}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {ciudades.map((ciudad, ci) => (
-                  <tr key={ci} className="hover:bg-slate-50 transition-colors">
-                    <td className="sticky left-0 bg-white border-r border-slate-200 p-2 font-black text-slate-700 uppercase truncate max-w-[120px]">{ciudad}</td>
-                    {fechas.map(f => { const val = mapaIndex[`${ciudad}__${f}`] || 0; return <td key={f} className="p-0.5 text-center border-l border-slate-800"><div className="rounded flex items-center justify-center font-black transition-all hover:scale-110 cursor-default" style={{ backgroundColor: heatColor(val), width: 32, height: 24, margin: '0 auto', color: val ? '#fff' : 'transparent', fontSize: 8 }} title={`${ciudad} | ${f} | ${val}`}>{val || ''}</div></td>; })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
       </div>
+
+      {/* Mapa de calor (2026-12-18): cerrado por defecto, se consulta solo al abrirlo. */}
+      <MapaCalor180 filtrosAplicados={filtrosAplicados} endpoint={`${apiBase}/reporte180/mapa-calor`} empresa={empresa} tema="violeta" />
     </div>
   );
 }

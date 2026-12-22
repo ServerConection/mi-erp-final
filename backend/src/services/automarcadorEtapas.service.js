@@ -55,19 +55,61 @@ function crearMovedorEtapas({ bitrix = (...a) => require('./bitrix.service').bit
     return { lista: c.tipo === 'enumeration', opciones: c.opciones.map(o => o.valor), existe: !!c.codigo }
   }
 
-  /** Mueve el deal a `etapa` (por nombre). En DESCARTE llena la razón. */
-  async function mover({ dealId, etapa, razon }) {
+  // Coincide si el nombre en Bitrix es igual a alguno de los candidatos, o si su
+  // última parte tras "/" lo es ("GESTION DIARIA/ PENDIENTE CIERRE" → "pendiente cierre").
+  const coincide = (nombreBitrix, candidatos) => {
+    const n = normalizar(nombreBitrix)
+    const cola = normalizar(String(nombreBitrix || '').split('/').pop())
+    return candidatos.some(c => { const x = normalizar(c); return x && (x === n || x === cola) })
+  }
+
+  /**
+   * Botones para el asesor (2026-12-21): cada opción del automarcador con el
+   * NOMBRE REAL de su etapa en el embudo de esta negociación. Las opciones cuya
+   * etapa no existe en ese embudo no se muestran; si dos apuntan a la misma
+   * etapa, queda la primera.
+   * @returns {{ etapaActual: {id,nombre}|null, opciones: [{tipificacion,nombre,etapa_id}] }}
+   */
+  async function opcionesDelDeal(dealId, opciones) {
     const id = String(dealId || '').trim()
     if (!/^\d+$/.test(id)) throw new Error('La llamada no tiene negociación de Bitrix')
     const deal = (await bitrix('crm.deal.get', { id }))?.result
     if (!deal) throw new Error(`No existe la negociación #${id} en Bitrix`)
-    const etapaDestino = String(deal.CATEGORY_ID) === '51' ? (MAPEO_VELSA_51[normalizar(etapa)] || etapa) : etapa
-    const destino = (await etapas(deal.CATEGORY_ID)).find(e => normalizar(e.nombre) === normalizar(etapaDestino))
+    const lista = await etapas(deal.CATEGORY_ID)
+    const usados = new Set()
+    const salida = []
+    for (const o of opciones) {
+      const e = lista.find(x => !usados.has(x.id) && coincide(x.nombre, [o.etapa, ...(o.alias || [])]))
+      if (!e) continue
+      usados.add(e.id)
+      salida.push({ tipificacion: o.tipificacion, nombre: e.nombre, etapa_id: e.id })
+    }
+    const actual = lista.find(x => x.id === deal.STAGE_ID)
+    return { etapaActual: actual ? { id: actual.id, nombre: actual.nombre } : null, opciones: salida }
+  }
+
+  /**
+   * Mueve el deal. Si llega `etapaId` (lo que eligió el asesor en un botón con
+   * nombre real) se usa ese ID, siempre que sea del embudo del deal; si no, se
+   * busca por nombre (`etapa` o sus `alias`). En DESCARTE llena la razón.
+   */
+  async function mover({ dealId, etapa, etapaId, alias = [], razon }) {
+    const id = String(dealId || '').trim()
+    if (!/^\d+$/.test(id)) throw new Error('La llamada no tiene negociación de Bitrix')
+    const deal = (await bitrix('crm.deal.get', { id }))?.result
+    if (!deal) throw new Error(`No existe la negociación #${id} en Bitrix`)
+    const lista = await etapas(deal.CATEGORY_ID)
+    let destino = etapaId ? lista.find(e => e.id === String(etapaId)) : null
+    if (!destino) {
+      const etapaDestino = String(deal.CATEGORY_ID) === '51' ? (MAPEO_VELSA_51[normalizar(etapa)] || etapa) : etapa
+      destino = lista.find(e => coincide(e.nombre, [etapaDestino, ...alias]))
+    }
     if (!destino) throw new Error(`La etapa "${etapa}" no existe en el embudo de esta negociación`)
+    const etapaDestino = destino.nombre
 
     const fields = {}
     if (deal.STAGE_ID !== destino.id) fields.STAGE_ID = destino.id
-    if (normalizar(etapaDestino) === 'descarte' && razon) {
+    if (normalizar(String(etapaDestino).split('/').pop()) === 'descarte' && razon) {
       const c = await campoRazonDescarte()
       if (!c.codigo) throw new Error('No se encontró el campo "Razón Descarte" en Bitrix')
       if (c.tipo === 'enumeration') {
@@ -83,7 +125,7 @@ function crearMovedorEtapas({ bitrix = (...a) => require('./bitrix.service').bit
     return { etapa: destino.nombre, anterior: deal.STAGE_ID }
   }
 
-  return { mover, razonesDescarte, _normalizar: normalizar }
+  return { mover, opcionesDelDeal, razonesDescarte, _normalizar: normalizar }
 }
 
 module.exports = { crearMovedorEtapas, normalizar }

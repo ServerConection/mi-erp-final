@@ -106,7 +106,11 @@ function crearDialerController({ bitrixApp, db, portalUrl, now = () => Date.now(
       if (!['NOVONET', 'VELSA'].includes(String(r.empresa || '').toUpperCase())) return { ...r, etapa_ok: null, etapa_msg: 'Tipificado (el cambio de etapa no aplica para esta empresa)' }
       if (!r.deal_id) return { ...r, etapa_ok: null, etapa_msg: 'Tipificado (la llamada no tiene negociación)' }
       try {
-        const m = await movedor.mover({ dealId: r.deal_id, etapa: r.etapa, razon: r.razon })
+        // 2026-12-21: si el botón traía el ID real de la etapa (nombre leído de
+        // Bitrix) se mueve por ese ID; si no, por nombre y sus alias.
+        const opcion = svc.OPCIONES_ETAPA.find(o => o.tipificacion === req.body?.tipificacion)
+        const etapaId = /^[\w:.-]{1,60}$/.test(String(req.body?.etapa_id || '')) ? String(req.body.etapa_id) : null
+        const m = await movedor.mover({ dealId: r.deal_id, etapa: r.etapa, etapaId, alias: opcion?.alias || [], razon: r.razon })
         await svc.marcarEtapa(r.item_id, 'ok', db).catch(() => {})
         return { ...r, etapa_ok: true, etapa_msg: m.sinCambio ? `Ya estaba en ${m.etapa}` : `Movido a ${m.etapa}` }
       } catch (err) {
@@ -116,6 +120,19 @@ function crearDialerController({ bitrixApp, db, portalUrl, now = () => Date.now(
       }
     }),
     razones: responder(() => movedor.razonesDescarte()),
+    // Botones con los nombres REALES de las etapas del embudo de esta llamada
+    // (2026-12-21). Si no se puede (sin negociación, otra empresa o Bitrix no
+    // responde) devuelve opciones: null y la app usa los nombres de respaldo.
+    etapas: responder(async (req) => {
+      const it = await svc.dealDeItem(req.asesor.usuarioId, req.body?.item_id, db)
+      if (!it || !it.deal_id || !['NOVONET', 'VELSA'].includes(String(it.empresa || '').toUpperCase())) return { opciones: null }
+      try {
+        return await movedor.opcionesDelDeal(it.deal_id, svc.OPCIONES_ETAPA)
+      } catch (err) {
+        console.error('[AUTOMARCADOR-BX] etapas:', err.message)
+        return { opciones: null }
+      }
+    }),
     // La página pregunta aquí si la llamada ya terminó; el ERP lo resuelve con
     // el registro compartido (una consulta a Bitrix para todos los asesores).
     estado: responder(async (req) => {
@@ -134,9 +151,13 @@ function crearDialerController({ bitrixApp, db, portalUrl, now = () => Date.now(
 
 const SDK = '<script src="https://api.bitrix24.com/api/v1/"></script>'
 // El asesor ve la ETAPA; el botón envía la tipificación que le corresponde.
+// 2026-12-21: estos son solo los nombres de RESPALDO. Al colgar, la app pide a
+// /etapas los nombres reales del embudo de esa negociación y redibuja los botones.
 const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+const RESPALDO_JSON = JSON.stringify(svc.OPCIONES_ETAPA.map(o => ({ tipificacion: o.tipificacion, nombre: o.etapa, etapa_id: null })))
+  .replace(/</g, '\\u003c')
 const TIPOS_HTML = svc.OPCIONES_ETAPA
-  .map((o) => `<button class="tipo${o.etapa === 'DESCARTE' ? ' desc' : ''}" data-t="${esc(o.tipificacion)}">${esc(o.etapa)}</button>`).join('')
+  .map((o) => `<button class="tipo${o.tipificacion === 'Descarte' ? ' desc' : ''}" data-t="${esc(o.tipificacion)}">${esc(o.etapa)}</button>`).join('')
 
 const PAGINA_INSTALL = `<!doctype html><html lang="es"><head><meta charset="utf-8">${SDK}</head>
 <body style="font-family:system-ui;padding:24px">Instalando Automarcador…
@@ -174,7 +195,7 @@ label.muted{display:flex;align-items:center;gap:7px;margin-left:auto}select{appe
 .razon{background:#fffbeb;color:#92400e;border-color:#fde68a;font-weight:650}.razon:hover:not(:disabled){background:#fef3c7}.razon.sel{background:#b45309;border-color:#b45309;color:#fff}
 #etapaMsg{font-size:13px;font-weight:700;margin-top:14px}#etapaMsg:empty{display:none}.ok{color:#15803d}.mal{color:#b42318;background:#fff1f0;border:1px solid #ffccc7;border-radius:10px;padding:10px 12px}
 input.txt{flex:1;min-width:200px;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;font:inherit;font-size:14px;color:#0f172a}input.txt:focus-visible{outline:3px solid rgba(37,99,235,.22);outline-offset:2px}
-</style></head><body><div class="wrap">
+.etapa-actual{display:flex;width:fit-content;align-items:center;gap:6px;margin:8px 0 4px;padding:5px 11px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:12px;font-weight:750}.etapa-actual:empty{display:none}.etapa-actual b{font-weight:850}.tipo.es-actual{border-color:#a5b4fc;box-shadow:inset 0 0 0 1px #c7d2fe}.tipo .ya{margin-left:6px;font-size:9px;font-weight:850;letter-spacing:.05em;background:#e0e7ff;color:#3730a3;padding:2px 6px;border-radius:999px;vertical-align:middle}.tipo.sel .ya{background:rgba(255,255,255,.25);color:#fff}</style></head><body><div class="wrap">
 <div class="card"><h1>📞 Automarcador</h1><div class="muted" id="quien">Conectando con Bitrix…</div>
 <div class="stats"><div class="stat"><b id="pend">–</b><span class="muted">Pendientes</span></div>
 <div class="stat"><b id="ok">–</b><span class="muted">Contestadas hoy</span></div>
@@ -183,9 +204,9 @@ input.txt{flex:1;min-width:200px;border:1px solid #cbd5e1;border-radius:10px;pad
 <label class="muted" style="align-self:center">Tiempo para tipificar <select id="pausa"><option selected>15</option><option>20</option><option>30</option></select> s</label></div>
 <div class="err" id="err"></div></div>
 <div class="card hidden" id="cardActual"><div class="muted">Llamada actual</div><div class="actual" id="cliente"></div>
-<div class="muted" id="deal"></div><div class="estado" id="estado"></div>
+<div class="muted" id="deal"></div><div class="etapa-actual" id="etapaLlamada"></div><div class="estado" id="estado"></div>
 <div class="row" id="manual"><button class="sec" data-r="contestada">✔ Contestó</button><button class="sec" data-r="no_contesta">✖ No contestó</button><button class="sec" data-r="omitida">⏭ Saltar</button></div></div>
-<div class="card hidden" id="cardTipo"><div class="muted">¿A qué etapa pasa <b id="tipoCliente"></b>?</div>
+<div class="card hidden" id="cardTipo"><div class="muted">¿A qué etapa pasa <b id="tipoCliente"></b>?</div><div class="etapa-actual" id="etapaTipo"></div>
 <div class="row" id="tipos">${TIPOS_HTML}</div>
 <div class="hidden" id="razones"><div class="muted" style="margin-top:14px">Razón de descarte</div>
 <div class="row" id="razonLista"></div>
@@ -195,7 +216,8 @@ input.txt{flex:1;min-width:200px;border:1px solid #cbd5e1;border-radius:10px;pad
 </div>
 <script>
 (function(){
-  var API='/api/llamadas/bitrix-dialer/', corriendo=false, actual=null, sondeo=null, ultimo=null, cuenta=null, espera=null;
+  var API='/api/llamadas/bitrix-dialer/', corriendo=false, actual=null, sondeo=null, ultimo=null, cuenta=null, espera=null, elegida=null;
+  var RESPALDO=${RESPALDO_JSON};
   var $=function(id){return document.getElementById(id)};
   function error(m){ $('err').textContent=m||''; }
   function token(){ return new Promise(function(ok){ var a=BX24.getAuth(); if(a&&a.access_token) return ok(a.access_token); BX24.refreshAuth(function(n){ ok(n&&n.access_token); }); }); }
@@ -213,7 +235,15 @@ input.txt{flex:1;min-width:200px;border:1px solid #cbd5e1;border-radius:10px;pad
   function panelTipificar(item){
     ultimo=item; pararCuenta();
     $('tipoCliente').textContent=item.nombre_cliente||(item.deal_id?('Negociación #'+item.deal_id):'el cliente');
-    Array.prototype.forEach.call(document.querySelectorAll('#tipos button'),function(b){ b.classList.remove('sel'); });
+    // Primero los nombres de respaldo (para no hacer esperar) y enseguida los
+    // nombres reales de las etapas del embudo de esta negociación.
+    elegida=null; $('etapaTipo').textContent=''; pintarTipos(RESPALDO);
+    // Reutiliza la consulta hecha al empezar la llamada (si ya llegó o está en camino).
+    (item._etapas || etapasDe(item)).then(function(d){
+      if(ultimo!==item || !d) return;
+      if(d.etapaActual) mostrarEtapa('etapaTipo', d.etapaActual.nombre);
+      if(!elegida && d.opciones && d.opciones.length) pintarTipos(d.opciones, d.etapaActual && d.etapaActual.id);
+    });
     $('razones').classList.add('hidden'); $('etapaMsg').textContent=''; $('etapaMsg').className='';
     $('cardTipo').classList.remove('hidden');
     if(!corriendo){ $('cuenta').textContent='Detenido. Puedes tipificar igual.'; return; }
@@ -254,6 +284,10 @@ input.txt{flex:1;min-width:200px;border:1px solid #cbd5e1;border-radius:10px;pad
       $('cardActual').classList.remove('hidden');
       $('cliente').textContent=item.nombre_cliente||'Cliente';
       $('deal').textContent=item.deal_id?('Negociación #'+item.deal_id):'';
+      // Etapa actual de la negociación mientras se habla (2026-12-21). No retrasa
+      // la llamada: se muestra cuando Bitrix responde.
+      $('etapaLlamada').textContent='';
+      if(item.deal_id){ item._etapas=etapasDe(item); item._etapas.then(function(d){ if(actual===item && d && d.etapaActual) mostrarEtapa('etapaLlamada', d.etapaActual.nombre); }); }
       $('estado').textContent='Marcando…';
       BX24.im.phoneTo('+'+item.telefono);
       clearInterval(sondeo); sondeo=setInterval(revisarRegistro, 6000);
@@ -266,15 +300,39 @@ input.txt{flex:1;min-width:200px;border:1px solid #cbd5e1;border-radius:10px;pad
   function avisoEtapa(d){
     var m=$('etapaMsg'); m.textContent=d&&d.etapa_msg?((d.etapa_ok===false?'⚠ ':'✔ ')+d.etapa_msg):''; m.className=d&&d.etapa_ok===false?'mal':'ok';
   }
+  // Etapas reales del embudo + etapa actual (una sola consulta por llamada).
+  function etapasDe(item){ return api('etapas',{item_id:item.id}).catch(function(){ return null; }); }
+  function mostrarEtapa(id, nombre){
+    var el=$(id); el.textContent='';
+    el.appendChild(document.createTextNode('Etapa actual: '));
+    var b=document.createElement('b'); b.textContent=nombre; el.appendChild(b);
+  }
+  function pintarTipos(lista, idActual){
+    var cont=$('tipos'); cont.innerHTML='';
+    lista.forEach(function(o){
+      var b=document.createElement('button');
+      var esActual=!!(idActual && o.etapa_id===idActual);
+      b.className='tipo'+(o.tipificacion==='Descarte'?' desc':'')+(esActual?' es-actual':'');
+      b.setAttribute('data-t',o.tipificacion);
+      if(o.etapa_id) b.setAttribute('data-id',o.etapa_id);
+      b.setAttribute('data-n',o.nombre);
+      b.textContent=o.nombre;
+      if(esActual){ var ya=document.createElement('span'); ya.className='ya'; ya.textContent='ACTUAL'; b.appendChild(ya); b.title='Etapa en la que está ahora'; }
+      cont.appendChild(b);
+    });
+  }
   function tipificar(t, razon, despues){
     if(!ultimo) return;
     $('etapaMsg').textContent='Guardando…'; $('etapaMsg').className='';
-    api('tipificar',{item_id:ultimo.id, tipificacion:t, razon_descarte:razon||null}).then(function(d){ avisoEtapa(d); if(despues) despues(); })
+    api('tipificar',{item_id:ultimo.id, tipificacion:t, razon_descarte:razon||null,
+      etapa_id:elegida&&elegida.t===t?elegida.id:null, etapa_nombre:elegida&&elegida.t===t?elegida.n:null}).then(function(d){ avisoEtapa(d); if(despues) despues(); })
       .catch(function(e){ $('etapaMsg').textContent='⚠ '+e.message; $('etapaMsg').className='mal'; });
   }
-  Array.prototype.forEach.call(document.querySelectorAll('#tipos button'),function(b){ b.onclick=function(){
-    if(!ultimo) return;
+  // Los botones se redibujan en cada llamada: el clic se escucha en el contenedor.
+  $('tipos').onclick=function(ev){
+    var b=ev.target.closest('button'); if(!b||!ultimo) return;
     var t=b.getAttribute('data-t');
+    elegida={t:t, id:b.getAttribute('data-id'), n:b.getAttribute('data-n')};
     marcarSel('#tipos button', b);
     if(t==='Descarte'){
       // Para DESCARTE se pide la razón: se pausa la cuenta regresiva hasta elegirla.
@@ -285,7 +343,7 @@ input.txt{flex:1;min-width:200px;border:1px solid #cbd5e1;border-radius:10px;pad
     $('razones').classList.add('hidden');
     // Si venía de DESCARTE (cuenta pausada), retoma la cuenta al tipificar otra etapa.
     tipificar(t, null, function(){ if(corriendo && !actual && !cuenta) cuentaRegresiva(5); });
-  }; });
+  };
   function elegirRazon(razon, boton){
     if(!razon) return;
     if(boton) marcarSel('#razonLista button', boton);

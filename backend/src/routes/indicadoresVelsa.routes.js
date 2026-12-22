@@ -5,6 +5,7 @@ const {
   getIndicadoresDashboardVelsa,
   getMonitoreoDiarioVelsa,
   getReporte180Velsa,
+  getMapaCalorVelsa,
   getConsultaDescargaVelsa,
   getStatusMaterializedView,
   getDetalleCRMData,
@@ -35,6 +36,8 @@ router.use(restringirTvEmpresa('VELSA'));
 router.get('/dashboard', getIndicadoresDashboardVelsa);
 router.get('/monitoreo-diario', getMonitoreoDiarioVelsa);
 router.get('/reporte180', getReporte180Velsa);
+// Mapa de calor del Reporte 180°: se pide solo al abrir la sección.
+router.get('/reporte180/mapa-calor', getMapaCalorVelsa);
 router.get('/consulta-descarga', getConsultaDescargaVelsa);
 router.get('/status-mv', getStatusMaterializedView);
 router.get('/detalle-crm-data', getDetalleCRMData);

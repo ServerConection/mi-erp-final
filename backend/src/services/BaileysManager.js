@@ -1379,7 +1379,6 @@ class BaileysManager {
   async sendList(lineId, to, { title, description, buttonText, options }) {
     const inst = this.instances[lineId]
     if (!inst || inst.status !== 'connected') throw new Error(`Línea ${lineId} no conectada`)
-    const jid = this._toJid(to)
 
     const labels = options
       .map(o => typeof o === 'object' ? (o.label || '') : (o || ''))
@@ -1392,8 +1391,13 @@ class BaileysManager {
       '',
       '👆 _Responde con el número de tu opción_',
     ]
-    await inst.sock.sendMessage(jid, { text: lines.join('\n') })
+    // Usa la ruta confiable de los mensajes normales: resuelve contactos @lid,
+    // registra el mensaje en el Inbox y conserva el id para los acuses. El
+    // envío directo anterior podía dejar el flujo esperando una opción aunque
+    // el cliente nunca hubiese recibido el menú.
+    const result = await this.sendText(lineId, to, lines.join('\n'))
     console.log(`[Line ${lineId}] → Menú numerado enviado`)
+    return result
   }
 
   async sendMedia(lineId, to, { type, buffer, mimetype, filename, caption, mediaUrl, inboxNoteId, messageId }) {

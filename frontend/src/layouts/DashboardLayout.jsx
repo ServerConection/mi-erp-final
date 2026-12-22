@@ -595,7 +595,7 @@ const ALL_MENU_ITEMS = [
     accessCheck: (p) => (p || '').toUpperCase() === 'ADMINISTRADOR' },
   // Auditoría de Bots: revisar y calificar los chats del Bot ATC y del Bot Vendedor.
   { name: "Auditoría de Bots", path: "/auditoria-bots", icon: "🛡️", isChild: true, group: "wabot",
-    accessCheck: (p) => ['ADMINISTRADOR', 'ANALISTA'].includes((p || '').toUpperCase()) },
+    accessCheck: (p, _e, u) => esJasimbana(u) || ['ADMINISTRADOR', 'ANALISTA'].includes((p || '').toUpperCase()) },
   { name: "Uso y cobertura", path: "/whatsapp/uso", icon: "📈", isChild: true, group: "wabot",
     accessCheck: (p) => ['ADMINISTRADOR', 'GERENCIA', 'GERENTE', 'DATOS', 'ANALISTA', 'SUPERVISOR', 'COORDINADOR'].includes((p || '').toUpperCase()) },
   { name: "Apertura de chats", path: "/whatsapp/apertura-chats", icon: "👁️", isChild: true, group: "wabot",

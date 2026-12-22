@@ -5,6 +5,7 @@
 const express = require('express')
 const { crearServicio } = require('../services/llamadasWhatsapp.service')
 const { crearMovedorEtapas } = require('../services/automarcadorEtapas.service')
+const { empresaAutomarcador } = require('../shared/empresaAutomarcador')
 
 function crearRouter({
   db = require('../config/db'),
@@ -53,7 +54,7 @@ function crearRouter({
   }))
 
   // ── Supervisión ───────────────────────────────────────────────────────────
-  router.use('/admin', auth.soloAutomarcador)
+  router.use('/admin', auth.soloAutomarcador, empresaAutomarcador)
   router.get('/admin/asesores', responder(req => svc.listarAsesores(req.user)))
   router.get('/admin/campanas', responder(req => svc.listarCampanas(req.user, req.query)))
   router.post('/admin/campanas', responder(async (req) => {

@@ -9,6 +9,8 @@
  */
 import { useState, useEffect, useCallback, useRef } from "react";
 import { puedeAccederAutomarcador } from "../utils/accesoAutomarcador";
+import { conEmpresa, empresaInicialAutomarcador } from "../utils/empresaAutomarcador";
+import SelectorEmpresaAutomarcador from "../components/SelectorEmpresaAutomarcador";
 
 const BASE = `${import.meta.env.VITE_API_URL || "http://localhost:3050"}/api/llamadas`;
 const API = `${BASE}/whatsapp`;
@@ -197,14 +199,14 @@ function Tabla({ filas, cols, vacio }) {
 }
 
 // ── Supervisión: avance en vivo ─────────────────────────────────────────────
-function Control() {
+function Control({ empresa }) {
   const [d, setD] = useState({ asesores: [] });
   const [aviso, setAviso] = useState(null);
   useEffect(() => {
-    const leer = () => pedir(`${API}/admin/control`).then(x => { setD(x); setAviso(null); }).catch(e => setAviso({ mal: true, texto: e.message }));
+    const leer = () => pedir(conEmpresa(`${API}/admin/control`, empresa)).then(x => { setD(x); setAviso(null); }).catch(e => setAviso({ mal: true, texto: e.message }));
     leer(); const t = setInterval(leer, 15000);
     return () => clearInterval(t);
-  }, []);
+  }, [empresa]);
   return (<div className="space-y-4"><Aviso aviso={aviso} />
     <Tabla vacio="No hay campañas activas. Créalas en Automarcador, en Cargar base." filas={d.asesores} cols={[
       ["Asesor", a => a.asesor], ["Llamando a", a => a.en_llamada_con || (a.en_llamada_deal && `#${a.en_llamada_deal}`)], ["Llamadas hoy", a => a.llamadas_hoy],
@@ -218,17 +220,17 @@ const COLS = [["Hora", f => f.hora_llamada], ["Campaña", f => f.campana], ["Ase
   ["ID Bitrix", f => f.deal_id], ["Intento", f => f.intento], ["Resultado", f => RESULTADOS[f.estado] || f.estado], ["Duración", f => mmss(f.duracion_seg)], ["Tipificación", f => f.tipificacion]];
 // Un texto que empieza con = + - @ se ejecutaría como fórmula en Excel.
 const celda = (v) => { const s = String(v ?? ""); return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
-function Bitacora() {
+function Bitacora({ empresa }) {
   const [rango, setRango] = useState({ desde: hoy(), hasta: hoy() });
   const [filas, setFilas] = useState([]);
   const [aviso, setAviso] = useState(null);
   const pedido = useRef(0);
   useEffect(() => {
     const n = ++pedido.current;
-    pedir(`${API}/admin/historial?${new URLSearchParams(rango)}`)
+    pedir(conEmpresa(`${API}/admin/historial?${new URLSearchParams(rango)}`, empresa))
       .then(x => { if (n === pedido.current) { setFilas(x); setAviso(null); } })
       .catch(e => { if (n === pedido.current) { setFilas([]); setAviso({ mal: true, texto: e.message }); } });
-  }, [rango]);
+  }, [rango, empresa]);
   const descargar = () => {
     const csv = [COLS.map(c => celda(c[0])).join(";"), ...filas.map(f => COLS.map(c => celda(c[1](f))).join(";"))].join("\r\n");
     const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
@@ -257,15 +259,17 @@ export default function LlamadasWhatsappCampanas() {
   try { perfil = JSON.parse(localStorage.getItem("userProfile") || "{}").perfil || ""; } catch { /* sesión inválida */ }
   const manda = puedeAccederAutomarcador(perfil);
   const [tab, setTab] = useState(manda ? "control" : "llamar");
+  const [empresa, setEmpresa] = useState(empresaInicialAutomarcador);
   const tabs = manda ? [["control", "En vivo"], ["bitacora", "Bitácora"]] : [["llamar", "Llamar"]];
   return (
     <div className="p-4 md:p-6 space-y-4 max-w-7xl mx-auto">
       <h1 className="text-xl font-bold text-slate-800">Llamadas WhatsApp</h1>
+      {manda && <SelectorEmpresaAutomarcador valor={empresa} onCambiar={setEmpresa} />}
       {tabs.length > 1 && <div className="flex gap-2">{tabs.map(([k, t]) => (
         <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k} className={`${btn} ${tab === k ? "bg-slate-800 text-white" : "border border-slate-300 text-slate-600"}`}>{t}</button>))}</div>}
       {tab === "llamar" && <Llamar />}
-      {tab === "control" && <Control />}
-      {tab === "bitacora" && <Bitacora />}
+      {tab === "control" && <Control key={empresa || "propia"} empresa={empresa} />}
+      {tab === "bitacora" && <Bitacora key={empresa || "propia"} empresa={empresa} />}
     </div>
   );
 }

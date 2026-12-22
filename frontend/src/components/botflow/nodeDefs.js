@@ -38,14 +38,14 @@ export const NODE_DEFS = [
     color: "#7c3aed",
     hasInput: true,
     hasOutput: true,
-    description: "Envía una pregunta y espera la respuesta libre del cliente, guardándola en una variable.",
+    description: "Espera la respuesta libre del cliente y la guarda en una variable. Si escribes una pregunta, la envía antes; vacía, solo espera.",
     fields: [
-      { key: "question", label: "Pregunta a enviar", type: "textarea", placeholder: "¿Cuál es tu nombre completo?" },
+      { key: "question", label: "Pregunta a enviar (opcional)", type: "textarea", placeholder: "¿Cuál es tu nombre completo?" },
       { key: "variable", label: "Guardar respuesta en variable", type: "text", placeholder: "respuesta" },
-      { key: "timeoutMinutes", label: "⏰ Si no responde en (minutos)", type: "number", placeholder: "Ej: 10 (0 = sin límite)" },
+      { key: "timeoutSeconds", label: "⏰ Si no responde en (segundos)", type: "number", placeholder: "Ej: 30 (0 = sin límite)" },
     ],
     hasTimeout: true,
-    summary: (d) => `${d?.question || "(sin pregunta)"} → {{${d?.variable || "respuesta"}}}`,
+    summary: (d) => `${d?.question || "Solo espera"} → {{${d?.variable || "respuesta"}}}`,
   },
   {
     type: "pollNode",
@@ -58,7 +58,7 @@ export const NODE_DEFS = [
     fields: [
       { key: "title", label: "Título / pregunta", type: "text", placeholder: "Elige una opción:" },
       { key: "options", label: "Opciones", type: "options" },
-      { key: "timeoutMinutes", label: "⏰ Si no responde en (minutos)", type: "number", placeholder: "Ej: 10 (0 = sin límite)" },
+      { key: "timeoutSeconds", label: "⏰ Si no responde en (segundos)", type: "number", placeholder: "Ej: 30 (0 = sin límite)" },
     ],
     hasTimeout: true,
     summary: (d) => `${(d?.options || []).length} opción(es)`,

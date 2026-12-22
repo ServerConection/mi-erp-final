@@ -19,8 +19,8 @@ const webhookService = require('../services/webhook.service')
 const MAX_NODOS_POR_TURNO = parseInt(process.env.WA_FLOW_MAX_NODOS_POR_TURNO || '25', 10)
 const conversacionesEnProceso = new Set()
 
-// ── "Si no responde en X minutos" (2026-12-22) ───────────────────────────
-// Los nodos waitResponseNode y pollNode pueden tener data.timeoutMinutes y una
+// ── "Si no responde en X segundos" (2026-12-22) ───────────────────────────
+// Los nodos waitResponseNode y pollNode pueden tener data.timeoutSeconds y una
 // conexión con sourceHandle 'timeout'. El vencimiento se guarda en
 // conversations.context_data (_timeoutAt), así sobrevive a reinicios, y lo
 // revisa wa_timeout.service.js.
@@ -28,7 +28,7 @@ const conversacionesEnProceso = new Set()
 // que vuelve a la misma pregunta mande recordatorios sin fin (riesgo de bloqueo).
 const MAX_TIMEOUTS_SEGUIDOS = parseInt(process.env.WA_FLOW_MAX_TIMEOUTS_SEGUIDOS || '3', 10)
 const TIMEOUT_HANDLE = 'timeout'
-const MAX_TIMEOUT_MINUTOS = 7 * 24 * 60
+const MAX_TIMEOUT_SEGUNDOS = 7 * 24 * 60 * 60
 
 class FlowEngine {
   constructor(baileysManager, io) {
@@ -243,8 +243,8 @@ class FlowEngine {
   // compararlas con las de los mensajes.
   async _guardarEspera(node, flow, { conv, context, botId }) {
     this._limpiarTimeout(context)
-    const minutos = Math.min(Number(node.data?.timeoutMinutes) || 0, MAX_TIMEOUT_MINUTOS)
-    const conTimeout = minutos > 0 && this._destinoTimeout(node.id, flow)
+    const segundos = Math.min(Number(node.data?.timeoutSeconds) || 0, MAX_TIMEOUT_SEGUNDOS)
+    const conTimeout = segundos > 0 && this._destinoTimeout(node.id, flow)
 
     if (conTimeout && (context._timeoutsSeguidos || 0) >= MAX_TIMEOUTS_SEGUIDOS) {
       console.warn(`[FlowEngine] Conversación ${conv.id}: ${MAX_TIMEOUTS_SEGUIDOS} vencimientos seguidos sin respuesta — no se programa otro.`)
@@ -255,10 +255,12 @@ class FlowEngine {
             SET current_node_id=$1,
                 context_data=$2::jsonb || jsonb_build_object(
                   '_timeoutDesde', NOW(),
-                  '_timeoutAt', NOW() + ($4::float8 * INTERVAL '1 minute'))
+                  '_timeoutAt', NOW() + ($4::float8 * INTERVAL '1 second'))
           WHERE id=$3`,
-        [node.id, JSON.stringify(context), conv.id, minutos]
+        [node.id, JSON.stringify(context), conv.id, segundos]
       )
+      // Avisar al servicio para que revise justo al vencer (si no, lo toma la revisión periódica).
+      this.baileysManager.alProgramarTimeout?.(segundos)
       return
     }
     await query(

@@ -756,6 +756,9 @@ class BaileysManager {
           return
         }
         const statusCode = new Boom(lastDisconnect?.error)?.output?.statusCode
+        // Historial de la línea: el código de cierre explica el motivo de la caída.
+        this._motivoCierre = this._motivoCierre || {}
+        this._motivoCierre[lineId] = Number.isFinite(statusCode) ? statusCode : null
         // 401 = sesión cerrada · 403 = número restringido/prohibido por WhatsApp.
         // En ambos NO se auto-reconecta: reconectar en bucle ahoga la base de datos
         // y AUMENTA el riesgo de bloqueo. El resto reconecta con espera creciente y tope.
@@ -1256,6 +1259,8 @@ class BaileysManager {
 
     // await: quien llama (p. ej. la baja lógica de una línea) escribe el estado
     // después; sin await ese UPDATE podría pisar al de aquí.
+    this._motivoCierre = this._motivoCierre || {}
+    this._motivoCierre[lineId] = -1 // desconexión hecha desde el ERP
     await this._updateLineStatus(lineId, 'disconnected')
     this.io.emit('line:status', { lineId, status: 'disconnected' })
     this.io.emit(`line:status:${lineId}`, { lineId, status: 'disconnected' })
@@ -1719,10 +1724,18 @@ class BaileysManager {
       : msgType === 'contact' ? (msg.message?.contactMessage?.displayName || 'Contacto compartido')
       : msgType === 'contacts' ? (msg.message?.contactsArrayMessage?.displayName || `${msg.message?.contactsArrayMessage?.contacts?.length || 0} contactos compartidos`)
       : text
-    const metadata = location ? {
+    const metadataBase = location ? {
       latitude: location.degreesLatitude, longitude: location.degreesLongitude,
       name: location.name, address: location.address,
     } : mediaError ? { media_pending: true, media_error: mediaError } : {}
+    // Marca de origen para el historial de la línea: enviado desde el celular o
+    // WhatsApp Web (no desde el ERP), con la hora real en que se envió.
+    const enviadoEn = Number(msg.messageTimestamp || 0) * 1000
+    const metadata = {
+      ...metadataBase,
+      origen: 'otro_dispositivo',
+      ...(enviadoEn > 0 ? { enviado_en: new Date(enviadoEn).toISOString() } : {}),
+    }
 
     if (existente) {
       const pendiente = mediaError ? { media_pending: true, media_error: mediaError } : {}
@@ -1983,6 +1996,25 @@ class BaileysManager {
   async _updateLineStatus(lineId, status) {
     try {
       await query('UPDATE lines SET status=$1, updated_at=NOW() WHERE id=$2', [status, lineId])
+    } catch (e) {}
+    // El trigger wa_track_line_downtime abre/cierra la desconexión en
+    // wa_line_disconnect_events; aquí solo se agrega el código de cierre
+    // de WhatsApp (o -1 si se desconectó desde el ERP) para el historial.
+    try {
+      const motivo = this._motivoCierre?.[lineId]
+      if (status === 'connected') {
+        if (this._motivoCierre) delete this._motivoCierre[lineId]
+      } else if (motivo !== undefined && motivo !== null) {
+        if (!this._codigoEventosListo) {
+          await query('ALTER TABLE public.wa_line_disconnect_events ADD COLUMN IF NOT EXISTS codigo integer')
+          this._codigoEventosListo = true
+        }
+        await query(
+          `UPDATE public.wa_line_disconnect_events SET codigo = $2
+            WHERE line_id = $1 AND reconnected_at IS NULL AND codigo IS NULL`,
+          [lineId, motivo]
+        )
+      }
     } catch (e) {}
   }
 

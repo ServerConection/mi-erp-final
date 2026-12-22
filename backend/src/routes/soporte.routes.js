@@ -336,7 +336,7 @@ router.get('/metricas', async (req, res) => {
                       AND ($2::date IS NULL OR creado_en <  $2::date + 1)`;
     const p = [desde, hasta];
 
-    const [resumen, porModulo, porTipo] = await Promise.all([
+    const [resumen, porModulo, porTipo, porResponsable] = await Promise.all([
       pool.query(`
         SELECT COUNT(*)::int AS total,
                COUNT(*) FILTER (WHERE estado = 'SIN_ATENDER')::int AS sin_atender,
@@ -351,8 +351,23 @@ router.get('/metricas', async (req, res) => {
           FROM public.sop_tickets ${filtro} AND tipo = 'INCIDENCIA'
          GROUP BY modulo ORDER BY total DESC LIMIT 10`, p),
       pool.query(`SELECT tipo, COUNT(*)::int AS total FROM public.sop_tickets ${filtro} GROUP BY tipo ORDER BY total DESC`, p),
+      // Atendidos: cuenta quien escribió la respuesta (atendido_por). En proceso: quien lo tiene asignado (tomado_por).
+      pool.query(`
+        SELECT usuario,
+               -- Nombre y apellido desde usuarios; si no existe, se muestra el usuario.
+               COALESCE((SELECT NULLIF(TRIM(CONCAT_WS(' ', TRIM(us.nombres), TRIM(us.apellidos))), '')
+                           FROM public.usuarios us
+                          WHERE LOWER(TRIM(us.usuario)) = t.usuario
+                          ORDER BY us.id LIMIT 1), t.usuario) AS nombre,
+               COUNT(*) FILTER (WHERE estado = 'ATENDIDO')::int   AS respondidos,
+               COUNT(*) FILTER (WHERE estado = 'EN_PROCESO')::int AS en_proceso,
+               ROUND(AVG(EXTRACT(EPOCH FROM (atendido_en - creado_en)) / 60) FILTER (WHERE estado = 'ATENDIDO'))::int AS min_resolucion
+          FROM (SELECT COALESCE(NULLIF(LOWER(TRIM(CASE WHEN estado = 'ATENDIDO' THEN atendido_por ELSE tomado_por END)), ''), 'sin registrar') AS usuario,
+                       estado, creado_en, atendido_en
+                  FROM public.sop_tickets ${filtro} AND estado IN ('ATENDIDO', 'EN_PROCESO')) t
+         GROUP BY usuario ORDER BY respondidos DESC, usuario ASC`, p),
     ]);
-    res.json({ success: true, data: { resumen: resumen.rows[0], porModulo: porModulo.rows, porTipo: porTipo.rows } });
+    res.json({ success: true, data: { resumen: resumen.rows[0], porModulo: porModulo.rows, porTipo: porTipo.rows, porResponsable: porResponsable.rows } });
   } catch (e) { fallo(res, e, 'metricas'); }
 });
 

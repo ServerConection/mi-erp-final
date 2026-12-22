@@ -61,6 +61,7 @@ export default function WaChatbots() {
   const [jsonDraft, setJsonDraft] = useState("");
   const [jsonError, setJsonError] = useState("");
   const [saving, setSaving]   = useState(false);
+  const [disconnectingBotId, setDisconnectingBotId] = useState(null);
   const [tab, setTab]         = useState("list"); // "list" | "flujo"
 
   const asArray = (d) => (Array.isArray(d?.data) ? d.data : Array.isArray(d) ? d : []);
@@ -156,6 +157,29 @@ export default function WaChatbots() {
     load();
   };
 
+  const disconnectBotLines = async (bot) => {
+    const botLines = lines.filter(line => String(line.bot_id) === String(bot.id));
+    if (!botLines.length) return;
+    const total = botLines.length;
+    if (!confirm(`¿Desconectar ${total === 1 ? "la línea" : `las ${total} líneas`} del chatbot "${bot.name}"?\n\nLa asignación al bot se conservará.`)) return;
+
+    setDisconnectingBotId(bot.id);
+    try {
+      const response = await fetch(`${API}/bots/${bot.id}/disconnect-lines`, {
+        method: "POST",
+        headers: authH(false),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) throw new Error(data.error || "No se pudieron desconectar las líneas");
+      alert(data.message || "Líneas desconectadas");
+      await load();
+    } catch (error) {
+      alert(error.message || "No se pudieron desconectar las líneas");
+    } finally {
+      setDisconnectingBotId(null);
+    }
+  };
+
   if (loading) return (
     <div className="flex items-center justify-center h-64">
       <div className="w-6 h-6 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
@@ -213,7 +237,8 @@ export default function WaChatbots() {
         <div className="space-y-3">
           {bots.map(bot => {
             const nodeCount  = bot.flow_json?.nodes?.length || 0;
-            const usedInLine = lines.find(l => l.bot_id === bot.id);
+            const botLines = lines.filter(l => String(l.bot_id) === String(bot.id));
+            const usedInLine = botLines[0];
             return (
               <div key={bot.id} className="bg-white border border-slate-200 rounded-xl p-4">
                 <div className="flex items-start gap-3">
@@ -240,7 +265,15 @@ export default function WaChatbots() {
                     )}
                     <p className="text-xs text-slate-400 mt-0.5">{nodeCount} nodo{nodeCount !== 1 ? "s" : ""}</p>
                   </div>
-                  <div className="flex gap-2 flex-shrink-0">
+                  <div className="flex flex-wrap justify-end gap-2 flex-shrink-0">
+                    <button
+                      onClick={() => disconnectBotLines(bot)}
+                      disabled={!botLines.length || disconnectingBotId === bot.id}
+                      title={botLines.length ? `Desconectar ${botLines.length} línea${botLines.length === 1 ? "" : "s"}` : "Este bot no tiene líneas asignadas"}
+                      className="text-xs border border-red-200 text-red-600 hover:bg-red-50 disabled:border-slate-200 disabled:text-slate-300 disabled:bg-transparent disabled:cursor-not-allowed px-3 py-1.5 rounded-lg transition-colors"
+                    >
+                      {disconnectingBotId === bot.id ? "Apagando..." : "⏻ Apagar líneas"}
+                    </button>
                     <button onClick={() => openEdit(bot)}
                       className="text-xs border border-slate-200 hover:border-blue-300 hover:text-blue-500 px-3 py-1.5 rounded-lg transition-colors">
                       ✏️ Editar

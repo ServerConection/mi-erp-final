@@ -60,6 +60,7 @@ router.get   ('/lines/dashboard', linesCtrl.dashboard);
 router.post  ('/lines/reset-all', linesCtrl.resetAll);
 router.get   ('/lines/owners',    linesCtrl.owners);
 router.get   ('/lines',           linesCtrl.getAll);
+router.get   ('/lines/:id/historial', linesCtrl.historial);
 router.get   ('/lines/:id',       linesCtrl.getOne);
 router.post  ('/lines',           linesCtrl.create);
 router.put   ('/lines/:id',       linesCtrl.update);
@@ -74,6 +75,7 @@ router.get   ('/bots/:id',   botsCtrl.getOne);
 router.post  ('/bots',       botsCtrl.create);
 router.put   ('/bots/:id',   botsCtrl.update);
 router.delete('/bots/:id',   botsCtrl.remove);
+router.post  ('/bots/:id/disconnect-lines', botsCtrl.disconnectLines);
 
 // ── CAMPAÑAS ──────────────────────────────────────────────────
 router.get   ('/campaigns/report/usage',      campaignsCtrl.usageReport); // antes de /:id

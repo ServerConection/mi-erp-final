@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { getSocketCompartido } from "../utils/socketCompartido";
 import { estadoEfectivoLinea } from "../utils/waLineStatus";
+import WaLineaHistorial, { puedeVerHistorialLineas } from "./WaLineaHistorial";
 
 const API = `${import.meta.env.VITE_API_URL}/api/wa`;
 // Conector WABOT-BITRIX: un portal por empresa (VELSA tiene el suyo).
@@ -64,6 +65,8 @@ const IS_ADMIN = (USER_PROFILE.perfil || "").toUpperCase() === "ADMINISTRADOR";
 const PERFIL_USUARIO = (USER_PROFILE.perfil || "").trim().toUpperCase();
 const IS_SUPERVISOR = PERFILES_GERENCIALES.includes(PERFIL_USUARIO) || /^GEREN(?:CIA|TE)[ _-]/.test(PERFIL_USUARIO);
 const USER_ID  = USER_PROFILE.id || null;
+// Botón "Historial" de cada línea: solo kchala, bpineda y soporteti2 (2026-12-21).
+const VE_HISTORIAL = puedeVerHistorialLineas(USER_PROFILE.usuario);
 const authH = (json = true) => {
   const h = { Authorization: `Bearer ${localStorage.getItem("token")}` };
   if (json) h["Content-Type"] = "application/json";
@@ -114,6 +117,7 @@ export default function WaLineas() {
   // Canales abiertos de Bitrix por portal: { NOVONET: [{ID, LINE_NAME}], VELSA: [...] }
   const [canales, setCanales] = useState({ NOVONET: [], VELSA: [] });
   const [asignando, setAsignando] = useState(null); // lineId en curso
+  const [historialLinea, setHistorialLinea] = useState(null); // línea abierta en "Historial"
   const puedeAsignarCanal = IS_ADMIN || IS_SUPERVISOR;
   const puedeAsignarPropietario = IS_ADMIN;
 
@@ -390,6 +394,12 @@ export default function WaLineas() {
       </div>
 
       <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+        {VE_HISTORIAL && (
+          <button onClick={() => setHistorialLinea(line)} title="Ver conexión, desconexiones y actividad de esta línea"
+            className="text-xs border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-colors">
+            🕘 Historial
+          </button>
+        )}
         {line.status === "connected" ? (
           <button onClick={() => disconnect(line.id)} className="text-xs border border-slate-200 hover:border-red-300 hover:text-red-500 px-3 py-1.5 rounded-lg transition-colors">
             Desconectar
@@ -560,6 +570,7 @@ export default function WaLineas() {
         </div>
       )}
 
+      {historialLinea && <WaLineaHistorial linea={historialLinea} onClose={() => setHistorialLinea(null)} />}
     </div>
   );
 }

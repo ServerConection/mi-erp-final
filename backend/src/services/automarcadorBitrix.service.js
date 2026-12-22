@@ -15,7 +15,9 @@ const TIPIFICACIONES = ['Contrata', 'No contesta', 'Seguimiento', 'No desea', 'A
   'Fuera de Cobertura', 'Zona Peligrosa', 'Innegociable',
   // Agregadas 2026-11-10 (pedido de operación): sin modificar las anteriores.
   'Contrató con competencia', 'Buzón de voz', 'Apagado / fuera de servicio', 'Número errado', 'Cuelga',
-  'No desea - Precio', 'No desea - Cobertura', 'No desea - Ya tiene servicio', 'No desea - Otro', 'Descarte']
+  'No desea - Precio', 'No desea - Cobertura', 'No desea - Ya tiene servicio', 'No desea - Otro', 'Descarte',
+  // Agregada 2026-12-21 (pedido de operación): el cliente cierra más adelante. No es final ni programa reintento.
+  'Más de 15 días para cierre']
 
 // Tipificaciones que cierran al cliente: no se le vuelve a llamar ni se reintenta.
 const TIPIFICACIONES_FINALES = ['Contrata', 'No desea', 'Fuera de Cobertura', 'Zona Peligrosa', 'Innegociable',
@@ -29,6 +31,7 @@ const OPCIONES_ETAPA = [
   { etapa: 'PENDIENTE CIERRE', tipificacion: 'Contrata' },
   { etapa: 'VOLVER A LLAMAR NO CONTESTA', tipificacion: 'No contesta' },
   { etapa: 'SEGUIMIENTO NEGOCIACION', tipificacion: 'Seguimiento' },
+  { etapa: 'MAS DE 15 DIAS PARA CIERRE', tipificacion: 'Más de 15 días para cierre' },
   { etapa: 'DESISTE DE COMPRA', tipificacion: 'No desea' },
   { etapa: 'NO INTERESA COSTO PLAN', tipificacion: 'No desea - Precio' },
   { etapa: 'FUERA DE COBERTURA', tipificacion: 'Fuera de Cobertura' },

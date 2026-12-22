@@ -42,7 +42,9 @@ export const NODE_DEFS = [
     fields: [
       { key: "question", label: "Pregunta a enviar", type: "textarea", placeholder: "¿Cuál es tu nombre completo?" },
       { key: "variable", label: "Guardar respuesta en variable", type: "text", placeholder: "respuesta" },
+      { key: "timeoutMinutes", label: "⏰ Si no responde en (minutos)", type: "number", placeholder: "Ej: 10 (0 = sin límite)" },
     ],
+    hasTimeout: true,
     summary: (d) => `${d?.question || "(sin pregunta)"} → {{${d?.variable || "respuesta"}}}`,
   },
   {
@@ -56,7 +58,9 @@ export const NODE_DEFS = [
     fields: [
       { key: "title", label: "Título / pregunta", type: "text", placeholder: "Elige una opción:" },
       { key: "options", label: "Opciones", type: "options" },
+      { key: "timeoutMinutes", label: "⏰ Si no responde en (minutos)", type: "number", placeholder: "Ej: 10 (0 = sin límite)" },
     ],
+    hasTimeout: true,
     summary: (d) => `${(d?.options || []).length} opción(es)`,
   },
   {

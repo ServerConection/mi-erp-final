@@ -23,6 +23,7 @@ const bot = require('./botVendedor.service');
 const { bitrixCallNovonet } = require('./bitrix.service');
 const poolErp = require('../config/dbErp');
 const { lineasDeOtraInstancia } = require('../shared/waEstadoLineas');
+const seguimientos = () => require('./botAtcSeguimientos.service');
 
 const CATEGORIA = String(process.env.RECONCILIACION_BITRIX_CATEGORIA || '19');
 const MAX_ANTIGUEDAD_MS = 5 * 60 * 1000;
@@ -130,6 +131,28 @@ Hola 👋 Estamos listos para ayudarte con *NETLIFE*. ¿Tu consulta es por un pl
 ¡Buen día! Recibimos tu solicitud y queremos orientarte sin hacerte esperar. ¿Buscas contratar *NETLIFE* o necesitas ayuda con tu servicio actual?`,
   saliente_plantilla: 'true',
   confirmacion_ventas: '¡Genial! 😊 En breve un asesor de ventas te contacta para ayudarte con tu plan.',
+  // Seguimientos automaticos (ver botAtcSeguimientos.service.js). Nacen apagados.
+  seg_max: '100',
+  seg_vl_activo: 'false',
+  seg_vl_desde: 'asesor',
+  seg_vl_etapas: 'VOLVER A LLAMAR',
+  seg_vl_horas: '5',
+  seg_vl_silencio_min: '60',
+  seg_vl_mensajes: `Hola 👋 Te escribimos de *NETLIFE* para retomar tu consulta sobre internet. ¿Seguimos? Estamos listos para ayudarte 😊
+---
+¡Hola! Quedó pendiente tu solicitud de *NETLIFE*. ¿Te parece si la retomamos ahora? 🙂
+---
+Hola 😊 Queremos ayudarte a completar tu consulta de internet con *NETLIFE*. ¿Tienes un momento para continuar?`,
+  seg_gd_activo: 'false',
+  seg_gd_desde: 'asesor',
+  seg_gd_etapas: 'GESTIÓN DIARIA',
+  seg_gd_espera_min: '60',
+  seg_gd_ventana_horas: '24',
+  seg_gd_mensajes: `Hola 😊 Como quedamos, te escribimos de *NETLIFE* para retomar tu solicitud de internet. ¿Podemos continuar?
+---
+¡Hola! 👋 Te contactamos según lo acordado para seguir con tu plan de *NETLIFE*. ¿Es un buen momento?
+---
+Hola, ¿cómo estás? Retomamos lo que conversamos sobre tu servicio de *NETLIFE*. Cuéntanos cuándo te queda bien continuar 🙂`,
 };
 
 // ─── Tablas ──────────────────────────────────────────────────────────────────
@@ -394,10 +417,10 @@ async function moverEtapa(sesionId) {
 }
 
 // ─── WhatsApp ────────────────────────────────────────────────────────────────
-async function enviar(manager, lineId, remoteJid, texto) {
+async function enviar(manager, lineId, remoteJid, texto, extra = {}) {
   const r = await manager.sendText(lineId, remoteJid, texto);
   if (r?.key?.id) {
-    await pool.query(`UPDATE messages SET metadata = COALESCE(metadata, '{}'::jsonb) || '{"bot_atc": true}'::jsonb WHERE wa_msg_id = $1`, [r.key.id]).catch(() => {});
+    await pool.query(`UPDATE messages SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb WHERE wa_msg_id = $1`, [r.key.id, JSON.stringify({ bot_atc: true, ...extra })]).catch(() => {});
   }
   return r;
 }
@@ -665,6 +688,9 @@ async function revisar() {
   if (ocupado) return; ocupado = true;
   try {
     const cfg = await leerConfig();
+    // Seguimientos (volver a llamar / gestion diaria): independientes del primer mensaje.
+    try { await seguimientos().tick(cfg, gestor, { etapasBitrix, enviar, enHorario: bot.enHorario }); }
+    catch (e) { console.error('[BOT-ATC-SEG]', e.message); }
     if (cfg.soloPrimero) {
       // Cierra lo que quedo a medias al encender el interruptor: ya no se clasifica ni se responde.
       await pool.query(

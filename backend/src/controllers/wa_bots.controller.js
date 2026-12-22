@@ -1,4 +1,5 @@
 const { query } = require('../config/db')
+const { esMandoWabot, empresasLineasWabot } = require('../shared/waAccesoEmpresa')
 
 const isAdmin = (req) => req.user?.perfil === 'ADMINISTRADOR'
 
@@ -91,6 +92,57 @@ async function remove(req, res) {
   }
 }
 
+// Desconecta de WhatsApp todas las líneas visibles que usan este chatbot.
+// La asignación al bot se conserva para que puedan volver a conectarse luego.
+async function disconnectLines(req, res) {
+  try {
+    const bot = await findOwnedBot(req, req.params.id)
+    if (!bot) return res.status(404).json({ success: false, error: 'Bot no encontrado' })
+
+    const params = [req.params.id]
+    const conditions = ['l.bot_id = $1', 'l.deleted_at IS NULL']
+    if (esMandoWabot(req.user) && !isAdmin(req)) {
+      params.push(empresasLineasWabot(req.user))
+      conditions.push(`l.created_by IN (
+        SELECT id FROM usuarios WHERE UPPER(empresa) = ANY($${params.length}::text[])
+      )`)
+    } else if (!isAdmin(req)) {
+      params.push(req.user.id)
+      conditions.push(`(l.created_by = $${params.length} OR l.created_by IS NULL)`)
+    }
+
+    const result = await query(
+      `SELECT l.id, l.name FROM lines l WHERE ${conditions.join(' AND ')} ORDER BY l.created_at ASC`,
+      params
+    )
+    const bm = req.app.get('baileysManager')
+    if (!bm || typeof bm.disconnect !== 'function') {
+      return res.status(503).json({ success: false, error: 'WhatsApp no inicializado' })
+    }
+
+    const outcomes = await Promise.allSettled(result.rows.map(line => bm.disconnect(line.id)))
+    const failed = outcomes
+      .map((outcome, index) => outcome.status === 'rejected' ? result.rows[index] : null)
+      .filter(Boolean)
+
+    if (failed.length) {
+      return res.status(500).json({
+        success: false,
+        error: `No se pudieron desconectar ${failed.length} de ${result.rows.length} líneas`,
+        data: { total: result.rows.length, disconnected: result.rows.length - failed.length, failed },
+      })
+    }
+
+    res.json({
+      success: true,
+      message: `${result.rows.length} línea${result.rows.length === 1 ? '' : 's'} desconectada${result.rows.length === 1 ? '' : 's'}`,
+      data: { total: result.rows.length, disconnected: result.rows.length },
+    })
+  } catch (err) {
+    res.status(500).json({ success: false, error: (process.env.NODE_ENV === 'production' ? 'Error interno del servidor' : err.message) })
+  }
+}
+
 async function toggleActive(req, res) {
   try {
     const owned = await findOwnedBot(req, req.params.id)
@@ -123,4 +175,4 @@ async function resetConversations(req, res) {
   }
 }
 
-module.exports = { getAll, getOne, create, update, remove, toggleActive, resetConversations }
+module.exports = { getAll, getOne, create, update, remove, disconnectLines, toggleActive, resetConversations }

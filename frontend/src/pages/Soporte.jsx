@@ -552,6 +552,9 @@ function Metricas() {
 
   const r = datos?.resumen || {};
   const maxMod = Math.max(1, ...(datos?.porModulo || []).map((m) => m.total));
+  const responsables = datos?.porResponsable || [];
+  const maxResp = Math.max(1, ...responsables.map((u) => u.respondidos));
+  const totalResp = Math.max(1, responsables.reduce((s, u) => s + u.respondidos, 0));
   const tarjetas = [
     ["Total", r.total ?? 0, "text-slate-800"],
     ["Sin atender", r.sin_atender ?? 0, "text-rose-600"],
@@ -589,13 +592,26 @@ function Metricas() {
             </div>
           ))}
         </div>
-        <div className="bg-white rounded-xl border p-4">
-          <h4 className="font-bold text-slate-700 mb-3">Por tipo de solicitud</h4>
-          {(datos?.porTipo || []).map((t) => (
-            <div key={t.tipo} className="flex justify-between items-center py-1.5 border-b last:border-0">
-              <BadgeTipo tipo={t.tipo} /><span className="font-bold">{t.total}</span>
-            </div>
-          ))}
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border p-4">
+            <h4 className="font-bold text-slate-700 mb-3">Por tipo de solicitud</h4>
+            {(datos?.porTipo || []).map((t) => (
+              <div key={t.tipo} className="flex justify-between items-center py-1.5 border-b last:border-0">
+                <BadgeTipo tipo={t.tipo} /><span className="font-bold">{t.total}</span>
+              </div>
+            ))}
+          </div>
+          <div className="bg-white rounded-xl border p-4">
+            <h4 className="font-bold text-slate-700 mb-3">Quién responde más tickets</h4>
+            {responsables.length === 0 && <p className="text-sm text-slate-400">Sin tickets respondidos en el periodo.</p>}
+            {responsables.map((u, i) => (
+              <div key={u.usuario} className="mb-3 last:mb-0">
+                <div className="flex justify-between text-sm"><span className="text-slate-700">{i + 1}. {u.nombre || u.usuario}</span><span className="font-semibold">{u.respondidos} · {Math.round((u.respondidos / totalResp) * 100)}%</span></div>
+                <div className="h-2 bg-slate-100 rounded-full"><div className="h-2 bg-emerald-500 rounded-full" style={{ width: `${(u.respondidos / maxResp) * 100}%` }} /></div>
+                <div className="text-xs text-slate-500 mt-1">Resolución prom. {duracion(u.min_resolucion)} · {u.en_proceso} en proceso</div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>

@@ -4,6 +4,7 @@
  * Se actualiza cada 10 s leyendo solo la base del ERP (no consulta Bitrix).
  */
 import { useState, useEffect, useCallback } from "react";
+import { conEmpresa } from "../utils/empresaAutomarcador";
 
 const API = `${import.meta.env.VITE_API_URL || "http://localhost:3050"}/api/llamadas/bitrix`;
 const authH = () => ({ Authorization: `Bearer ${localStorage.getItem("token")}` });
@@ -43,17 +44,17 @@ function Kpi({ titulo, valor, nota, tono = "text-slate-800" }) {
   );
 }
 
-export default function AutomarcadorControl() {
+export default function AutomarcadorControl({ empresa }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [ahora, setAhora] = useState(Date.now());
 
   const cargar = useCallback(() => {
-    fetch(`${API}/control`, { headers: authH() })
+    fetch(conEmpresa(`${API}/control`, empresa), { headers: authH() })
       .then(r => r.json())
       .then(j => { if (!j.success) throw new Error(j.error || "No se pudo cargar el control"); setData(j.data); setError(""); })
       .catch(e => setError(e.message));
-  }, []);
+  }, [empresa]);
 
   useEffect(() => {
     cargar();

@@ -13,6 +13,8 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import AutomarcadorCargaBitrix from "./AutomarcadorCargaBitrix";
 import AutomarcadorControl from "./AutomarcadorControl";
 import AutomarcadorReportes from "./AutomarcadorReportes";
+import SelectorEmpresaAutomarcador from "../components/SelectorEmpresaAutomarcador";
+import { empresaInicialAutomarcador } from "../utils/empresaAutomarcador";
 
 // El método anterior (panel del Automarcador por ngrok) queda oculto, no borrado.
 // Ponerlo en true lo vuelve a mostrar.
@@ -311,6 +313,9 @@ function CargarBase() {
 
 export default function Automarcador() {
   const [tab, setTab] = useState("control");
+  // Solo usuarios autorizados eligen empresa; para el resto es null y nada cambia.
+  const [empresa, setEmpresa] = useState(empresaInicialAutomarcador);
+  // key: al cambiar de empresa la pestaña arranca limpia, sin filtros ni asesores de la otra.
 
   return (
     <div className="animate-fade-in-up flex flex-col h-[calc(100vh-80px)]">
@@ -324,7 +329,8 @@ export default function Automarcador() {
             Sistema de llamadas automáticas
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <SelectorEmpresaAutomarcador valor={empresa} onCambiar={setEmpresa} />
           <div className="flex bg-slate-100 p-1 rounded-xl gap-0.5">
             {PESTANAS.map(([id, txt]) => (
               <button key={id} onClick={() => setTab(id)}
@@ -357,11 +363,11 @@ export default function Automarcador() {
           />
         </div>
       ) : tab === "control" ? (
-        <AutomarcadorControl />
+        <AutomarcadorControl key={empresa || "propia"} empresa={empresa} />
       ) : tab === "reportes" ? (
-        <AutomarcadorReportes />
+        <AutomarcadorReportes key={empresa || "propia"} empresa={empresa} />
       ) : (
-        <AutomarcadorCargaBitrix />
+        <AutomarcadorCargaBitrix key={empresa || "propia"} empresa={empresa} />
       )}
     </div>
   );

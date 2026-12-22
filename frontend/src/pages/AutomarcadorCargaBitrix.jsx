@@ -7,6 +7,7 @@
  */
 import { useState, useEffect, useRef } from "react";
 import MultiSelectBuscable from "../components/MultiSelectBuscable";
+import { conEmpresa } from "../utils/empresaAutomarcador";
 
 const API = `${import.meta.env.VITE_API_URL || "http://localhost:3050"}/api/llamadas/bitrix`;
 // Campañas de llamadas por WhatsApp Desktop: mismas rutas, tablas aparte.
@@ -19,7 +20,7 @@ const MOSTRAR_METODO_ANTERIOR = false;
 const hoy = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Guayaquil" });
 const formVacio = () => ({ stage_ids: [], responsible_ids: [], source_ids: [], date_from: hoy(), date_to: hoy(), name: "" });
 
-export default function AutomarcadorCargaBitrix() {
+export default function AutomarcadorCargaBitrix({ empresa }) {
   const [opciones, setOpciones] = useState(null);
   const [form, setForm] = useState(formVacio);
   // Popup breve (3 s) de éxito/error al crear la campaña
@@ -54,7 +55,7 @@ export default function AutomarcadorCargaBitrix() {
     setError("");
     try {
       const qs = new URLSearchParams(rango).toString();
-      const r = await fetch(`${base}/${porWa ? "historial" : "reporte"}?${qs}`, { headers: authH() });
+      const r = await fetch(conEmpresa(`${base}/${porWa ? "historial" : "reporte"}?${qs}`, empresa), { headers: authH() });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo generar el reporte");
       const cols = porWa ? COLS_WA : [["campana", "Campaña"], ["asesor", "Asesor"], ["deal_id", "ID Bitrix"], ["nombre_cliente", "Cliente"], ["hora_llamada", "Hora llamada"], ["duracion_seg", "Duración (s)"], ["estado", "Resultado"],
@@ -71,13 +72,13 @@ export default function AutomarcadorCargaBitrix() {
   const cargarCampanas = (f = filtroHist) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
     const n = ++pedidoHist.current; // descarta la respuesta si ya se cambió de canal
-    return fetch(`${base}/campanas${qs ? `?${qs}` : ""}`, { headers: authH() })
+    return fetch(conEmpresa(`${base}/campanas${qs ? `?${qs}` : ""}`, empresa), { headers: authH() })
       .then(r => r.json()).then(j => { if (n !== pedidoHist.current) return; if (j.success) setCampanas(j.data); else setError(j.error || "No se pudo cargar el historial"); })
       .catch(() => setError("No se pudo cargar el historial de campañas"));
   };
 
   useEffect(() => {
-    fetch(`${API}/asesores`, { headers: authH() })
+    fetch(conEmpresa(`${API}/asesores`, empresa), { headers: authH() })
       .then(r => r.json()).then(j => { if (j.success) setAsesores(j.data); }).catch(() => {});
   }, []);
   useEffect(() => { setCampanas([]); setError(""); cargarCampanas(); }, [canal]);
@@ -85,7 +86,7 @@ export default function AutomarcadorCargaBitrix() {
   const crearCampanaBitrix = async () => {
     setBusy(true); setError(""); setCreadaBx(null);
     try {
-      const r = await fetch(`${base}/campanas`, { method: "POST", headers: authH(), body: JSON.stringify({ ...form, asesor_ids: asesorIds }) });
+      const r = await fetch(conEmpresa(`${base}/campanas`, empresa), { method: "POST", headers: authH(), body: JSON.stringify({ ...form, asesor_ids: asesorIds }) });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo crear la campaña");
       // Se limpia todo para que no se cree la misma campaña dos veces.
@@ -106,7 +107,7 @@ export default function AutomarcadorCargaBitrix() {
     const estado = c.estado === "pausada" ? "activa" : "pausada";
     if (estado === "pausada" && !window.confirm(`¿Pausar "${c.nombre}"? Los asesores terminan la llamada en curso y no reciben más números de esta campaña.`)) return;
     try {
-      const r = await fetch(`${base}/campanas/${c.id}/estado`, { method: "POST", headers: authH(), body: JSON.stringify({ estado }) });
+      const r = await fetch(conEmpresa(`${base}/campanas/${c.id}/estado`, empresa), { method: "POST", headers: authH(), body: JSON.stringify({ estado }) });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo cambiar el estado");
       cargarCampanas();
@@ -117,7 +118,7 @@ export default function AutomarcadorCargaBitrix() {
     setError("");
     if (!window.confirm(`¿Finalizar "${c.nombre}"? Los asesores ya no recibirán números de esta campaña y NO se podrá reabrir. Seguirá visible en el historial y los reportes.`)) return;
     try {
-      const r = await fetch(`${base}/campanas/${c.id}/estado`, { method: "POST", headers: authH(), body: JSON.stringify({ estado: "finalizada" }) });
+      const r = await fetch(conEmpresa(`${base}/campanas/${c.id}/estado`, empresa), { method: "POST", headers: authH(), body: JSON.stringify({ estado: "finalizada" }) });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo finalizar la campaña");
       cargarCampanas();
@@ -127,7 +128,7 @@ export default function AutomarcadorCargaBitrix() {
   const reintentar = async (id) => {
     setError("");
     try {
-      const r = await fetch(`${base}/campanas/${id}/reintentar`, { method: "POST", headers: authH() });
+      const r = await fetch(conEmpresa(`${base}/campanas/${id}/reintentar`, empresa), { method: "POST", headers: authH() });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo reintentar");
       cargarCampanas();
@@ -136,7 +137,7 @@ export default function AutomarcadorCargaBitrix() {
 
   useEffect(() => {
     setBusy(true);
-    fetch(`${API}/opciones`, { headers: authH() })
+    fetch(conEmpresa(`${API}/opciones`, empresa), { headers: authH() })
       .then(r => r.json())
       .then(j => { if (!j.success) throw new Error(j.error || "No se pudieron cargar los filtros"); setOpciones(j.data); })
       .catch(e => setError(e.message))
@@ -167,7 +168,7 @@ export default function AutomarcadorCargaBitrix() {
   const consultar = async () => {
     setBusy(true); setError(""); setPreview(null); setEnviado(null);
     try {
-      const r = await fetch(`${API}/consultar`, { method: "POST", headers: authH(), body: JSON.stringify(form) });
+      const r = await fetch(conEmpresa(`${API}/consultar`, empresa), { method: "POST", headers: authH(), body: JSON.stringify(form) });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo consultar");
       setPreview(j.data);
@@ -178,7 +179,7 @@ export default function AutomarcadorCargaBitrix() {
   const enviar = async () => {
     setBusy(true); setError("");
     try {
-      const r = await fetch(`${API}/enviar`, { method: "POST", headers: authH(), body: JSON.stringify(form) });
+      const r = await fetch(conEmpresa(`${API}/enviar`, empresa), { method: "POST", headers: authH(), body: JSON.stringify(form) });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo enviar al Automarcador");
       setEnviado(j.data);

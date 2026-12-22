@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const { usuarioFresco } = require('../middleware/auth');
 const { isAuditor, AUDITOR_EMPRESAS } = require('../services/waPrivacy');
 const { esSupervisorUnificado, EMPRESAS_UNIFICADAS } = require('../shared/waAccesoEmpresa');
+const { PERFILES_BACKOFFICE, SALA_BACKOFFICE } = require('../shared/regularizaciones');
 
 let _io = null;
 
@@ -106,6 +107,11 @@ const initSocket = (httpServer) => {
     // que SOLO debe ver el dueño de la línea, nunca los demás.
     if (socket.userId) {
       socket.join('user:' + socket.userId);
+    }
+
+    // Ventas en vivo de Backoffice (datos de clientes): solo ATC y ADMINISTRADOR.
+    if (socket.userId && PERFILES_BACKOFFICE.has(String(perfil || '').trim())) {
+      socket.join(SALA_BACKOFFICE);
     }
 
     if (perfil === 'ADMINISTRADOR') {

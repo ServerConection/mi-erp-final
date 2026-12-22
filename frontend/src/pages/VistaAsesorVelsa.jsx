@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import * as XLSX from "xlsx";
 import { StripCard, BarProgress, PctKpiCard } from "../components/kpi";
 import { fetchConSesion } from "../utils/sesion";
+import RegularizacionesAsesor from "../components/regularizaciones/RegularizacionesAsesor";
 import { registrarFiltrosModulo, usarAuditoriaModulo } from '../utils/registrarAccesoModulo.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -964,6 +965,8 @@ export default function VistaAsesorVelsa() {
       </div>
 
       {/* ── POR REGULARIZAR — período seleccionado ── */}
+      {/* Con chat Backoffice-asesor; la tabla de abajo queda como respaldo. */}
+      <RegularizacionesAsesor empresa="VELSA">
       <div className="bg-white border border-red-200 rounded-2xl overflow-hidden shadow-sm mb-8">
         <div className="px-5 py-3 flex justify-between items-center border-b border-red-100 bg-red-50">
            <div>
@@ -1015,6 +1018,7 @@ export default function VistaAsesorVelsa() {
           </div>
         )}
       </div>
+      </RegularizacionesAsesor>
 
       {/* ── TABLA JOTFORM — click en fila abre modal cliente ── */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">

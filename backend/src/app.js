@@ -273,6 +273,7 @@ app.use('/api/piloto-llamadas',    require('./routes/pilotoLlamadas.routes'));
 app.use('/api/datos-adicionales', datosAdicionalesRoutes);
 app.use('/api/tthh', tthhRoutes);
 app.use('/api/soporte', require('./routes/soporte.routes'));
+app.use('/api/regularizaciones', require('./routes/regularizaciones.routes'));
 app.use('/api/carpeta-compartida', require('./routes/carpetaCompartida.routes'));
 app.use('/api/bot-vendedor', require('./routes/botVendedor.routes'));
 app.use('/api/bot-atc', require('./routes/botAtc.routes'));

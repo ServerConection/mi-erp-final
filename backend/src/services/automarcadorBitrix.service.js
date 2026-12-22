@@ -133,7 +133,7 @@ async function listarAsesores(user, db) {
 }
 
 // Reparte los teléfonos en ronda entre los asesores elegidos y crea la campaña.
-async function crearCampana(user, { nombre, filtros, asesorIds, items }, db) {
+async function crearCampana(user, { nombre, filtros, asesorIds, items, reemplazarAnteriores = false }, db) {
   const asesores = [...new Set((asesorIds || []).map(v => parseInt(v, 10)).filter(n => n > 0))]
   if (!asesores.length) { const e = new Error('Selecciona al menos un asesor'); e.status = 400; throw e }
   if (!items?.length) { const e = new Error('La consulta no tiene teléfonos válidos'); e.status = 400; throw e }
@@ -163,11 +163,14 @@ async function crearCampana(user, { nombre, filtros, asesorIds, items }, db) {
       throw e
     }
 
-    // 2026-12-21 — Una campaña nueva REEMPLAZA a las anteriores de esos asesores.
-    // Antes, la cola del asesor sumaba todas sus campañas activas más los
-    // "no contestó" que volvían solos con el reintento automático: si tenía 20,
-    // 10 quedaban en no contestó y se le cargaban 15 más, le salían 25.
-    const cierre = await cerrarCampanasAnteriores(client, empresa, ids)
+    // 2026-12-22 — Cargar una base NUEVA ya NO cancela las campañas anteriores:
+    // siguen activas con sus pendientes y reintentos. (El 2026-12-21 se habían
+    // hecho reemplazar; operación pidió que no pase.) Los teléfonos que ya están
+    // en cola en otra campaña activa igual se saltan (abajo), para no duplicar.
+    // Para volver al reemplazo, pasar reemplazarAnteriores: true.
+    const cierre = reemplazarAnteriores === true
+      ? await cerrarCampanasAnteriores(client, empresa, ids)
+      : { cerrados: 0, finalizadas: [] }
 
     // Un teléfono que otro asesor todavía tiene en cola en otra campaña activa
     // no se vuelve a cargar, para que no lo llamen dos personas.

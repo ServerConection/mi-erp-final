@@ -19,10 +19,13 @@ const { verificarToken } = require('../middleware/auth');
 
 const router = express.Router();
 const PERFILES = ['ADMINISTRADOR', 'ANALISTA'];
+// Usuarios que auditan aunque su perfil no sea ANALISTA.
+const USUARIOS_EXTRA = ['jasimbana'];
 const CALIFICACIONES = ['correcto', 'mejorar', 'error'];
 
 router.use(verificarToken, (req, res, next) => {
-  if (!PERFILES.includes(String(req.user?.perfil || '').toUpperCase())) {
+  if (!PERFILES.includes(String(req.user?.perfil || '').toUpperCase())
+      && !USUARIOS_EXTRA.includes(String(req.user?.usuario || '').trim().toLowerCase())) {
     return res.status(403).json({ success: false, error: 'Solo administración y analistas pueden auditar los bots' });
   }
   next();
@@ -62,6 +65,33 @@ const AUTOR_SQL = `CASE
   WHEN m.metadata->>'bot_vendedor' = 'true' THEN 'bot_vendedor'
   ELSE 'asesor' END`;
 
+// Líneas de los bots: TODOS los chats de estas líneas entran a la auditoría,
+// aunque el bot no haya escrito (lo que conversa la línea completa).
+//  - Bot ATC: batc_config.saliente_linea (lista separada por comas).
+//  - Bot Vendedor: tabla bv_lineas.
+// Si alguna tabla no existe todavía, esa lista queda vacía.
+async function lineasBots() {
+  const atc = await pool.query(`SELECT valor FROM public.batc_config WHERE clave = 'saliente_linea'`)
+    .then((r) => String(r.rows[0]?.valor || '').split(',').map((x) => x.trim()).filter(Boolean)).catch(() => []);
+  const vendedor = await pool.query('SELECT line_id::text AS id FROM public.bv_lineas')
+    .then((r) => r.rows.map((x) => x.id)).catch(() => []);
+  return { atc, vendedor };
+}
+
+// Conversaciones a auditar en la ventana: con mensajes de bots o de una línea de bot.
+const CONV_BOT_SQL = `
+      conv_bot AS (
+        SELECT m.conversation_id,
+               BOOL_OR(m.metadata->>'bot_atc' = 'true') OR BOOL_OR(c.line_id::text = ANY($5::text[])) AS atc,
+               BOOL_OR(m.metadata->>'bot_vendedor' = 'true') OR BOOL_OR(c.line_id::text = ANY($6::text[])) AS vendedor,
+               BOOL_OR(m.metadata->>'seguimiento' IS NOT NULL) AS seguimiento,
+               (ARRAY_AGG(m.metadata->>'seguimiento') FILTER (WHERE m.metadata->>'seguimiento' IS NOT NULL))[1] AS caso
+          FROM messages m JOIN conversations c ON c.id = m.conversation_id
+         WHERE m.timestamp > NOW() - ($1 || ' days')::interval
+           AND ((m.direction = 'out' AND (m.metadata->>'bot_atc' = 'true' OR m.metadata->>'bot_vendedor' = 'true'))
+                OR c.line_id::text = ANY($5::text[]) OR c.line_id::text = ANY($6::text[]))
+         GROUP BY m.conversation_id)`;
+
 const dias = (q) => Math.min(60, Math.max(1, parseInt(q, 10) || 7));
 
 router.get('/chats', async (req, res) => {
@@ -70,17 +100,9 @@ router.get('/chats', async (req, res) => {
     const bot = ['atc', 'vendedor'].includes(req.query.bot) ? req.query.bot : null;
     const revision = ['sin', ...CALIFICACIONES].includes(req.query.revision) ? req.query.revision : null;
     const q = String(req.query.q || '').trim().slice(0, 60);
+    const lb = await lineasBots();
     const { rows } = await pool.query(`
-      WITH conv_bot AS (
-        SELECT conversation_id,
-               BOOL_OR(metadata->>'bot_atc' = 'true') AS atc,
-               BOOL_OR(metadata->>'bot_vendedor' = 'true') AS vendedor,
-               BOOL_OR(metadata->>'seguimiento' IS NOT NULL) AS seguimiento,
-               (ARRAY_AGG(metadata->>'seguimiento') FILTER (WHERE metadata->>'seguimiento' IS NOT NULL))[1] AS caso
-          FROM messages
-         WHERE direction = 'out' AND timestamp > NOW() - ($1 || ' days')::interval
-           AND (metadata->>'bot_atc' = 'true' OR metadata->>'bot_vendedor' = 'true')
-         GROUP BY conversation_id)
+      WITH ${CONV_BOT_SQL}
       SELECT c.id, c.wa_number, c.bitrix_deal_id, l.name AS linea, cb.atc, cb.vendedor, cb.seguimiento, cb.caso,
              s.inicio, s.ultimo, s.msgs_cliente, s.msgs_bot, s.msgs_asesor, s.ultimo_mensaje, s.ultimo_autor,
              r.calificacion, r.comentario, r.revisado_por, r.revisado_en
@@ -102,7 +124,7 @@ router.get('/chats', async (req, res) => {
          AND ($4 = '' OR c.bitrix_deal_id::text = $4 OR l.name ILIKE '%' || $4 || '%'
               OR RIGHT(regexp_replace(COALESCE(c.wa_number, ''), '\\D', '', 'g'), 4) = RIGHT($4, 4) AND LENGTH($4) >= 4 AND $4 ~ '^[0-9]+$')
        ORDER BY s.ultimo DESC
-       LIMIT 300`, [String(dias(req.query.dias)), bot, revision, q]);
+       LIMIT 300`, [String(dias(req.query.dias)), bot, revision, q, lb.atc, lb.vendedor]);
     const admin = esAdmin(req);
     ok(res, rows.map((r) => ({ ...r, telefono: admin ? r.wa_number : enmascarar(r.wa_number), wa_number: undefined })));
   } catch (e) { fallo(res, e); }
@@ -113,9 +135,11 @@ router.get('/chats/:id', async (req, res) => {
     await asegurarTabla();
     const id = String(req.params.id || '');
     if (!/^[0-9a-f-]{36}$/i.test(id)) return fallo(res, new Error('Chat inválido'), 400);
+    const lb = await lineasBots();
     const bot = await pool.query(
-      `SELECT 1 FROM messages WHERE conversation_id = $1 AND (metadata->>'bot_atc' = 'true' OR metadata->>'bot_vendedor' = 'true') LIMIT 1`, [id]);
-    if (!bot.rows.length) return fallo(res, new Error('Este chat no tiene mensajes de bots'), 404); // solo chats de bots
+      `SELECT 1 FROM messages WHERE conversation_id = $1 AND (metadata->>'bot_atc' = 'true' OR metadata->>'bot_vendedor' = 'true')
+       UNION ALL SELECT 1 FROM conversations WHERE id = $1 AND line_id::text = ANY($2::text[]) LIMIT 1`, [id, [...lb.atc, ...lb.vendedor]]);
+    if (!bot.rows.length) return fallo(res, new Error('Este chat no es de un bot'), 404); // solo chats de bots o de sus líneas
     const conv = await pool.query(
       `SELECT c.id, c.wa_number, c.bitrix_deal_id, l.name AS linea, r.calificacion, r.comentario, r.revisado_por, r.revisado_en
          FROM conversations c LEFT JOIN lines l ON l.id = c.line_id
@@ -150,16 +174,13 @@ router.put('/chats/:id/revision', async (req, res) => {
 router.get('/resumen', async (req, res) => {
   try {
     await asegurarTabla();
+    const lb = await lineasBots();
     const { rows } = await pool.query(`
-      WITH conv_bot AS (
-        SELECT conversation_id,
-               CASE WHEN BOOL_OR(metadata->>'bot_vendedor' = 'true') THEN 'vendedor' ELSE 'atc' END AS bot
-          FROM messages WHERE direction = 'out' AND timestamp > NOW() - ($1 || ' days')::interval
-           AND (metadata->>'bot_atc' = 'true' OR metadata->>'bot_vendedor' = 'true')
-         GROUP BY conversation_id)
-      SELECT cb.bot, COALESCE(r.calificacion, 'sin') AS calificacion, COUNT(*)::int AS n
+      WITH ${CONV_BOT_SQL}
+      SELECT CASE WHEN cb.vendedor THEN 'vendedor' ELSE 'atc' END AS bot, COALESCE(r.calificacion, 'sin') AS calificacion, COUNT(*)::int AS n
         FROM conv_bot cb LEFT JOIN public.auditoria_bots_revision r ON r.conversation_id = cb.conversation_id
-       GROUP BY 1, 2`, [String(dias(req.query.dias))]);
+       WHERE $2::int IS NULL AND $3::int IS NULL AND $4::int IS NULL
+       GROUP BY 1, 2`, [String(dias(req.query.dias)), null, null, null, lb.atc, lb.vendedor]);
     const base = () => ({ total: 0, sin: 0, correcto: 0, mejorar: 0, error: 0 });
     const out = { atc: base(), vendedor: base() };
     for (const r of rows) { out[r.bot][r.calificacion] += r.n; out[r.bot].total += r.n; }

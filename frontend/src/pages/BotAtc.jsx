@@ -223,8 +223,8 @@ function PestanaPrimer({ cfg, cambiar, lineas, ...rest }) {
         </div>
         <Campo etiqueta="Líneas del bot"><SelectorLineas cfg={cfg} cambiar={cambiar} lineas={lineas} /></Campo>
         <div className="grid md:grid-cols-2 gap-4">
-          <Campo etiqueta="Segundos de pausa por línea" ayuda="Tiempo mínimo entre dos mensajes de la misma línea (20 a 600).">
-            <Numero cfg={cfg} k="saliente_intervalo" cambiar={cambiar} min={20} max={600} />
+          <Campo etiqueta="Segundos de pausa por línea" ayuda="0 = sin pausa: escribe apenas entra el lead. Máximo 600.">
+            <Numero cfg={cfg} k="saliente_intervalo" cambiar={cambiar} min={0} max={600} />
           </Campo>
           <Campo etiqueta="Máximo de primeros mensajes por día" ayuda="Al llegar al tope, el bot espera al día siguiente.">
             <Numero cfg={cfg} k="saliente_max" cambiar={cambiar} min={1} max={5000} />

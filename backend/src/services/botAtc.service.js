@@ -217,7 +217,8 @@ async function leerConfig(sinCache = false) {
   cfg.soloPrimero = cfg.salienteActivo && cfg.solo_primer_mensaje === 'true';
   cfg.escuchaTodas = cfg.escucha_todas === 'true';
   cfg.enviarPregunta = cfg.enviar_pregunta !== 'false';
-  cfg.salienteIntervalo = Math.min(600, Math.max(20, parseInt(cfg.saliente_intervalo, 10) || 45));
+  // Pausa por línea: 0 = sin pausa (envía apenas entra el lead). Antes el mínimo era 20 s.
+  { const n = parseInt(cfg.saliente_intervalo, 10); cfg.salienteIntervalo = Math.min(600, Math.max(0, Number.isFinite(n) ? n : 45)); }
   cfg.salienteMax = Math.max(1, parseInt(cfg.saliente_max, 10) || 600);
   cfg.reinicioN = Math.min(24 * 30, Math.max(1, parseInt(cfg.reinicio_horas, 10) || 24));
   // saliente_linea admite varias lineas separadas por coma: el bot alterna entre ellas.
@@ -977,27 +978,36 @@ async function salienteTick(cfg) {
     if (cfg.salienteLineas.some((l) => ajenas.has(l))) return;
   }
   if (!conectadas.length) return estadoSaliente(`Ninguna de las ${cfg.salienteLineas.length} línea(s) elegidas está conectada en WABOT.`);
-  if (Date.now() - ultimaDeteccion > 60 * 1000) {
+  if (Date.now() - ultimaDeteccion > 15 * 1000) { // antes 60 s: el lead se detecta más rápido
     ultimaDeteccion = Date.now();
     try { const n = await detectarDeals(cfg); if (n) console.log(`[BOT-ATC] ${n} lead(s) nuevo(s) por escribir`); }
     catch (e) { console.error('[BOT-ATC] deteccion:', e.message); }
   }
+  // Eficiencia: en cada vuelta (10 s) escribe a varios leads, uno por línea disponible,
+  // en vez de un solo mensaje por vuelta. Con pausa 0 cada línea puede escribir en cada vuelta.
+  for (let i = 0; i < conectadas.length * 3; i++) {
+    if (!(await salienteEnviarUno(cfg, conectadas))) break;
+  }
+}
+
+// Escribe a UN lead pendiente. Devuelve true si conviene seguir con el siguiente.
+async function salienteEnviarUno(cfg, conectadas) {
   // Rotacion: usa la linea conectada que lleva mas tiempo sin enviar; cada linea
   // descansa "segundos entre mensajes" antes de volver a escribir.
   const linea = conectadas
     .filter((l) => Date.now() - (ultimoEnvioLinea.get(l) || 0) >= cfg.salienteIntervalo * 1000)
     .sort((a, b) => (ultimoEnvioLinea.get(a) || 0) - (ultimoEnvioLinea.get(b) || 0))[0];
-  if (!linea) return;
+  if (!linea) return false;
   const hoy = await pool.query(
     `SELECT COUNT(*)::int n FROM public.batc_sesiones WHERE (origen = 'saliente' OR ($1::boolean AND origen = 'bolsa')) AND enviado_en > date_trunc('day', NOW() AT TIME ZONE 'America/Guayaquil') AT TIME ZONE 'America/Guayaquil'`,
     [cfg.soloPrimero]);
-  if (hoy.rows[0].n >= cfg.salienteMax) return estadoSaliente(`Tope alcanzado: ${cfg.salienteMax} mensajes hoy.`);
+  if (hoy.rows[0].n >= cfg.salienteMax) { await estadoSaliente(`Tope alcanzado: ${cfg.salienteMax} mensajes hoy.`); return false; }
   const { rows } = await pool.query(
     `UPDATE public.batc_sesiones SET estado = 'ENVIANDO' WHERE id = (
        SELECT id FROM public.batc_sesiones WHERE origen IN ('saliente', 'bolsa') AND estado = 'POR_ENVIAR' AND inicio > NOW() - INTERVAL '2 hours'
         ORDER BY inicio LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`);
   const p = rows[0];
-  if (!p) return estadoSaliente('Trabajando: sin deals nuevos pendientes por escribir.');
+  if (!p) { await estadoSaliente('Trabajando: sin deals nuevos pendientes por escribir.'); return false; }
   if (cfg.soloPrimero) {
     // Un solo mensaje por lead, y uno por telefono cada 24 h (deals duplicados del mismo cliente).
     const ya = await pool.query(
@@ -1007,7 +1017,7 @@ async function salienteTick(cfg) {
     if (ya.rows.length) {
       await pool.query(`UPDATE public.batc_sesiones SET estado = 'OMITIDO', resuelto_en = NOW(), etapa_detalle = $2 WHERE id = $1`,
         [p.id, 'Ya se le había escrito a este cliente: no se repite el mensaje']);
-      return;
+      return true;
     }
   }
   ultimoEnvioLinea.set(linea, Date.now());
@@ -1020,7 +1030,9 @@ async function salienteTick(cfg) {
   } catch (e) {
     await pool.query(`UPDATE public.batc_sesiones SET estado = 'ERROR', etapa_detalle = $2 WHERE id = $1`, [p.id, String(e.message).slice(0, 300)]);
     console.error(`[BOT-ATC] no se pudo escribir al deal ${p.bitrix_id}:`, e.message);
+    return false; // si falla el envío no se sigue en esta vuelta: se reintenta en la próxima
   }
+  return true;
 }
 
 function iniciar(manager) {

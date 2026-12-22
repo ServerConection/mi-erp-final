@@ -18,7 +18,10 @@ export const RUTAS_ANALISTA = new Set([
 
 // Rutas extra para analistas puntuales (mismos permisos que arodriguez).
 const RUTAS_EXTRA_ANALISTA = {
-  JASIMBANA: new Set(['/gestionables-velsa', '/bolsa-leads', '/bolsa-leads/costos', '/bolsa-leads/analisis']),
+  JASIMBANA: new Set(['/gestionables-velsa', '/bolsa-leads', '/bolsa-leads/costos', '/bolsa-leads/analisis',
+    // Todos los módulos de WABOT.
+    '/whatsapp/mi-tablero', '/whatsapp/numeros-bloqueados', '/whatsapp/plantillas', '/whatsapp/llamadas',
+    '/whatsapp/uso', '/whatsapp/apertura-chats', '/bot-vendedor', '/bot-atc']),
 };
 
 export const rutaPermitidaAnalista = (ruta, usuario) =>

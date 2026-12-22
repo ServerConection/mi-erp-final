@@ -16,7 +16,7 @@
  *   - Resto (asesores): solo sus propias líneas
  */
 const db = require('../config/db');
-const { esMandoWabot, empresasVisiblesWabot } = require('../shared/waAccesoEmpresa');
+const { esMandoWabot, empresasVisiblesWabot, accesoTotalWabot } = require('../shared/waAccesoEmpresa');
 
 const ZONA = 'America/Guayaquil';
 const RANGO_MAX_DIAS = 93;
@@ -29,7 +29,7 @@ const normalizar = (v) => String(v || '').trim().toUpperCase();
 function alcance(req) {
   const perfil = normalizar(req.user?.perfil);
   const pedida = normalizar(req.query.empresa);
-  if (perfil === 'ADMINISTRADOR') {
+  if (perfil === 'ADMINISTRADOR' || accesoTotalWabot(req.user)) {
     return pedida ? { tipo: 'empresas', empresas: [pedida], visibles: null } : { tipo: 'todos', visibles: null };
   }
   if (esMandoWabot(req.user)) {

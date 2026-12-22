@@ -49,4 +49,16 @@ function empresasLineasWabot(usuario) {
   return [...new Set([empresaVisibleWabot(usuario), ...auditor].filter(Boolean))];
 }
 
-module.exports = { esMandoWabot, empresaVisibleWabot, empresasVisiblesWabot, empresasLineasWabot, esSupervisorUnificado, EMPRESAS_UNIFICADAS };
+// Usuarios con acceso total a WABOT (todos sus módulos, todas las empresas), como un administrador.
+const USUARIOS_WABOT_TOTAL = ['jasimbana'];
+function accesoTotalWabot(usuario) {
+  return normalizar(usuario?.perfil) === 'ADMINISTRADOR'
+    || USUARIOS_WABOT_TOTAL.includes(String(usuario?.usuario || '').trim().toLowerCase());
+}
+// Middleware: deja pasar a ADMINISTRADOR y a los usuarios con acceso total a WABOT.
+function soloWabotTotal(req, res, next) {
+  if (accesoTotalWabot(req.user)) return next();
+  return res.status(403).json({ success: false, error: 'Acceso denegado. Solo los administradores pueden realizar esta accion.' });
+}
+
+module.exports = { accesoTotalWabot, soloWabotTotal, USUARIOS_WABOT_TOTAL, esMandoWabot, empresaVisibleWabot, empresasVisiblesWabot, empresasLineasWabot, esSupervisorUnificado, EMPRESAS_UNIFICADAS };

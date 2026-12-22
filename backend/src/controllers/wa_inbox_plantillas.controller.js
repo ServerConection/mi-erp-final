@@ -13,7 +13,7 @@ async function listar(req, res) {
 async function gestion(req, res) {
   try {
     res.json({ success: true, data: await svc.listarGestion(req.user, db),
-      meta: { es_admin: String(req.user?.perfil || '').toUpperCase() === 'ADMINISTRADOR', empresas: svc.EMPRESAS } })
+      meta: { es_admin: require('../shared/waAccesoEmpresa').accesoTotalWabot(req.user), empresas: svc.EMPRESAS } })
   } catch (e) { responder(res, e, 'gestion') }
 }
 async function crear(req, res) {

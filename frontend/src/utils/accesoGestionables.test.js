@@ -35,3 +35,11 @@ test('tvvelsa solo puede abrir el reparto VELSA', () => {
   assert.equal(tieneAccesoGestionables(usuario, 'VELSA'), true);
   assert.equal(tieneAccesoGestionables(usuario, 'NOVONET'), false);
 });
+
+test('fjnavarrete (supervisor NOVONET) ve y edita el reparto de NOVONET y VELSA', () => {
+  const usuario = { usuario: 'fjnavarrete', perfil: 'SUPERVISOR', empresa: 'NOVONET' };
+  assert.equal(tieneAccesoGestionables(usuario, 'NOVONET'), true);
+  assert.equal(tieneAccesoGestionables(usuario, 'VELSA'), true);
+  assert.equal(tieneAccesoGestionables(usuario, 'SEMILLERO'), false);
+  assert.equal(tieneAccesoGestionables({ usuario: 'otro', perfil: 'SUPERVISOR', empresa: 'NOVONET' }, 'VELSA'), false);
+});

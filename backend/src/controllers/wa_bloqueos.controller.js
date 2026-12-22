@@ -15,7 +15,7 @@
  * en el gráfico por hora, que siguen siendo solo de bloqueos 403.
  */
 const db = require('../config/db');
-const { esMandoWabot, empresasVisiblesWabot } = require('../shared/waAccesoEmpresa');
+const { esMandoWabot, empresasVisiblesWabot, accesoTotalWabot } = require('../shared/waAccesoEmpresa');
 const { asegurarTablaBloqueos } = require('../services/waBloqueos.service');
 
 const ZONA = 'America/Guayaquil';
@@ -28,7 +28,7 @@ const soloDigitos = (v) => String(v || '').replace(/\D/g, '');
 function alcance(req) {
   const perfil = normalizar(req.user?.perfil);
   const pedida = normalizar(req.query.empresa);
-  if (perfil === 'ADMINISTRADOR') {
+  if (perfil === 'ADMINISTRADOR' || accesoTotalWabot(req.user)) {
     return pedida ? { tipo: 'empresas', empresas: [pedida], visibles: null } : { tipo: 'todos', visibles: null };
   }
   if (esMandoWabot(req.user)) {

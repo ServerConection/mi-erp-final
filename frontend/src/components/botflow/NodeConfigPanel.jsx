@@ -217,6 +217,12 @@ export default function NodeConfigPanel({ node, allNodes, onClose, onUpdateField
           );
         })}
 
+        {def.hasTimeout && (
+          <p className="text-[10px] text-slate-400">
+            Conecta el punto ⏰ del bloque al nodo que debe seguir si el cliente no responde a tiempo. Sin tiempo o sin conexión, espera sin límite.
+          </p>
+        )}
+
         <div className="bg-slate-50 rounded-lg p-2 text-[10px] text-slate-400 font-mono">id: {node.id}</div>
       </div>
     </div>

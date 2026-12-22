@@ -19,7 +19,7 @@ const atc = require('../services/botAtc.service');
 const bot = require('../services/botVendedor.service');
 
 const router = express.Router();
-router.use(verificarToken, soloAdmin);
+router.use(verificarToken, require('../shared/waAccesoEmpresa').soloWabotTotal);
 
 const ok = (res, data) => res.json({ success: true, data });
 const fallo = (res, e, status = 500) => {
@@ -42,7 +42,7 @@ router.put('/config', async (req, res) => {
   try {
     const b = req.body || {};
     const valores = {};
-    for (const k of Object.keys(atc.DEFECTOS)) if (b[k] !== undefined) valores[k] = String(b[k]).slice(0, k === 'saliente_variantes' ? 20000 : 4000); // las 30 variantes pasan de 4000
+    for (const k of Object.keys(atc.DEFECTOS)) if (b[k] !== undefined) valores[k] = String(b[k]).slice(0, /variantes|mensajes/.test(k) ? 20000 : 4000); // las variantes pasan de 4000
     for (const k of ['pregunta', 'plantilla']) if (valores[k] !== undefined && !valores[k].trim()) return fallo(res, new Error(`El mensaje "${k}" no puede quedar vacío`), 400);
     if (valores.modo !== undefined && !['recomendar', 'aplicar'].includes(valores.modo)) return fallo(res, new Error('Modo inválido'), 400);
     if (valores.saliente_linea !== undefined) {
@@ -56,7 +56,7 @@ router.put('/config', async (req, res) => {
     for (const k of ['saliente_inicio', 'saliente_fin']) {
       if (valores[k] !== undefined && (bot.aMinutos(valores[k]) === null || bot.aMinutos(valores[k]) >= 1440)) return fallo(res, new Error('Hora inválida, usa HH:MM'), 400);
     }
-    for (const [k, min, max] of [['saliente_intervalo', 20, 600], ['saliente_max', 1, 5000]]) {
+    for (const [k, min, max] of [['saliente_intervalo', 0, 600], ['saliente_max', 1, 5000]]) {
       if (valores[k] !== undefined) {
         const n = parseInt(valores[k], 10);
         if (!(n >= min && n <= max)) return fallo(res, new Error(`${k} debe estar entre ${min} y ${max}`), 400);
@@ -66,6 +66,15 @@ router.put('/config', async (req, res) => {
     if (valores.saliente_fuente !== undefined && !['bolsa', 'novonet'].includes(valores.saliente_fuente)) return fallo(res, new Error('Fuente inválida'), 400);
     if (valores.saliente_activo !== undefined) valores.saliente_activo = String(valores.saliente_activo === 'true');
     if (valores.solo_primer_mensaje !== undefined) valores.solo_primer_mensaje = String(valores.solo_primer_mensaje === 'true');
+    for (const k of ['seg_vl_activo', 'seg_gd_activo']) if (valores[k] !== undefined) valores[k] = String(valores[k] === 'true');
+    for (const k of ['seg_vl_desde', 'seg_gd_desde']) if (valores[k] !== undefined && !['bot', 'asesor'].includes(valores[k])) return fallo(res, new Error('Línea de envío inválida'), 400);
+    for (const [k, min, max] of [['seg_max', 1, 5000], ['seg_vl_horas', 1, 720], ['seg_vl_silencio_min', 0, 10080], ['seg_gd_espera_min', 0, 1440], ['seg_gd_ventana_horas', 1, 168]]) {
+      if (valores[k] !== undefined) {
+        const n = parseInt(valores[k], 10);
+        if (!(n >= min && n <= max)) return fallo(res, new Error(`Valor fuera de rango (${min} a ${max})`), 400);
+        valores[k] = String(n);
+      }
+    }
     if (valores.saliente_plantilla !== undefined) valores.saliente_plantilla = String(valores.saliente_plantilla !== 'false');
     if (valores.segundos !== undefined) {
       const n = parseInt(valores.segundos, 10);
@@ -79,6 +88,15 @@ router.put('/config', async (req, res) => {
     }
     await atc.guardarConfig(valores, req.user?.usuario);
     ok(res, { guardado: true });
+  } catch (e) { fallo(res, e); }
+});
+
+router.get('/seguimientos', async (req, res) => {
+  try {
+    const dias = Math.min(90, Math.max(1, parseInt(req.query.dias, 10) || 7));
+    const esc = require('../services/botAtcSeguimientos.service');
+    const escenario = esc.ESCENARIOS.includes(req.query.escenario) ? req.query.escenario : null;
+    ok(res, await esc.listar({ dias, escenario }));
   } catch (e) { fallo(res, e); }
 });
 

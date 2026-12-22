@@ -19,6 +19,10 @@ router.use('/analitica', require('./llamadasAnalitica.routes').createRouter({
 // Va ANTES de verificarToken: la identidad viene de la sesión de Bitrix.
 router.use('/bitrix-dialer', require('./llamadasBitrixDialer.routes').crearRouter());
 
+// Campañas de llamadas por WhatsApp Desktop. Va ANTES de noAsesor: el asesor
+// atiende su propia cola; la parte de supervisión valida perfil adentro.
+router.use('/whatsapp', require('./llamadasWhatsapp.routes').crearRouter());
+
 // Todo el módulo es solo para supervisión (igual que Automarcador): los
 // asesores no cargan bases, solo reciben llamadas desde el Automarcador.
 router.use(verificarToken, noAsesor);
@@ -31,7 +35,7 @@ router.put('/lotes/:loteId/items/:itemId',   asignarAsesorItem);
 router.get('/lotes/:loteId/export.csv',      exportarLoteCsv);
 
 // Carga de base igual que WABOT (etapa + responsable + fechas, con teléfono)
-router.use('/bitrix', soloAutomarcador);
+router.use('/bitrix', soloAutomarcador, require('../shared/empresaAutomarcador').empresaAutomarcador);
 const llamadasBitrix = require('../controllers/llamadasBitrix.controller');
 router.get('/bitrix/opciones',               llamadasBitrix.opciones);
 router.post('/bitrix/consultar',             llamadasBitrix.consultar);

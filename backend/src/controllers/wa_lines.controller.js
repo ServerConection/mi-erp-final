@@ -616,3 +616,161 @@ async function dashboard(req, res) {
 }
 
 module.exports = { getAll, getOne, owners, create, update, remove, connect, disconnect, getQR, dashboard, resetAll, lineaLlevaProxy }
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HISTORIAL DE LÍNEA (2026-12-21)
+// GET /api/wa/lines/:id/historial?periodo=hoy|ayer|7d
+// Desconexiones (wa_line_disconnect_events, que llena el trigger
+// wa_track_line_downtime) y actividad de mensajes de una línea.
+// Solo para los usuarios de soporte listados abajo.
+// ─────────────────────────────────────────────────────────────────────────────
+const USUARIOS_HISTORIAL_LINEAS = ['kchala', 'bpineda', 'soporteti2']
+const puedeVerHistorialLineas = (user) =>
+  USUARIOS_HISTORIAL_LINEAS.includes(String(user?.usuario || '').trim().toLowerCase())
+
+const MOTIVOS_CODIGO = {
+  [-1]: 'Desconectada desde el ERP',
+  401: 'Sesión cerrada en el celular o WhatsApp la cerró',
+  403: 'Número restringido por WhatsApp',
+  405: 'Versión de WhatsApp rechazada',
+  408: 'Se perdió la conexión con WhatsApp (tiempo agotado)',
+  411: 'Sesión desincronizada con el celular',
+  428: 'WhatsApp cerró la conexión',
+  440: 'La sesión se abrió en otro lugar',
+  500: 'Sesión dañada',
+  503: 'WhatsApp no disponible',
+  515: 'WhatsApp pidió reiniciar la conexión',
+}
+const MOTIVOS_ESTADO = {
+  connecting: 'Se perdió la conexión, reconectando',
+  disconnected: 'Desconectada',
+  error: 'Sin conexión tras varios reintentos',
+  logged_out: 'Sesión cerrada (requiere escanear QR)',
+  proxy_error: 'Error del proxy',
+  qr_ready: 'Esperando escanear QR',
+}
+
+function rangoPeriodo(periodo) {
+  // Días calendario de Ecuador (UTC-5 fijo)
+  const OFFSET = 5 * 3600000
+  const ahora = Date.now()
+  const local = new Date(ahora - OFFSET)
+  const inicioHoy = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) + OFFSET
+  if (periodo === 'ayer') return { inicio: new Date(inicioHoy - 86400000), fin: new Date(inicioHoy) }
+  if (periodo === '7d') return { inicio: new Date(inicioHoy - 6 * 86400000), fin: new Date(ahora) }
+  return { inicio: new Date(inicioHoy), fin: new Date(ahora) }
+}
+
+async function historial(req, res) {
+  try {
+    if (!puedeVerHistorialLineas(req.user)) {
+      return res.status(403).json({ success: false, error: 'No tienes permiso para ver el historial de líneas' })
+    }
+    const { id } = req.params
+    const periodo = ['hoy', 'ayer', '7d'].includes(req.query.periodo) ? req.query.periodo : 'hoy'
+    const { inicio, fin } = rangoPeriodo(periodo)
+
+    const info = await query(
+      `SELECT l.id, l.name, l.phone_number, l.status, l.last_connected, l.created_at, l.proxy_enabled,
+              l.disconnected_since, l.last_reconnected_at,
+              u.usuario, TRIM(COALESCE(u.nombres,'') || ' ' || COALESCE(u.apellidos,'')) AS asesor,
+              COALESCE(UPPER(u.empresa), 'SIN EMPRESA') AS empresa
+         FROM lines l LEFT JOIN usuarios u ON u.id = l.created_by
+        WHERE l.id = $1`, [id])
+    if (!info.rows.length) return res.status(404).json({ success: false, error: 'Línea no encontrada' })
+    const linea = info.rows[0]
+
+    // Estado en vivo (igual que la lista de líneas)
+    const bm = req.app.get('baileysManager')
+    const estado = bm?.instances?.[id] ? bm.getStatus(id) : (linea.status === 'connected' ? 'connecting' : linea.status || 'disconnected')
+
+    await query('ALTER TABLE public.wa_line_disconnect_events ADD COLUMN IF NOT EXISTS codigo integer')
+    const ev = await query(
+      `SELECT disconnected_at, reconnected_at, duration_seconds, reason, codigo
+         FROM public.wa_line_disconnect_events
+        WHERE line_id = $1 AND disconnected_at < $3 AND COALESCE(reconnected_at, NOW()) > $2
+        ORDER BY disconnected_at DESC
+        LIMIT 300`, [id, inicio, fin])
+    const eventos = ev.rows.map(e => ({
+      desde: e.disconnected_at,
+      hasta: e.reconnected_at,
+      segundos: e.reconnected_at ? Number(e.duration_seconds || 0) : Math.round((Date.now() - new Date(e.disconnected_at)) / 1000),
+      motivo: MOTIVOS_CODIGO[e.codigo] || MOTIVOS_ESTADO[e.reason] || e.reason || 'Desconectada',
+      codigo: e.codigo,
+      abierta: !e.reconnected_at,
+    }))
+
+    // Tiempo sin conexión dentro del período (recortando cada caída al rango)
+    let sinConexion = 0, masLarga = 0
+    for (const e of eventos) {
+      const d = Math.max(new Date(e.desde).getTime(), inicio.getTime())
+      const h = Math.min(e.hasta ? new Date(e.hasta).getTime() : Date.now(), fin.getTime())
+      const s = Math.max(0, Math.round((h - d) / 1000))
+      sinConexion += s
+      masLarga = Math.max(masLarga, s)
+    }
+    const totalPeriodo = Math.max(1, Math.round((fin - inicio) / 1000))
+    const desconexiones = eventos.filter(e => new Date(e.desde) >= inicio).length
+
+    const act = await query(
+      `SELECT COUNT(*) FILTER (WHERE direction = 'in'  AND type <> 'call')::int AS recibidos,
+              COUNT(*) FILTER (WHERE direction = 'out' AND type <> 'call'
+                                 AND COALESCE(metadata->>'origen','') <> 'otro_dispositivo')::int AS enviados_erp,
+              COUNT(*) FILTER (WHERE direction = 'out' AND metadata->>'origen' = 'otro_dispositivo')::int AS enviados_otro,
+              COUNT(*) FILTER (WHERE direction = 'out' AND status = 'failed')::int AS con_error,
+              COUNT(DISTINCT conversation_id) FILTER (WHERE direction = 'out' AND type <> 'call')::int AS conversaciones,
+              COUNT(*) FILTER (WHERE type = 'call' AND direction = 'in'
+                                 AND metadata->>'call_status' IN ('timeout','reject'))::int AS llamadas_perdidas
+         FROM messages
+        WHERE line_id = $1 AND timestamp >= $2 AND timestamp < $3`, [id, inicio, fin])
+
+    const ultimos = await query(
+      `SELECT MAX(timestamp) FILTER (WHERE direction = 'in'  AND type <> 'call') AS ultimo_recibido,
+              MAX(timestamp) FILTER (WHERE direction = 'out' AND type <> 'call') AS ultimo_enviado
+         FROM messages WHERE line_id = $1 AND timestamp >= NOW() - INTERVAL '30 days'`, [id])
+
+    // Mensajes enviados desde el celular/Web mientras la línea estaba caída:
+    // pueden no haber llegado al Inbox (WhatsApp no siempre los reenvía).
+    const fuera = await query(
+      `SELECT COUNT(*)::int AS n
+         FROM messages m
+        WHERE m.line_id = $1 AND m.metadata->>'origen' = 'otro_dispositivo'
+          AND m.timestamp >= $2 AND m.timestamp < $3
+          AND EXISTS (SELECT 1 FROM public.wa_line_disconnect_events e
+                       WHERE e.line_id = $1
+                         AND (m.metadata->>'enviado_en')::timestamptz >= e.disconnected_at
+                         AND (m.metadata->>'enviado_en')::timestamptz < COALESCE(e.reconnected_at, NOW()))`,
+      [id, inicio, fin])
+
+    res.json({
+      success: true,
+      data: {
+        periodo, inicio, fin,
+        linea: {
+          id: linea.id, nombre: linea.name, numero: linea.phone_number, estado,
+          asesor: linea.asesor || linea.usuario || null, usuario: linea.usuario, empresa: linea.empresa,
+          proxy: Boolean(linea.proxy_enabled), creada: linea.created_at,
+          ultima_conexion: linea.last_connected, desconectada_desde: linea.disconnected_since,
+        },
+        resumen: {
+          disponibilidad: Math.max(0, Math.min(100, Math.round((1 - sinConexion / totalPeriodo) * 1000) / 10)),
+          segundos_conectada: Math.max(0, totalPeriodo - sinConexion),
+          desconexiones,
+          segundos_sin_conexion: sinConexion,
+          corte_mas_largo: masLarga,
+          ultimo_recibido: ultimos.rows[0]?.ultimo_recibido || null,
+          ultimo_enviado: ultimos.rows[0]?.ultimo_enviado || null,
+          enviados_fuera_durante_corte: fuera.rows[0]?.n || 0,
+        },
+        actividad: act.rows[0],
+        eventos,
+      },
+    })
+  } catch (e) {
+    console.error('[wa_lines.historial]', e)
+    res.status(500).json({ success: false, error: 'No se pudo cargar el historial de la línea' })
+  }
+}
+module.exports.historial = historial
+module.exports.USUARIOS_HISTORIAL_LINEAS = USUARIOS_HISTORIAL_LINEAS

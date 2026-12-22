@@ -39,7 +39,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 
 
 bot.asegurarTablas().catch((e) => console.error('[BOT-VENDEDOR] no se pudieron crear tablas:', e.message));
 
-router.use(verificarToken, soloAdmin);
+router.use(verificarToken, require('../shared/waAccesoEmpresa').soloWabotTotal);
 
 const ok = (res, data) => res.json({ success: true, data });
 const fallo = (res, e, status = 500) => {

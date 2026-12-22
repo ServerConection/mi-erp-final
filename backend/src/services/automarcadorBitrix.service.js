@@ -16,8 +16,10 @@ const TIPIFICACIONES = ['Contrata', 'No contesta', 'Seguimiento', 'No desea', 'A
   // Agregadas 2026-11-10 (pedido de operación): sin modificar las anteriores.
   'Contrató con competencia', 'Buzón de voz', 'Apagado / fuera de servicio', 'Número errado', 'Cuelga',
   'No desea - Precio', 'No desea - Cobertura', 'No desea - Ya tiene servicio', 'No desea - Otro', 'Descarte',
-  // Agregada 2026-12-21: etapa VENTA SUBIDA en el automarcador.
-  'Venta subida']
+ // Agregada 2026-12-21: etapa VENTA SUBIDA en el automarcador.
+  'Venta subida',
+  // Agregada 2026-12-21 (pedido de operación): el cliente cierra más adelante. No es final ni programa reintento.
+  'Más de 15 días para cierre']
 
 // Tipificaciones que cierran al cliente: no se le vuelve a llamar ni se reintenta.
 const TIPIFICACIONES_FINALES = ['Contrata', 'No desea', 'Fuera de Cobertura', 'Zona Peligrosa', 'Innegociable',
@@ -40,6 +42,7 @@ const OPCIONES_ETAPA = [
   { etapa: 'VENTA SUBIDA', tipificacion: 'Venta subida' },
   { etapa: 'VOLVER A LLAMAR', tipificacion: 'No contesta', alias: ['VOLVER A LLAMAR NO CONTESTA', 'NO CONTESTA VOLVER A LLAMAR'] },
   { etapa: 'SEGUIMIENTO NEGOCIACION', tipificacion: 'Seguimiento' },
+  { etapa: 'MAS DE 15 DIAS PARA CIERRE', tipificacion: 'Más de 15 días para cierre' },
   { etapa: 'DESISTE DE COMPRA', tipificacion: 'No desea' },
   { etapa: 'NO INTERESA COSTO PLAN', tipificacion: 'No desea - Precio' },
   { etapa: 'FUERA DE COBERTURA', tipificacion: 'Fuera de Cobertura' },
@@ -144,7 +147,7 @@ async function listarAsesores(user, db) {
 }
 
 // Reparte los teléfonos en ronda entre los asesores elegidos y crea la campaña.
-async function crearCampana(user, { nombre, filtros, asesorIds, items }, db) {
+async function crearCampana(user, { nombre, filtros, asesorIds, items, reemplazarAnteriores = false }, db) {
   const asesores = [...new Set((asesorIds || []).map(v => parseInt(v, 10)).filter(n => n > 0))]
   if (!asesores.length) { const e = new Error('Selecciona al menos un asesor'); e.status = 400; throw e }
   if (!items?.length) { const e = new Error('La consulta no tiene teléfonos válidos'); e.status = 400; throw e }
@@ -174,11 +177,14 @@ async function crearCampana(user, { nombre, filtros, asesorIds, items }, db) {
       throw e
     }
 
-    // 2026-12-21 — Una campaña nueva REEMPLAZA a las anteriores de esos asesores.
-    // Antes, la cola del asesor sumaba todas sus campañas activas más los
-    // "no contestó" que volvían solos con el reintento automático: si tenía 20,
-    // 10 quedaban en no contestó y se le cargaban 15 más, le salían 25.
-    const cierre = await cerrarCampanasAnteriores(client, empresa, ids)
+    // 2026-12-22 — Cargar una base NUEVA ya NO cancela las campañas anteriores:
+    // siguen activas con sus pendientes y reintentos. (El 2026-12-21 se habían
+    // hecho reemplazar; operación pidió que no pase.) Los teléfonos que ya están
+    // en cola en otra campaña activa igual se saltan (abajo), para no duplicar.
+    // Para volver al reemplazo, pasar reemplazarAnteriores: true.
+    const cierre = reemplazarAnteriores === true
+      ? await cerrarCampanasAnteriores(client, empresa, ids)
+      : { cerrados: 0, finalizadas: [] }
 
     // Un teléfono que otro asesor todavía tiene en cola en otra campaña activa
     // no se vuelve a cargar, para que no lo llamen dos personas.

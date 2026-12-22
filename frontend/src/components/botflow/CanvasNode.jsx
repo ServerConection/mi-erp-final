@@ -69,6 +69,14 @@ function CanvasNode({ id, data, selected }) {
         {summary ? (summary.length > 80 ? summary.slice(0, 80) + "…" : summary) : <span style={{ color: "#cbd5e1" }}>(sin configurar)</span>}
       </div>
 
+      {/* Salida por tiempo sin respuesta (waitResponseNode, pollNode) */}
+      {def.hasTimeout && (
+        <div style={{ position: "relative", padding: "4px 10px", fontSize: 10.5, color: nodeData.timeoutMinutes > 0 ? "#b45309" : "#94a3b8", borderTop: "1px dashed #e2e8f0" }}>
+          ⏰ {nodeData.timeoutMinutes > 0 ? `sin respuesta en ${nodeData.timeoutMinutes} min` : "sin respuesta (sin tiempo)"}
+          <Handle type="source" position={Position.Right} id="timeout" style={{ ...handleDot("#f59e0b"), top: "50%" }} />
+        </div>
+      )}
+
       {/* Salida simple (un único next) */}
       {def.hasOutput === true && (
         <Handle type="source" position={Position.Bottom} id="default" style={handleDot(def.color)} />

@@ -13,6 +13,8 @@ const router = express.Router();
 const pool = require('../config/db');
 const { verificarToken, noAsesor } = require('../middleware/auth');
 const { encolarWhatsappBienvenida } = require('../services/welcomeWhatsapp.service');
+// El evento lleva datos del cliente: solo sale a la sala de ATC/ADMINISTRADOR.
+const { SALA_BACKOFFICE } = require('../shared/regularizaciones');
 
 // ─── QUIÉN ENTRA A BACKOFFICE ───────────────────────────────────────────────
 // Antes esta ruta usaba `noAsesor`, que bloquea `perfil === 'ASESOR'`.
@@ -884,7 +886,7 @@ router.post('/:id/documentos/:campo/descarga', async (req, res) => {
     await client.query('COMMIT');
 
     try {
-      require('../config/socket').getIO().emit('backoffice:registro-actualizado', {
+      require('../config/socket').getIO().to(SALA_BACKOFFICE).emit('backoffice:registro-actualizado', {
         id: Number(id),
         empresa: rows[0].distribuidor_autorizado || null,
         campos: ['hist_cambio_estatus'],
@@ -1209,7 +1211,7 @@ router.put('/:id', async (req, res) => {
 
     // Invalida en tiempo real calendarios, contadores y tablas abiertas.
     try {
-      require('../config/socket').getIO().emit('backoffice:registro-actualizado', {
+      require('../config/socket').getIO().to(SALA_BACKOFFICE).emit('backoffice:registro-actualizado', {
         id: rows[0].id,
         empresa: rows[0].distribuidor_autorizado || null,
         campos: fields,

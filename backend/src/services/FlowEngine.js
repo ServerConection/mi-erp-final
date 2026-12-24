@@ -30,6 +30,15 @@ const MAX_TIMEOUTS_SEGUIDOS = parseInt(process.env.WA_FLOW_MAX_TIMEOUTS_SEGUIDOS
 const TIMEOUT_HANDLE = 'timeout'
 const MAX_TIMEOUT_SEGUNDOS = 7 * 24 * 60 * 60
 
+// ── Esperas largas del bloque "Esperar (delay)" (2026-12-24) ─────────────
+// Un delay corto (separar mensajes) se hace en memoria como siempre. Uno largo
+// (ej. 7 días para dejar que otro bot, como BuilderBot, atienda al cliente en
+// el mismo número) ya NO duerme en memoria: se guarda en context_data
+// (_pausadoHasta) y, mientras dure, el bot no responde a ese contacto. Así la
+// pausa sobrevive a reinicios/deploys y no ocupa memoria. Al vencer, el próximo
+// mensaje sigue por la salida del delay y, si el flujo terminó, arranca de nuevo.
+const MAX_ESPERA_EN_MEMORIA = parseInt(process.env.WA_FLOW_MAX_DELAY_MEMORIA || '30', 10)
+
 class FlowEngine {
   constructor(baileysManager, io) {
     this.baileysManager = baileysManager
@@ -57,6 +66,40 @@ class FlowEngine {
       if (!freshConv) return
 
       const context = freshConv.context_data || {}
+
+      // ── Pausa larga (delay guardado en la base) ──────────────────
+      if (context._pausadoHasta) {
+        const hasta = Date.parse(context._pausadoHasta)
+        if (Number.isFinite(hasta) && Date.now() < hasta) {
+          console.log(
+            `[FlowEngine] Conversación ${freshConv.id} en pausa hasta ${context._pausadoHasta} — ` +
+            `el bot no responde (el mensaje igual queda en el historial).`
+          )
+          return
+        }
+        // Venció: seguir por la salida del delay con este mensaje.
+        const pausaNodo = flow.nodes.find(n => n.id === context._pausaNodo)
+        delete context._pausadoHasta
+        delete context._pausaNodo
+        context._lastInput = text
+        context._waNumber = waNumber
+        context._lineId = lineId
+        context._convId = freshConv.id
+        this._limpiarTimeout(context)
+        delete context._timeoutsSeguidos
+        await query('UPDATE conversations SET context_data=$1 WHERE id=$2', [JSON.stringify(context), freshConv.id])
+        console.log(`[FlowEngine] Conversación ${freshConv.id}: terminó la pausa, el bot vuelve a responder.`)
+        const nodosAntes = turno.nodos
+        if (pausaNodo) {
+          await this._next(pausaNodo, flow, { lineId, sock, waNumber, conv: freshConv, context, botId, turno })
+        }
+        // Solo se reinicia si después de la pausa no se envió nada (a lo sumo un "Fin del flujo").
+        if (turno.nodos - nodosAntes <= 1) {
+          await this._reiniciarSiTermino({ freshConv, flow, lineId, sock, waNumber, text, botId, turno, pausaNodo })
+        }
+        return
+      }
+
       context._lastInput = text
       context._waNumber = waNumber
       context._lineId = lineId
@@ -434,6 +477,19 @@ class FlowEngine {
 
       case 'waitNode': {
         const seconds = parseInt(node.data?.seconds || 1)
+        if (seconds > MAX_ESPERA_EN_MEMORIA) {
+          // Espera larga: se guarda en la base en vez de dormir en memoria.
+          const segundos = Math.min(seconds, MAX_TIMEOUT_SEGUNDOS)
+          context._pausadoHasta = new Date(Date.now() + segundos * 1000).toISOString()
+          context._pausaNodo = node.id
+          this._limpiarTimeout(context)
+          await query(
+            'UPDATE conversations SET current_node_id=$1, context_data=$2 WHERE id=$3',
+            [node.id, JSON.stringify(context), conv.id]
+          )
+          console.log(`[FlowEngine] Conversación ${conv.id}: bot en pausa ${segundos}s (hasta ${context._pausadoHasta}).`)
+          break
+        }
         await this._sleep(seconds * 1000)
         await this._next(node, flow, ctx)
         break
@@ -565,6 +621,30 @@ class FlowEngine {
         console.warn(`[FlowEngine] Tipo de nodo desconocido: ${node.type}`)
         await this._next(node, flow, ctx)
     }
+  }
+
+  // Tras una pausa vencida: si el flujo ya no espera nada (llegó a "Fin del
+  // flujo" o el delay no tenía salida), el mismo mensaje arranca el flujo desde
+  // Inicio para que el cliente reciba respuesta.
+  async _reiniciarSiTermino({ freshConv, flow, lineId, sock, waNumber, text, botId, turno, pausaNodo }) {
+    const r = await query('SELECT * FROM conversations WHERE id=$1', [freshConv.id])
+    const actual = r.rows[0]
+    if (!actual) return
+    const ctx = actual.context_data || {}
+    const esperando = ctx._waitingResponse || ctx._waitingPollNode || ctx._pausadoHasta
+    const termino = actual.status === 'closed' || !actual.current_node_id ||
+      (pausaNodo && actual.current_node_id === pausaNodo.id && !esperando)
+    if (!termino || esperando) return
+    const start = flow.nodes.find(n => n.type === 'startNode')
+    if (!start) return
+    const nuevo = { _lastInput: text, _waNumber: waNumber, _lineId: lineId, _convId: actual.id }
+    await query(
+      `UPDATE conversations SET status='active', closed_at=NULL, current_node_id=NULL, context_data=$1 WHERE id=$2`,
+      [JSON.stringify(nuevo), actual.id]
+    )
+    await this._executeNode(start, flow, {
+      lineId, sock, waNumber, conv: { ...actual, status: 'active', current_node_id: null }, context: nuevo, botId, turno,
+    })
   }
 
   async _next(node, flow, ctx) {

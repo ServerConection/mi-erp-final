@@ -6,6 +6,7 @@ import "../styles/VistaBackoffice.css";
 import { colorDeValor } from "../utils/coloresBackoffice";
 import { filtrarRegistrosBackoffice } from "../utils/filtrosBackoffice";
 import { getSocketCompartido } from "../utils/socketCompartido";
+import TableroRegularizaciones from "../components/regularizaciones/TableroRegularizaciones";
 import WaInbox from "./WaInbox";
 import ModuloInformeNetlife, { useAlertasInformeNetlife, ModalAlertaRegistro } from "./BackofficeInformeNetlife";
 
@@ -4400,6 +4401,15 @@ const SUBMODULOS = [
     descripcion: "Tablero de ventas por estado de regularización, de la más reciente a la más antigua.",
     color: "#7c3aed",
     fondo: "#ede9fe",
+    listo: true,
+  },
+  {
+    id: "respuestas-regularizacion",
+    nombre: "Respuestas de regularización",
+    icono: "💬",
+    descripcion: "Chat con los asesores por cada venta por regularizar, de la más antigua a la más nueva.",
+    color: "#1d4ed8",
+    fondo: "#dbeafe",
     listo: true,
   },
   {
@@ -9143,6 +9153,15 @@ export default function VistaBackoffice() {
 
   if (sub.id === "validacion") {
     return <TablaValidacionRegularizacion onVolver={volver} empresa={empresa} onCambiarEmpresa={setEmpresa} />;
+  }
+
+  if (sub.id === "respuestas-regularizacion") {
+    return (
+      <TableroRegularizaciones
+        onVolver={volver} empresa={empresa}
+        filtroEmpresa={<FiltroEmpresa valor={empresa} onCambiar={setEmpresa} />}
+      />
+    );
   }
 
   if (sub.id === "welcome") {

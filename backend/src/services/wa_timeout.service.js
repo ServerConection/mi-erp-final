@@ -1,77 +1,83 @@
 const { query } = require('../config/db')
+const FlowEngine = require('./FlowEngine')
+
+/**
+ * Chatbot WABOT: "si no responde en X minutos, ir a otro nodo".
+ *
+ * El vencimiento lo guarda FlowEngine en conversations.context_data
+ * (_timeoutAt). Aquí solo se buscan los vencidos y se pide al motor que siga
+ * por la salida 'timeout' del nodo. Solo se miran líneas conectadas en ESTE
+ * proceso: si la línea está caída, el vencimiento espera a que vuelva.
+ */
+const REVISAR_CADA_MS = parseInt(process.env.WA_TIMEOUT_CHECK_MS || '15000', 10)
 
 class TimeoutService {
   constructor(baileysManager, io) {
     this.baileysManager = baileysManager
-    this.io = io
+    this.engine = new FlowEngine(baileysManager, io)
     this.interval = null
+    this.revisando = false
   }
 
   start() {
-    // Revisar cada 60 segundos
-    this.interval = setInterval(() => this.checkTimeouts(), 60 * 1000)
-    console.log('[TimeoutService] Iniciado — revisando cada 60s')
+    this.interval = setInterval(() => this.checkTimeouts(), REVISAR_CADA_MS)
+    this.interval.unref?.()
+    console.log(`[TimeoutService] Iniciado — revisando cada ${REVISAR_CADA_MS / 1000}s`)
   }
 
   stop() {
     if (this.interval) clearInterval(this.interval)
+    this.interval = null
   }
 
   async checkTimeouts() {
+    if (this.revisando) return
+    this.revisando = true
     try {
-      // Buscar conversaciones activas con timeout configurado
-      const result = await query(`
-        SELECT id, line_id, wa_number, bot_id, context_data
-        FROM conversations
-        WHERE status = 'active'
-          AND context_data->>'_timeoutAt' IS NOT NULL
-          AND (context_data->>'_timeoutAt')::timestamptz <= NOW()
-      `)
+      const lineas = Object.entries(this.baileysManager.getAllStatuses())
+        .filter(([, s]) => s.status === 'connected')
+        .map(([id]) => id)
+      if (!lineas.length) return
 
-      for (const conv of result.rows) {
-        const context = conv.context_data || {}
-        console.log(`[TimeoutService] Timeout disparado para conv ${conv.id}`)
+      // "intervino": hay un mensaje posterior a la pregunta que el motor no
+      // procesó (otro bot atendió, o un asesor escribió desde el inbox/celular).
+      // Los 10 s en salientes evitan contar el eco del propio menú del bot.
+      const { rows } = await query(
+        `SELECT c.id, c.context_data->>'_timeoutAt' AS timeout_at,
+                EXISTS (
+                  SELECT 1 FROM messages m
+                   WHERE m.conversation_id = c.id
+                     AND m.type <> 'system'
+                     AND m.timestamp > (c.context_data->>'_timeoutDesde')::timestamptz
+                         + CASE WHEN m.direction = 'out' THEN INTERVAL '10 seconds' ELSE INTERVAL '0' END
+                ) AS intervino
+           FROM conversations c
+          WHERE c.status = 'active'
+            AND c.line_id = ANY($1::uuid[])
+            AND (c.context_data->>'_timeoutAt')::timestamptz <= NOW()
+          LIMIT 50`,
+        [lineas]
+      )
 
-        // Enviar mensaje de recordatorio si hay uno configurado
-        if (context._timeoutMessage) {
-          try {
-            await this.baileysManager.sendText(conv.line_id, conv.wa_number, context._timeoutMessage)
-          } catch (e) {}
-        }
-
-        // Limpiar timeout del contexto
-        delete context._timeoutNodeId
-        delete context._timeoutMinutes
-        delete context._timeoutAt
-        delete context._timeoutMessage
-
-        // Cargar flujo y ejecutar siguiente nodo
+      for (const conv of rows) {
         try {
-          const botRes = await query('SELECT flow_json FROM bots WHERE id=$1', [conv.bot_id])
-          if (botRes.rows[0]) {
-            const flow = botRes.rows[0].flow_json
-            const FlowEngine = require('../engine/FlowEngine')
-            const engine = new FlowEngine(this.baileysManager, this.io)
-            await engine.process({
-              lineId: conv.line_id,
-              sock: null,
-              waNumber: conv.wa_number,
-              text: '__timeout__',
-              conv,
-              botId: conv.bot_id,
-            })
+          if (conv.intervino) {
+            await query(
+              `UPDATE conversations SET context_data = context_data - '_timeoutAt' - '_timeoutDesde'
+                WHERE id=$1 AND context_data->>'_timeoutAt' = $2`,
+              [conv.id, conv.timeout_at]
+            )
+          } else {
+            await this.engine.processTimeout({ convId: conv.id, timeoutAt: conv.timeout_at })
           }
         } catch (e) {
-          console.error('[TimeoutService] Error ejecutando flujo:', e.message)
-          // Al menos limpiar el estado
-          await query(
-            'UPDATE conversations SET context_data=$1 WHERE id=$2',
-            [JSON.stringify(context), conv.id]
-          )
+          console.error(`[TimeoutService] Error en la conversación ${conv.id}:`, e.message)
         }
       }
     } catch (err) {
       console.error('[TimeoutService] Error:', err.message)
+    } finally {
+      this.revisando = false
     }
   }
 }

@@ -3,6 +3,7 @@
  * Indicadores del rango, tendencia diaria, tipificaciones, horas y ranking de asesores.
  */
 import { useState, useEffect, useCallback } from "react";
+import { conEmpresa } from "../utils/empresaAutomarcador";
 import {
   ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
 } from "recharts";
@@ -42,7 +43,7 @@ function Tarjeta({ titulo, children, className = "" }) {
 }
 
 // Contactabilidad por cliente (deal): cuántas veces se le llamó y si contestó.
-function Contactabilidad({ rango }) {
+function Contactabilidad({ rango, empresa }) {
   const [filas, setFilas] = useState([]);
   const [error, setError] = useState("");
   const [cargando, setCargando] = useState(false);
@@ -50,13 +51,13 @@ function Contactabilidad({ rango }) {
   useEffect(() => {
     let vivo = true;
     setCargando(true); setError("");
-    fetch(`${API}/contactabilidad?${new URLSearchParams(rango)}`, { headers: authH() })
+    fetch(conEmpresa(`${API}/contactabilidad?${new URLSearchParams(rango)}`, empresa), { headers: authH() })
       .then(r => r.json())
       .then(j => { if (!vivo) return; if (!j.success) throw new Error(j.error || "No se pudo cargar la contactabilidad"); setFilas(j.data); })
       .catch(e => { if (vivo) setError(e.message); })
       .finally(() => { if (vivo) setCargando(false); });
     return () => { vivo = false; };
-  }, [rango]);
+  }, [rango, empresa]);
 
   const clientes = filas.length;
   const llamadas = filas.reduce((a, f) => a + f.veces_llamado, 0);
@@ -121,7 +122,7 @@ function Contactabilidad({ rango }) {
   );
 }
 
-export default function AutomarcadorReportes() {
+export default function AutomarcadorReportes({ empresa }) {
   const [rango, setRango] = useState({ desde: haceDias(6), hasta: fechaEC() });
   const [data, setData] = useState(null);
   const [cargando, setCargando] = useState(false);
@@ -130,19 +131,19 @@ export default function AutomarcadorReportes() {
   const cargar = useCallback(async () => {
     setCargando(true); setError("");
     try {
-      const r = await fetch(`${API}/resumen?${new URLSearchParams(rango)}`, { headers: authH() });
+      const r = await fetch(conEmpresa(`${API}/resumen?${new URLSearchParams(rango)}`, empresa), { headers: authH() });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo cargar el reporte");
       setData(j.data);
     } catch (e) { setError(e.message); }
     finally { setCargando(false); }
-  }, [rango]);
+  }, [rango, empresa]);
 
   useEffect(() => { cargar(); }, [cargar]);
 
   const descargar = async () => {
     try {
-      const r = await fetch(`${API}/reporte?${new URLSearchParams(rango)}`, { headers: authH() });
+      const r = await fetch(conEmpresa(`${API}/reporte?${new URLSearchParams(rango)}`, empresa), { headers: authH() });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo generar el reporte");
       const cols = [["campana", "Campaña"], ["asesor", "Asesor"], ["deal_id", "ID Bitrix"], ["nombre_cliente", "Cliente"], ["hora_llamada", "Hora llamada"], ["duracion_seg", "Duración (s)"], ["estado", "Resultado"],
@@ -279,7 +280,7 @@ export default function AutomarcadorReportes() {
         </>
       )}
 
-      <Contactabilidad rango={rango} />
+      <Contactabilidad empresa={empresa} rango={rango} />
     </div>
   );
 }

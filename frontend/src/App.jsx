@@ -20,6 +20,7 @@ import HomeModules    from "./pages/HomeModules";
 const Indicadores          = lazy(() => import("./pages/Indicadores"));
 const Horarios             = lazy(() => import("./pages/Horarios"));
 const Soporte              = lazy(() => import("./pages/Soporte"));
+const LlamadasWhatsappCampanas = lazy(() => import("./pages/LlamadasWhatsappCampanas"));
 const PilotoLlamadas       = lazy(() => import("./pages/PilotoLlamadas"));
 const IndicadoresVelsa     = lazy(() => import("./pages/IndicadoresVelsa"));
 const ComparativaSupervisores = lazy(() => import("./pages/ComparativaSupervisores"));
@@ -62,6 +63,7 @@ const ArchivosCompartidos  = lazy(() => import("./pages/Hojas"));
 const CarpetaCompartida    = lazy(() => import("./pages/CarpetaCompartida"));
 const BotVendedor          = lazy(() => import("./pages/BotVendedor"));
 const BotAtc               = lazy(() => import("./pages/BotAtc"));
+const AuditoriaBots        = lazy(() => import("./pages/AuditoriaBots"));
 const ChatInterno          = lazy(() => import("./pages/Chat"));
 const Evaluaciones         = lazy(() => import("./pages/Evaluaciones"));
 const Forecast             = lazy(() => import("./pages/Forecast"));
@@ -113,7 +115,9 @@ const ProtectedRoute = ({ children }) => {
   return children;
 };
 
-const AdminOnlyRoute = ({ children }) => {
+// Usuarios con acceso total a WABOT (como administrador solo en esos módulos).
+const esWabotTotal = (u) => ["jasimbana"].includes(String(u?.usuario || u?.username || "").trim().toLowerCase());
+const AdminOnlyRoute = ({ children, wabot = false }) => {
   const token = localStorage.getItem("token");
   let userProfile = null;
 
@@ -124,14 +128,14 @@ const AdminOnlyRoute = ({ children }) => {
   }
 
   if (!token) return <Navigate to="/login" replace />;
-  if (!userProfile || (userProfile.perfil || "").toUpperCase() !== "ADMINISTRADOR") {
+  if (!userProfile || ((userProfile.perfil || "").toUpperCase() !== "ADMINISTRADOR" && !(wabot && esWabotTotal(userProfile)))) {
     return <Navigate to="/" replace />;
   }
   return children;
 };
 
 // RolesAllowedRoute: allow access to a list of uppercase perfil values (e.g. ["ADMINISTRADOR","GERENCIA"]).
-const RolesAllowedRoute = ({ children, allowed = [] }) => {
+const RolesAllowedRoute = ({ children, allowed = [], wabot = false }) => {
   const token = localStorage.getItem("token");
   if (!token) return <Navigate to="/login" replace />;
   let userProfile = null;
@@ -139,7 +143,7 @@ const RolesAllowedRoute = ({ children, allowed = [] }) => {
     userProfile = JSON.parse(localStorage.getItem("userProfile") || "null");
   } catch (_) { userProfile = null; }
   const perfil = (userProfile?.perfil || "").toUpperCase();
-  if (!allowed.includes(perfil)) return <Navigate to="/" replace />;
+  if (!allowed.includes(perfil) && !(wabot && esWabotTotal(userProfile))) return <Navigate to="/" replace />;
   return children;
 };
 
@@ -232,6 +236,7 @@ export default function App() {
             <Route path="ventas"                    element={<Ventas />} />
             <Route path="rrhh"                      element={<TalentoHumano />} />
             <Route path="horarios"                  element={<HorariosRoute><Horarios /></HorariosRoute>} />
+            <Route path="llamadas-whatsapp"         element={<LlamadasWhatsappCampanas />} />
             <Route path="piloto-llamadas"           element={<AdminOnlyRoute><PilotoLlamadas /></AdminOnlyRoute>} />
             <Route path="billetera"                 element={<BilleteraRoute><BilleteraDigital /></BilleteraRoute>} />
             <Route path="comisiones"                element={<ComisionesRoute><Comisiones /></ComisionesRoute>} />
@@ -286,6 +291,7 @@ export default function App() {
             <Route path="carpeta-compartida"       element={<CarpetaCompartida />} />
             <Route path="bot-vendedor"             element={<BotVendedor />} />
             <Route path="bot-atc"                  element={<BotAtc />} />
+            <Route path="auditoria-bots"           element={<AuditoriaBots />} />
             <Route path="chat"                     element={<ChatInterno />} />
             <Route path="evaluaciones"             element={<Evaluaciones />} />
             <Route path="forecast"                 element={<Forecast />} />
@@ -313,13 +319,13 @@ export default function App() {
             <Route path="whatsapp/campanas"         element={<WaCampanas />} />
             <Route path="whatsapp/chatbots"         element={<WaChatbots />} />
             <Route path="whatsapp/contactos"        element={<WaContactos />} />
-            <Route path="whatsapp/plantillas"       element={<RolesAllowedRoute allowed={["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENTE", "DATOS"]}><WaPlantillasInbox /></RolesAllowedRoute>} />
+            <Route path="whatsapp/plantillas"       element={<RolesAllowedRoute wabot allowed={["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENTE", "DATOS"]}><WaPlantillasInbox /></RolesAllowedRoute>} />
             <Route path="whatsapp/inbox"            element={<WaInbox />} />
-            <Route path="whatsapp/respaldos"        element={<AdminOnlyRoute><WaRespaldos /></AdminOnlyRoute>} />
+            <Route path="whatsapp/respaldos"        element={<AdminOnlyRoute wabot><WaRespaldos /></AdminOnlyRoute>} />
             <Route path="whatsapp/presentacion"      element={<WaPresentacion />} />
-            <Route path="whatsapp/uso"               element={<RolesAllowedRoute allowed={["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENTE", "DATOS", "ANALISTA", "COORDINADOR"]}><UsoHerramientas /></RolesAllowedRoute>} />
-            <Route path="whatsapp/llamadas"         element={<AdminOnlyRoute><LlamadasWhatsApp /></AdminOnlyRoute>} />
-            <Route path="whatsapp/apertura-chats"   element={<AdminOnlyRoute><ReporteAperturaChats /></AdminOnlyRoute>} />
+            <Route path="whatsapp/uso"               element={<RolesAllowedRoute wabot allowed={["ADMINISTRADOR", "SUPERVISOR", "GERENCIA", "GERENTE", "DATOS", "ANALISTA", "COORDINADOR"]}><UsoHerramientas /></RolesAllowedRoute>} />
+            <Route path="whatsapp/llamadas"         element={<AdminOnlyRoute wabot><LlamadasWhatsApp /></AdminOnlyRoute>} />
+            <Route path="whatsapp/apertura-chats"   element={<AdminOnlyRoute wabot><ReporteAperturaChats /></AdminOnlyRoute>} />
             <Route path="asistente"                 element={<AsistenteERP />} />
             <Route path="reporte-detalle-novonet"   element={<ReporteDetalle empresa="novonet" />} />
             <Route path="reporte-detalle-velsa"     element={<ReporteDetalle empresa="velsa" />} />

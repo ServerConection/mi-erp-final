@@ -19,6 +19,17 @@ const webhookService = require('../services/webhook.service')
 const MAX_NODOS_POR_TURNO = parseInt(process.env.WA_FLOW_MAX_NODOS_POR_TURNO || '25', 10)
 const conversacionesEnProceso = new Set()
 
+// ── "Si no responde en X minutos" (2026-12-22) ───────────────────────────
+// Los nodos waitResponseNode y pollNode pueden tener data.timeoutMinutes y una
+// conexión con sourceHandle 'timeout'. El vencimiento se guarda en
+// conversations.context_data (_timeoutAt), así sobrevive a reinicios, y lo
+// revisa wa_timeout.service.js.
+// Tope de vencimientos seguidos sin que el cliente escriba: evita que un flujo
+// que vuelve a la misma pregunta mande recordatorios sin fin (riesgo de bloqueo).
+const MAX_TIMEOUTS_SEGUIDOS = parseInt(process.env.WA_FLOW_MAX_TIMEOUTS_SEGUIDOS || '3', 10)
+const TIMEOUT_HANDLE = 'timeout'
+const MAX_TIMEOUT_MINUTOS = 7 * 24 * 60
+
 class FlowEngine {
   constructor(baileysManager, io) {
     this.baileysManager = baileysManager
@@ -50,6 +61,10 @@ class FlowEngine {
       context._waNumber = waNumber
       context._lineId = lineId
       context._convId = freshConv.id
+
+      // El cliente escribió: se cancela el vencimiento pendiente.
+      this._limpiarTimeout(context)
+      delete context._timeoutsSeguidos
 
       // ── Caso 1: Esperando respuesta del cliente (nodo waitResponse) ──
       if (freshConv.current_node_id && context._waitingResponse) {
@@ -108,6 +123,8 @@ class FlowEngine {
             } catch (e) {
               console.error('[FlowEngine] Error recordando las opciones del menu:', e.message)
             }
+            // Sigue en el menú: el tiempo vuelve a contar desde este recordatorio.
+            await this._guardarEspera(waitingNode, flow, { conv: freshConv, context, botId })
             return
           }
 
@@ -152,6 +169,102 @@ class FlowEngine {
     } finally {
       conversacionesEnProceso.delete(conv.id)
     }
+  }
+
+  // ── Venció el tiempo sin respuesta: seguir por la salida 'timeout' ─────
+  // Lo llama wa_timeout.service.js. Devuelve true si el flujo avanzó.
+  async processTimeout({ convId, timeoutAt }) {
+    if (conversacionesEnProceso.has(convId)) return false // se reintenta en la próxima revisión
+    conversacionesEnProceso.add(convId)
+    try {
+      // Tomar el vencimiento de forma atómica: solo si sigue siendo el mismo y
+      // el chat sigue en manos del bot (no lo tomó un asesor ni se cerró).
+      const res = await query(
+        `UPDATE conversations
+            SET context_data = context_data - '_timeoutAt' - '_timeoutDesde'
+          WHERE id=$1 AND status='active' AND context_data->>'_timeoutAt' = $2
+          RETURNING *`,
+        [convId, timeoutAt]
+      )
+      const conv = res.rows[0]
+      if (!conv) return false
+
+      const context = conv.context_data || {}
+      const nodeId = context._waitingResponse || context._waitingPollNode
+      if (!nodeId || conv.current_node_id !== nodeId) return false
+
+      const botId = context._botEsperaId
+      if (!botId || !(await this._botSigueVigente(conv, botId))) return false
+
+      const botRes = await query('SELECT flow_json FROM bots WHERE id=$1 AND is_active=true', [botId])
+      const flow = botRes.rows[0]?.flow_json
+      const destino = this._destinoTimeout(nodeId, flow)
+      if (!destino) return false // quitaron la conexión: se sigue esperando al cliente
+
+      delete context._waitingResponse
+      delete context._waitingResponseVar
+      delete context._waitingPollNode
+      delete context._pollOptions
+      context._lastInput = ''
+      context._timeoutsSeguidos = (context._timeoutsSeguidos || 0) + 1
+
+      console.log(`[FlowEngine] ⏰ Sin respuesta en la conversación ${convId} → nodo ${destino.id}`)
+      await this._executeNode(destino, flow, {
+        lineId: conv.line_id, sock: null, waNumber: context._waNumber || conv.wa_number,
+        conv, context, botId, turno: { nodos: 0 },
+      })
+      return true
+    } finally {
+      conversacionesEnProceso.delete(convId)
+    }
+  }
+
+  // El bot que preguntó debe seguir asignado a la línea o a una campaña abierta.
+  async _botSigueVigente(conv, botId) {
+    const r = await query('SELECT bot_id FROM lines WHERE id=$1', [conv.line_id])
+    if (r.rows[0]?.bot_id === botId) return true
+    if (!this.baileysManager._botDeCampania) return false
+    return (await this.baileysManager._botDeCampania(conv.line_id, [conv.wa_number])) === botId
+  }
+
+  _destinoTimeout(nodeId, flow) {
+    const edge = flow?.edges?.find(e => e.source === nodeId && e.sourceHandle === TIMEOUT_HANDLE)
+    return edge ? flow.nodes.find(n => n.id === edge.target) || null : null
+  }
+
+  _limpiarTimeout(context) {
+    delete context._timeoutAt
+    delete context._timeoutDesde
+    delete context._botEsperaId
+  }
+
+  // Guarda que el flujo espera al cliente y, si el nodo lo tiene configurado,
+  // desde cuándo y hasta cuándo. Las horas las pone la base (NOW()) para poder
+  // compararlas con las de los mensajes.
+  async _guardarEspera(node, flow, { conv, context, botId }) {
+    this._limpiarTimeout(context)
+    const minutos = Math.min(Number(node.data?.timeoutMinutes) || 0, MAX_TIMEOUT_MINUTOS)
+    const conTimeout = minutos > 0 && this._destinoTimeout(node.id, flow)
+
+    if (conTimeout && (context._timeoutsSeguidos || 0) >= MAX_TIMEOUTS_SEGUIDOS) {
+      console.warn(`[FlowEngine] Conversación ${conv.id}: ${MAX_TIMEOUTS_SEGUIDOS} vencimientos seguidos sin respuesta — no se programa otro.`)
+    } else if (conTimeout) {
+      context._botEsperaId = botId
+      await query(
+        `UPDATE conversations
+            SET current_node_id=$1,
+                context_data=$2::jsonb || jsonb_build_object(
+                  '_timeoutDesde', NOW(),
+                  '_timeoutAt', NOW() + ($4::float8 * INTERVAL '1 minute'))
+          WHERE id=$3`,
+        [node.id, JSON.stringify(context), conv.id, minutos]
+      )
+      return
+    }
+    await query(
+      'UPDATE conversations SET current_node_id=$1, context_data=$2 WHERE id=$3',
+      [node.id, JSON.stringify(context), conv.id]
+    )
   }
 
   async _executeNode(node, flow, ctx) {
@@ -225,10 +338,7 @@ class FlowEngine {
         // Guardar estado de espera
         context._waitingResponse = node.id
         context._waitingResponseVar = varName
-        await query(
-          'UPDATE conversations SET current_node_id=$1, context_data=$2 WHERE id=$3',
-          [node.id, JSON.stringify(context), conv.id]
-        )
+        await this._guardarEspera(node, flow, ctx)
         console.log(`[FlowEngine] Esperando respuesta del cliente → guardará en {{${varName}}}`)
         break
       }
@@ -298,10 +408,7 @@ class FlowEngine {
         // Guardar estado de espera del poll
         context._waitingPollNode = node.id
         context._pollOptions = options
-        await query(
-          'UPDATE conversations SET current_node_id=$1, context_data=$2 WHERE id=$3',
-          [node.id, JSON.stringify(context), conv.id]
-        )
+        await this._guardarEspera(node, flow, ctx)
         break
       }
 
@@ -459,7 +566,7 @@ class FlowEngine {
   }
 
   async _next(node, flow, ctx) {
-    const edge = flow.edges?.find(e => e.source === node.id)
+    const edge = flow.edges?.find(e => e.source === node.id && e.sourceHandle !== TIMEOUT_HANDLE)
     if (!edge) return
     const nextNode = flow.nodes.find(n => n.id === edge.target)
     if (nextNode) await this._executeNode(nextNode, flow, ctx)

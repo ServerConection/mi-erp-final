@@ -50,6 +50,7 @@ test('tipificación: acepta las opciones vigentes del equipo', async () => {
     'Contrató con competencia', 'Buzón de voz', 'Apagado / fuera de servicio', 'Número errado', 'Cuelga',
     'No desea - Precio', 'No desea - Cobertura', 'No desea - Ya tiene servicio', 'No desea - Otro', 'Descarte',
     'Venta subida',
+    'Más de 15 días para cierre',
   ])
   await assert.rejects(svc.tipificar(1, { item_id: 1, tipificacion: 'Otra' }, { query: async () => ({ rows: [] }) }), /Tipificación inválida/)
 })

@@ -7,15 +7,20 @@
  */
 import { useState, useEffect, useRef } from "react";
 import MultiSelectBuscable from "../components/MultiSelectBuscable";
+import { conEmpresa } from "../utils/empresaAutomarcador";
 
 const API = `${import.meta.env.VITE_API_URL || "http://localhost:3050"}/api/llamadas/bitrix`;
+// Campañas de llamadas por WhatsApp Desktop: mismas rutas, tablas aparte.
+const API_WA = API.replace(/\/bitrix$/, "/whatsapp/admin");
+const COLS_WA = [["campana", "Campaña"], ["asesor", "Asesor"], ["deal_id", "ID Bitrix"], ["nombre_cliente", "Cliente"], ["hora_llamada", "Hora llamada"], ["duracion_seg", "Duración (s)"], ["estado", "Resultado"],
+  ["tipificacion", "Tipificación"], ["intento", "Intento"]];
 const authH = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("token")}` });
 // El envío al Automarcador anterior (ngrok) queda oculto, no borrado.
 const MOSTRAR_METODO_ANTERIOR = false;
 const hoy = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Guayaquil" });
 const formVacio = () => ({ stage_ids: [], responsible_ids: [], source_ids: [], date_from: hoy(), date_to: hoy(), name: "" });
 
-export default function AutomarcadorCargaBitrix() {
+export default function AutomarcadorCargaBitrix({ empresa }) {
   const [opciones, setOpciones] = useState(null);
   const [form, setForm] = useState(formVacio);
   // Popup breve (3 s) de éxito/error al crear la campaña
@@ -35,6 +40,11 @@ export default function AutomarcadorCargaBitrix() {
   const [asesores, setAsesores] = useState([]);
   const [asesorIds, setAsesorIds] = useState([]);
   const [campanas, setCampanas] = useState([]);
+  // Por dónde llaman los asesores: "bitrix" o "whatsapp"
+  const [canal, setCanal] = useState("bitrix");
+  const porWa = canal === "whatsapp";
+  const base = porWa ? API_WA : API;
+  const pedidoHist = useRef(0);
   const [creadaBx, setCreadaBx] = useState(null);
   const [rango, setRango] = useState({ desde: hoy(), hasta: hoy() });
   // Historial de campañas: filtro por fecha de creación y estado (vacío = todas)
@@ -45,37 +55,38 @@ export default function AutomarcadorCargaBitrix() {
     setError("");
     try {
       const qs = new URLSearchParams(rango).toString();
-      const r = await fetch(`${API}/reporte?${qs}`, { headers: authH() });
+      const r = await fetch(conEmpresa(`${base}/${porWa ? "historial" : "reporte"}?${qs}`, empresa), { headers: authH() });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo generar el reporte");
-      const cols = [["campana", "Campaña"], ["asesor", "Asesor"], ["deal_id", "ID Bitrix"], ["nombre_cliente", "Cliente"], ["hora_llamada", "Hora llamada"], ["duracion_seg", "Duración (s)"], ["estado", "Resultado"],
+      const cols = porWa ? COLS_WA : [["campana", "Campaña"], ["asesor", "Asesor"], ["deal_id", "ID Bitrix"], ["nombre_cliente", "Cliente"], ["hora_llamada", "Hora llamada"], ["duracion_seg", "Duración (s)"], ["estado", "Resultado"],
         ["tipificacion", "Tipificación"], ["hora_tipificacion", "Hora tipificación"], ["intentos", "Intentos"]];
       const celda = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
       const csv = [cols.map(c => celda(c[1])).join(";"), ...j.data.map(f => cols.map(c => celda(f[c[0]])).join(";"))].join("\r\n");
       const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
       const a = document.createElement("a");
-      a.href = url; a.download = `reporte_automarcador_${rango.desde}_${rango.hasta}.csv`; a.click();
+      a.href = url; a.download = `reporte_${porWa ? "whatsapp" : "automarcador"}_${rango.desde}_${rango.hasta}.csv`; a.click();
       URL.revokeObjectURL(url);
     } catch (e) { setError(e.message); }
   };
 
   const cargarCampanas = (f = filtroHist) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
-    return fetch(`${API}/campanas${qs ? `?${qs}` : ""}`, { headers: authH() })
-      .then(r => r.json()).then(j => { if (j.success) setCampanas(j.data); else setError(j.error || "No se pudo cargar el historial"); })
+    const n = ++pedidoHist.current; // descarta la respuesta si ya se cambió de canal
+    return fetch(conEmpresa(`${base}/campanas${qs ? `?${qs}` : ""}`, empresa), { headers: authH() })
+      .then(r => r.json()).then(j => { if (n !== pedidoHist.current) return; if (j.success) setCampanas(j.data); else setError(j.error || "No se pudo cargar el historial"); })
       .catch(() => setError("No se pudo cargar el historial de campañas"));
   };
 
   useEffect(() => {
-    fetch(`${API}/asesores`, { headers: authH() })
+    fetch(conEmpresa(`${API}/asesores`, empresa), { headers: authH() })
       .then(r => r.json()).then(j => { if (j.success) setAsesores(j.data); }).catch(() => {});
-    cargarCampanas();
   }, []);
+  useEffect(() => { setCampanas([]); setError(""); cargarCampanas(); }, [canal]);
 
   const crearCampanaBitrix = async () => {
     setBusy(true); setError(""); setCreadaBx(null);
     try {
-      const r = await fetch(`${API}/campanas`, { method: "POST", headers: authH(), body: JSON.stringify({ ...form, asesor_ids: asesorIds }) });
+      const r = await fetch(conEmpresa(`${base}/campanas`, empresa), { method: "POST", headers: authH(), body: JSON.stringify({ ...form, asesor_ids: asesorIds }) });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo crear la campaña");
       // Se limpia todo para que no se cree la misma campaña dos veces.
@@ -96,7 +107,7 @@ export default function AutomarcadorCargaBitrix() {
     const estado = c.estado === "pausada" ? "activa" : "pausada";
     if (estado === "pausada" && !window.confirm(`¿Pausar "${c.nombre}"? Los asesores terminan la llamada en curso y no reciben más números de esta campaña.`)) return;
     try {
-      const r = await fetch(`${API}/campanas/${c.id}/estado`, { method: "POST", headers: authH(), body: JSON.stringify({ estado }) });
+      const r = await fetch(conEmpresa(`${base}/campanas/${c.id}/estado`, empresa), { method: "POST", headers: authH(), body: JSON.stringify({ estado }) });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo cambiar el estado");
       cargarCampanas();
@@ -107,7 +118,7 @@ export default function AutomarcadorCargaBitrix() {
     setError("");
     if (!window.confirm(`¿Finalizar "${c.nombre}"? Los asesores ya no recibirán números de esta campaña y NO se podrá reabrir. Seguirá visible en el historial y los reportes.`)) return;
     try {
-      const r = await fetch(`${API}/campanas/${c.id}/estado`, { method: "POST", headers: authH(), body: JSON.stringify({ estado: "finalizada" }) });
+      const r = await fetch(conEmpresa(`${base}/campanas/${c.id}/estado`, empresa), { method: "POST", headers: authH(), body: JSON.stringify({ estado: "finalizada" }) });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo finalizar la campaña");
       cargarCampanas();
@@ -117,7 +128,7 @@ export default function AutomarcadorCargaBitrix() {
   const reintentar = async (id) => {
     setError("");
     try {
-      const r = await fetch(`${API}/campanas/${id}/reintentar`, { method: "POST", headers: authH() });
+      const r = await fetch(conEmpresa(`${base}/campanas/${id}/reintentar`, empresa), { method: "POST", headers: authH() });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo reintentar");
       cargarCampanas();
@@ -126,7 +137,7 @@ export default function AutomarcadorCargaBitrix() {
 
   useEffect(() => {
     setBusy(true);
-    fetch(`${API}/opciones`, { headers: authH() })
+    fetch(conEmpresa(`${API}/opciones`, empresa), { headers: authH() })
       .then(r => r.json())
       .then(j => { if (!j.success) throw new Error(j.error || "No se pudieron cargar los filtros"); setOpciones(j.data); })
       .catch(e => setError(e.message))
@@ -157,7 +168,7 @@ export default function AutomarcadorCargaBitrix() {
   const consultar = async () => {
     setBusy(true); setError(""); setPreview(null); setEnviado(null);
     try {
-      const r = await fetch(`${API}/consultar`, { method: "POST", headers: authH(), body: JSON.stringify(form) });
+      const r = await fetch(conEmpresa(`${API}/consultar`, empresa), { method: "POST", headers: authH(), body: JSON.stringify(form) });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo consultar");
       setPreview(j.data);
@@ -168,7 +179,7 @@ export default function AutomarcadorCargaBitrix() {
   const enviar = async () => {
     setBusy(true); setError("");
     try {
-      const r = await fetch(`${API}/enviar`, { method: "POST", headers: authH(), body: JSON.stringify(form) });
+      const r = await fetch(conEmpresa(`${API}/enviar`, empresa), { method: "POST", headers: authH(), body: JSON.stringify(form) });
       const j = await r.json();
       if (!r.ok || !j.success) throw new Error(j.error || "No se pudo enviar al Automarcador");
       setEnviado(j.data);
@@ -190,6 +201,13 @@ export default function AutomarcadorCargaBitrix() {
         </div>
       )}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+        <div role="group" aria-label="Llamar por" className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-black text-slate-700">Llamar por:</span>
+          {[["bitrix", "☎ Bitrix"], ["whatsapp", "📲 WhatsApp"]].map(([k, t]) => (
+            <button key={k} type="button" disabled={busy} aria-pressed={canal === k} onClick={() => setCanal(k)}
+              className={`text-[11px] font-black rounded-lg px-4 py-2 border disabled:opacity-40 ${canal !== k ? "bg-white border-slate-300 text-slate-600" : k === "whatsapp" ? "bg-emerald-600 border-emerald-600 text-white" : "bg-blue-600 border-blue-600 text-white"}`}>{t}</button>
+          ))}
+        </div>
         <p className="text-[10px] text-slate-500">Empresa: <b>{opciones?.empresa || "cargando…"}</b> · Igual que en WABOT, sin descargar nada de Bitrix.</p>
         <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
           <div>
@@ -236,8 +254,8 @@ export default function AutomarcadorCargaBitrix() {
 
       {preview?.unique_contacts > 0 && (
         <div className="bg-white rounded-2xl border border-blue-200 p-4 space-y-2">
-          <p className="text-[11px] font-black text-slate-700">☎ Marcar por Bitrix (teléfono de cada asesor)</p>
-          <p className="text-[10px] text-slate-500">Los {preview.unique_contacts} números se reparten entre los asesores elegidos. Cada uno los marca desde la app "Automarcador" en su Bitrix.</p>
+          <p className="text-[11px] font-black text-slate-700">{porWa ? "📲 Llamar por WhatsApp (PC de cada asesor)" : "☎ Marcar por Bitrix (teléfono de cada asesor)"}</p>
+          <p className="text-[10px] text-slate-500">Los {preview.unique_contacts} números se reparten entre los asesores elegidos. {porWa ? 'Cada uno llama desde el menú "Llamadas WhatsApp" del ERP.' : 'Cada uno los marca desde la app "Automarcador" en su Bitrix.'}</p>
           <div className="flex flex-wrap gap-2 items-end">
             <div className="flex-1 min-w-[220px]">
               <label className={lbl}>Asesores</label>
@@ -245,8 +263,8 @@ export default function AutomarcadorCargaBitrix() {
                 placeholder="Buscar asesor…" todosLabel="Selecciona asesores" />
             </div>
             <button onClick={crearCampanaBitrix} disabled={busy || !asesorIds.length}
-              className="text-[11px] font-black uppercase bg-blue-600 text-white rounded-lg px-4 py-2 disabled:opacity-40">
-              ☎ Crear campaña Bitrix ({asesorIds.length} asesor{asesorIds.length === 1 ? "" : "es"})
+              className={`text-[11px] font-black uppercase text-white rounded-lg px-4 py-2 disabled:opacity-40 ${porWa ? "bg-emerald-600" : "bg-blue-600"}`}>
+              {porWa ? "📲 Crear campaña WhatsApp" : "☎ Crear campaña Bitrix"} ({asesorIds.length} asesor{asesorIds.length === 1 ? "" : "es"})
             </button>
           </div>
           {creadaBx && (
@@ -299,7 +317,7 @@ export default function AutomarcadorCargaBitrix() {
       {(
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div className="flex flex-wrap items-end gap-2 px-4 pt-3">
-            <p className="text-[11px] font-black text-slate-700 mr-auto">Campañas Bitrix</p>
+            <p className="text-[11px] font-black text-slate-700 mr-auto">Campañas {porWa ? "WhatsApp" : "Bitrix"}</p>
             <label className="text-[9px] font-black text-slate-400 uppercase">Desde
               <input type="date" className={inp} value={rango.desde} onChange={e => setRango(x => ({ ...x, desde: e.target.value }))} />
             </label>

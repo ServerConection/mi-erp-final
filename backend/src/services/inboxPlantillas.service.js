@@ -8,7 +8,7 @@ const { empresasVisiblesWabot } = require('../shared/waAccesoEmpresa')
 const EMPRESAS = ['NOVONET', 'VELSA', 'SEMILLERO', 'VENTAENLINEA', 'TODAS']
 const norm = v => String(v || '').trim().toUpperCase()
 
-const esAdmin = user => norm(user?.perfil) === 'ADMINISTRADOR'
+const esAdmin = user => require('../shared/waAccesoEmpresa').accesoTotalWabot(user)
 function puedeGestionar(user) {
   const p = norm(user?.perfil)
   return esAdmin(user) || p === 'SUPERVISOR' || p === 'GERENCIA' || p === 'GERENTE' || /^GEREN(CIA|TE)[ _-]/.test(p)

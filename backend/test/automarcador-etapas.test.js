@@ -71,6 +71,15 @@ test('opciones del asesor: cada botón muestra una etapa y guarda una tipificaci
   assert.ok(svc.OPCIONES_ETAPA.some(o => o.etapa === 'DESCARTE' && o.tipificacion === 'Descarte'))
 })
 
+test('más de 15 días para cierre: mueve a su etapa y no cierra al cliente', async () => {
+  const movidos = []
+  const r = await tipificarComo({ item_id: 5, tipificacion: 'Más de 15 días para cierre' },
+    { db: dbTip('VELSA'), movedor: { mover: async (a) => { movidos.push(a); return { etapa: a.etapa } } } })
+  assert.equal(movidos[0].etapa, 'MAS DE 15 DIAS PARA CIERRE')
+  assert.equal(r.data.etapa_ok, true)
+  assert.ok(!svc.TIPIFICACIONES_FINALES.includes('Más de 15 días para cierre'))
+})
+
 test('tipificar Descarte exige la razón', async () => {
   svc._reset()
   await assert.rejects(svc.tipificar(1, { item_id: 5, tipificacion: 'Descarte' }, { query: async () => ({ rows: [] }) }), /razón de descarte/)

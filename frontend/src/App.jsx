@@ -2,6 +2,7 @@ import { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import WhatsAppSupportButton from "./components/WhatsAppSupportButton";
 import ChatTareasFloatingButtons from "./components/ChatTareasFloatingButtons";
+import AlertaNavidad from "./components/AlertaNavidad"; // Saludo de Navidad: solo 2026-12-24
 // import HalloweenGhost from "./components/HalloweenGhost"; // Halloween desactivado
 import LogoLoader from "./components/LogoLoader";
 import GlobalModuleLoader from "./components/GlobalModuleLoader";
@@ -344,6 +345,7 @@ export default function App() {
       </Suspense>
 
       <FloatingWidgets />
+      <AlertaNavidad />
       {/* <HalloweenGhost /> */}
     </BrowserRouter>
   );

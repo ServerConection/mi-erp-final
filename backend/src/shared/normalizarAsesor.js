@@ -36,18 +36,49 @@ const VARIANTES_ASESOR_NOVONET = {
   'NATASHA CALERO ESTACIO': 'NATASHA MARCELA CALERO ESTACIO',
 };
 
+const VARIANTES_ASESOR_VELSA = {
+  'ALISON CEPEDA': 'ALISSON ABIGAIL CEPEDA BARROSO',
+  'FERNANDO TARCO': 'BYRON FERNANDO TARCO PILAGUANO',
+  'SEBASTIAN ECHEVARRIA': 'SEBASTIAN ISRAEL ECHEVERRIA NEPPAS',
+  'KARLA ARELLANO': 'KARLA GEOVANNA ARELLANO ARAGON',
+  'KARLA GEOVANNA ARELLANO': 'KARLA GEOVANNA ARELLANO ARAGON',
+  'KARLA GEOVANNA ARELLANO ARAGON': 'KARLA GEOVANNA ARELLANO ARAGON',
+  'MARIBEL MONTEROS': 'MARIBEL PATRICIA MONTEROS BURGOS',
+  'KARINA TORRES': 'KARINA MARICELA TORRES AMAGUAÑA',
+  'KARINA MARICELA TORRES AMAGUANA': 'KARINA MARICELA TORRES AMAGUAÑA',
+  'ROSSANA ALVARADO CRUZ': 'ROSSANNA MARIBEL ALVARADO CRUZ',
+  'ROSSANNA ALVARADO CRUZ': 'ROSSANNA MARIBEL ALVARADO CRUZ',
+  'ROSSANNA ALVARADO': 'ROSSANNA MARIBEL ALVARADO CRUZ',
+  'DAMIAN VIERA': 'DAMIAN ARIEL VIERA JACOME',
+  'DAMIAN ARIEL VIERA JACOME': 'DAMIAN ARIEL VIERA JACOME',
+  'DAVID GUATEMAL': 'DAVID ALBERTO GUATEMAL LECHON',
+  'DAVID ALBERTO GUATEMAL LECHON': 'DAVID ALBERTO GUATEMAL LECHON',
+  'ALBERTO DAVID GUATEMAL LECHON': 'DAVID ALBERTO GUATEMAL LECHON',
+  'BYRON VISTIN CUNEZ': 'BYRON FERNANDO VISTIN CUÑEZ',
+  'BYRON FERNANDO VISTIN CUNEZ': 'BYRON FERNANDO VISTIN CUÑEZ',
+  'MELANY MAYERLI GUANO SANTIN': 'MELANY MAYERLI GUAÑO SANTIN',
+  'MELANY MAYERLY GUANO SANTIN': 'MELANY MAYERLI GUAÑO SANTIN',
+};
+
 // Expresion SQL: normaliza `col` (una columna o expresion de texto) a su
 // nombre canonico si hace match (insensible a mayusculas/espacios) con
 // alguna variante conocida; si no, lo devuelve en MAYUSCULAS y sin espacios
 // sobrantes, para que "Sergio David Almeida Argoti" y "SERGIO DAVID ALMEIDA
 // ARGOTI" queden como un solo asesor.
-function normalizarAsesorExpr(col) {
-  const casos = Object.entries(VARIANTES_ASESOR_NOVONET)
-    .map(([variante, canonico]) => `WHEN UPPER(TRIM(${col})) = '${variante}' THEN '${canonico}'`)
+function normalizarAsesorExpr(col, empresa = 'NOVONET') {
+  const esVelsa = empresa === 'VELSA';
+  const variantes = esVelsa ? VARIANTES_ASESOR_VELSA : VARIANTES_ASESOR_NOVONET;
+  const limpio = esVelsa
+    ? `REGEXP_REPLACE(BTRIM(REPLACE(REPLACE(REPLACE(${col}::text, CHR(160), ' '), CHR(8203), ''), CHR(65279), '')), '\\s+', ' ', 'g')`
+    : `TRIM(${col})`;
+  const nombre = `UPPER(${limpio})`;
+  const clave = esVelsa ? `TRANSLATE(${nombre}, 'ÁÉÍÓÚÜÑ', 'AEIOUUN')` : nombre;
+  const casos = Object.entries(variantes)
+    .map(([variante, canonico]) => `WHEN '${variante}' THEN '${canonico}'`)
     .join('\n        ');
-  return `(CASE
+  return `(CASE ${clave}
         ${casos}
-        ELSE UPPER(TRIM(${col}))
+        ELSE ${nombre}
     END)`;
 }
 

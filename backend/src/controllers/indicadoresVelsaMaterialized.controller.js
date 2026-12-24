@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { normalizarAsesorExpr } = require('../shared/normalizarAsesor');
 const { esPagoTarjeta, esPagoTarjetaSql } = require('../shared/formaPago');
 
 async function ejecutarLoteDashboardVelsa(tareas, concurrencia = 4) {
@@ -248,29 +249,9 @@ const campoSupervisor = (columna) => (columna === COL_SUPERVISOR ? EXPR_SUPERVIS
 //      "DAMIAN ARIEL VIERA JACOME") — mismo asesor, dos filas en el
 //      desglose, métricas partidas y no confiables.
 // Colapsa espacios y mapea los alias confirmados a un nombre canónico único.
-// Agregar aquí nuevos pares apenas se detecten (agregar el WHEN en MAYÚSCULAS).
+// Los alias confirmados de VELSA se mantienen en shared/normalizarAsesor.js.
 function normalizarAsesorSQL(campo) {
-  const limpio = `REGEXP_REPLACE(BTRIM(REPLACE(REPLACE(REPLACE(${campo}::text, CHR(160), ' '), CHR(8203), ''), CHR(65279), '')), '\\s+', ' ', 'g')`;
-  const clave = `TRANSLATE(UPPER(${limpio}), 'ÁÉÍÓÚÜÑ', 'AEIOUUN')`;
-  return `
-    CASE ${clave}
-      WHEN 'KARINA TORRES' THEN 'KARINA MARICELA TORRES AMAGUAÑA'
-      WHEN 'KARINA MARICELA TORRES AMAGUANA' THEN 'KARINA MARICELA TORRES AMAGUAÑA'
-      WHEN 'ROSSANA ALVARADO CRUZ' THEN 'ROSSANNA MARIBEL ALVARADO CRUZ'
-      WHEN 'ROSSANNA ALVARADO CRUZ' THEN 'ROSSANNA MARIBEL ALVARADO CRUZ'
-      WHEN 'ROSSANNA ALVARADO' THEN 'ROSSANNA MARIBEL ALVARADO CRUZ'
-      WHEN 'ROSSANNA MARIBEL ALVARADO CRUZ' THEN 'ROSSANNA MARIBEL ALVARADO CRUZ'
-      WHEN 'DAMIAN VIERA' THEN 'DAMIAN ARIEL VIERA JACOME'
-      WHEN 'DAMIAN ARIEL VIERA JACOME' THEN 'DAMIAN ARIEL VIERA JACOME'
-      WHEN 'DAVID GUATEMAL' THEN 'DAVID ALBERTO GUATEMAL LECHON'
-      WHEN 'DAVID ALBERTO GUATEMAL LECHON' THEN 'DAVID ALBERTO GUATEMAL LECHON'
-      WHEN 'ALBERTO DAVID GUATEMAL LECHON' THEN 'DAVID ALBERTO GUATEMAL LECHON'
-      WHEN 'BYRON VISTIN CUNEZ' THEN 'BYRON FERNANDO VISTIN CUÑEZ'
-      WHEN 'BYRON FERNANDO VISTIN CUNEZ' THEN 'BYRON FERNANDO VISTIN CUÑEZ'
-      WHEN 'MELANY MAYERLI GUANO SANTIN' THEN 'MELANY MAYERLI GUAÑO SANTIN'
-      WHEN 'MELANY MAYERLY GUANO SANTIN' THEN 'MELANY MAYERLI GUAÑO SANTIN'
-      ELSE ${limpio}
-    END`;
+  return normalizarAsesorExpr(campo, 'VELSA');
 }
 
 // ── Filtros dinámicos ─────────────────────────────────────────────────────────
@@ -286,7 +267,10 @@ function buildFilters(q, values) {
     const lista = String(asesor).split(',').map(v => v.trim()).filter(Boolean);
     if (lista.length) {
       values.push(lista);
-      f += ` AND UPPER(${normalizarAsesorSQL('mv.asesor')}) = ANY(SELECT UPPER(nombre) FROM UNNEST($${values.length}::text[]) AS nombre)`;
+      f += ` AND ${normalizarAsesorSQL('mv.asesor')} = ANY(
+        SELECT ${normalizarAsesorSQL('filtro.nombre')}
+        FROM UNNEST($${values.length}::text[]) AS filtro(nombre)
+      )`;
     }
   }
   if (supervisor)           { values.push(`%${supervisor}%`);           f += ` AND ${EXPR_SUPERVISOR} ILIKE $${values.length}`; }
@@ -832,7 +816,7 @@ async function getIndicadoresDashboardVelsa(req, res) {
     const qNetlife = `
 SELECT
   ${columnasDetalleJotform('mv', {
-    asesorExpr: 'mv.asesor',
+    asesorExpr: normalizarAsesorSQL('mv.asesor'),
     supervisorExpr: `COALESCE(eresp.supervisor, ejot.supervisor, ${EXPR_SUPERVISOR})`,
   })}
 FROM ${fuenteDetalleJotform('velsa', 'mv')}

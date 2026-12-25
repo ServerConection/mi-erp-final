@@ -47,7 +47,10 @@ async function tick(x) { x.atc.iniciar(x.manager); await x.atc._revisar(); }
 test('envia el primer mensaje una vez y cierra la sesion como ENVIADO', async () => {
   const x = cargar(SOLO, tomar);
   await tick(x);
-  assert.deepEqual(x.enviados, [{ l: LINEA, a: '593991234567', t: 'Hola' }]);
+  assert.equal(x.enviados.length, 1);
+  assert.equal(x.enviados[0].l, LINEA); assert.equal(x.enviados[0].a, '593991234567');
+  // Con la pregunta obligatoria (por defecto) el mensaje lleva las opciones 1 y 2.
+  assert.match(x.enviados[0].t, /^Hola\n\n[\s\S]*\*1\*[\s\S]*\*2\*/);
   const fin = x.sql.find((q) => /SET estado = \$3, line_id/.test(q.texto));
   assert.equal(fin.params[2], 'ENVIADO');
 });

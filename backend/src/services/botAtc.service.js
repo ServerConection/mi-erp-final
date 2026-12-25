@@ -61,6 +61,54 @@ const DEFECTOS = {
   // true = el bot SOLO envia el primer mensaje: no clasifica, no responde y no mueve
   // etapas. En las lineas salientes atiende una IA externa conectada a ese numero.
   solo_primer_mensaje: 'false',
+  // Pregunta obligatoria "1 ventas / 2 servicio al cliente" (con Solo primer mensaje).
+  // El cliente debe responder 1 o 2: con eso se activa el bot interno de esa línea y
+  // este bot se calla con ese cliente por `silencio_dias`. Si responde otra cosa, se
+  // le recuerda (máximo `recordatorios_max` veces).
+  // Opciones y recordatorios: pools de versiones separadas por ---, siempre con 1 y 2.
+  exigir_opcion: 'true',
+  opciones_texto: `Responde solo con el número 👇
+*1* Ventas – quiero contratar internet
+*2* Servicio al cliente – ya soy cliente
+---
+Elige una opción y envíanos el número:
+*1* Quiero contratar un plan
+*2* Ya soy cliente y necesito ayuda
+---
+Para atenderte más rápido, escribe:
+*1* si deseas contratar internet
+*2* si ya tienes el servicio
+---
+¿En qué te ayudamos? Responde con el número 🙂
+*1* Planes y contratación
+*2* Soporte / servicio al cliente
+---
+Cuéntanos con un número:
+*1* Ventas
+*2* Servicio al cliente`,
+  recordatorio_opcion: `¿Sigues ahí? 😊 Responde solo con el número:
+*1* Ventas
+*2* Servicio al cliente
+---
+Para ayudarte necesitamos que elijas una opción 👇
+*1* Quiero contratar internet
+*2* Ya soy cliente
+---
+Solo envíanos *1* o *2* y te atendemos enseguida:
+*1* Contratar un plan
+*2* Soporte de mi servicio
+---
+Te leemos 👀 ¿Qué necesitas?
+*1* Ventas
+*2* Servicio al cliente
+---
+Un último paso: escribe el número de tu opción.
+*1* Planes nuevos
+*2* Atención al cliente`,
+  recordatorios_max: '4',   // veces que insiste
+  recordatorio_seg: '30',   // segundos entre recordatorios sin respuesta
+  ventana_min: '4',         // sin respuesta en estos minutos: silencio
+  silencio_dias: '7',
   saliente_fuente: 'bolsa', // bolsa = pipeline Bolsa Leads | novonet = Contacto nuevo de NOVONET (recién creados) | contacto_nuevo = todos en Contacto nuevo de NOVONET y VELSA
   saliente_linea: '',
   saliente_inicio: '07:30',
@@ -193,6 +241,10 @@ function asegurarTablas() {
       ALTER TABLE public.batc_sesiones ADD COLUMN IF NOT EXISTS enviado_en TIMESTAMPTZ;
       ALTER TABLE public.batc_sesiones ADD COLUMN IF NOT EXISTS ultimo_cliente_en TIMESTAMPTZ;
       ALTER TABLE public.batc_sesiones ADD COLUMN IF NOT EXISTS respuesta_bot_en TIMESTAMPTZ;
+      ALTER TABLE public.batc_sesiones ADD COLUMN IF NOT EXISTS opcion TEXT;
+      ALTER TABLE public.batc_sesiones ADD COLUMN IF NOT EXISTS opcion_en TIMESTAMPTZ;
+      ALTER TABLE public.batc_sesiones ADD COLUMN IF NOT EXISTS recordatorios INT NOT NULL DEFAULT 0;
+      ALTER TABLE public.batc_sesiones ADD COLUMN IF NOT EXISTS recordatorio_en TIMESTAMPTZ;
       ALTER TABLE public.batc_sesiones ALTER COLUMN conversation_id DROP NOT NULL;
       CREATE UNIQUE INDEX IF NOT EXISTS batc_sesiones_saliente_deal_idx ON public.batc_sesiones (bitrix_id) WHERE origen = 'saliente';
       CREATE UNIQUE INDEX IF NOT EXISTS batc_sesiones_bolsa_deal_idx ON public.batc_sesiones (bitrix_id) WHERE origen = 'bolsa';
@@ -220,6 +272,13 @@ async function leerConfig(sinCache = false) {
   // Pausa por línea: 0 = sin pausa (envía apenas entra el lead). Antes el mínimo era 20 s.
   { const n = parseInt(cfg.saliente_intervalo, 10); cfg.salienteIntervalo = Math.min(600, Math.max(0, Number.isFinite(n) ? n : 45)); }
   cfg.salienteMax = Math.max(1, parseInt(cfg.saliente_max, 10) || 600);
+  cfg.exigirOpcion = cfg.soloPrimero && cfg.exigir_opcion !== 'false';
+  { const n = parseInt(cfg.recordatorios_max, 10); cfg.recordatoriosMax = Math.min(10, Math.max(0, Number.isFinite(n) ? n : 4)); }
+  cfg.recordatorioSeg = Math.min(300, Math.max(15, parseInt(cfg.recordatorio_seg, 10) || 30));
+  cfg.ventanaMin = Math.min(60, Math.max(1, parseInt(cfg.ventana_min, 10) || 4));
+  cfg.silencioDias = Math.min(30, Math.max(1, parseInt(cfg.silencio_dias, 10) || 7));
+  // Días en los que no se repite el primer mensaje a un mismo cliente.
+  cfg.diasSinRepetir = cfg.soloPrimero ? cfg.silencioDias : 1;
   cfg.reinicioN = Math.min(24 * 30, Math.max(1, parseInt(cfg.reinicio_horas, 10) || 24));
   // saliente_linea admite varias lineas separadas por coma: el bot alterna entre ellas.
   cfg.salienteLineas = String(cfg.saliente_linea || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -450,6 +509,89 @@ async function guardarTexto(sesionId, ctx) {
  * bot ATC envia la pregunta inicial (ese mensaje no lo responde el bot vendedor).
  * Durante la escucha devuelve false: el bot vendedor / asesor atienden normal.
  */
+// Una versión al azar de un pool separado por ---.
+function alAzar(pool) {
+  const v = String(pool || '').split(/^\s*---+\s*$/m).map((x) => x.trim()).filter(Boolean);
+  return v.length ? v[Math.floor(Math.random() * v.length)] : '';
+}
+
+// "1" o "2" aunque venga con adornos: "1.", "*2*", "1️⃣", " 2 ".
+function leerOpcion(texto) {
+  const t = String(texto || '').replace(/[\uFE0F\u20E3*_.,;:)(\-\s]/g, '');
+  return t === '1' || t === '2' ? t : null;
+}
+
+// Con la pregunta obligatoria: si el cliente responde 1 o 2 se registra y el bot se calla;
+// si responde otra cosa se le recuerda que conteste con el número (con tope).
+async function exigirOpcion(ctx, cfg) {
+  const { lineId, conv, remoteJid } = ctx;
+  const tel = normalizarTelefono(conv.wa_number);
+  const { rows } = await pool.query(
+    `SELECT id, opcion, recordatorios FROM public.batc_sesiones
+      WHERE origen IN ('saliente', 'bolsa') AND enviado_en > NOW() - ($4 || ' days')::interval
+        AND (conversation_id = $2 OR telefono = $3) AND (line_id = $1 OR $5::boolean)
+      ORDER BY enviado_en DESC LIMIT 1`, [lineId, conv.id, tel, String(cfg.silencioDias), cfg.salienteLineas.length > 1]);
+  const s = rows[0];
+  if (!s || s.opcion) return; // sin mensaje del bot, o ya eligió: silencio
+  const opcion = leerOpcion(ctx.text);
+  if (opcion) {
+    await pool.query(
+      `UPDATE public.batc_sesiones SET opcion = $2, opcion_en = NOW(), conversation_id = COALESCE(conversation_id, $3), jid = COALESCE(jid, $4),
+              etapa_detalle = $5 WHERE id = $1 AND opcion IS NULL`,
+      [s.id, opcion, conv.id, remoteJid, opcion === '1' ? 'Respondió 1: ventas' : 'Respondió 2: servicio al cliente']);
+    return;
+  }
+  if (s.recordatorios >= cfg.recordatoriosMax || !String(cfg.recordatorio_opcion || '').trim()) return;
+  // Un solo recordatorio por ráfaga de mensajes (el cliente puede escribir varias líneas seguidas),
+  // y solo dentro de la ventana: pasada, el bot ya se calló con este cliente.
+  const { rows: toca } = await pool.query(
+    `UPDATE public.batc_sesiones SET recordatorios = recordatorios + 1, recordatorio_en = NOW()
+      WHERE id = $1 AND opcion IS NULL AND recordatorios < $2 AND enviado_en > NOW() - ($3 || ' minutes')::interval
+        AND (recordatorio_en IS NULL OR recordatorio_en < NOW() - INTERVAL '20 seconds') RETURNING id`,
+    [s.id, cfg.recordatoriosMax, String(cfg.ventanaMin)]);
+  if (!toca.length) return;
+  enCola(conv.id, () => enviar(ctx.manager, lineId, remoteJid, alAzar(cfg.recordatorio_opcion))
+    .catch((e) => console.error('[BOT-ATC] no se pudo enviar el recordatorio 1/2:', e.message)));
+}
+
+// Primer mensaje + las opciones 1/2 cuando la pregunta es obligatoria
+// (si la versión ya trae "*1*" y "*2*", no se repiten).
+function conOpciones(texto, cfg) {
+  const op = cfg.exigirOpcion ? alAzar(cfg.opciones_texto) : '';
+  if (!op) return texto;
+  if (/\*1\*/.test(texto) && /\*2\*/.test(texto)) return texto;
+  return `${texto}\n\n${op}`;
+}
+
+// Sin respuesta: cada `recordatorioSeg` se le recuerda elegir 1 o 2, hasta `recordatoriosMax`
+// veces y solo dentro de `ventanaMin`. Pasada la ventana el bot se calla con ese cliente por
+// `silencio_dias` (no se le vuelve a escribir: ver diasSinRepetir).
+async function recordatoriosTick(cfg) {
+  if (!cfg.exigirOpcion || !cfg.recordatoriosMax || !String(cfg.recordatorio_opcion || '').trim()) return;
+  const { rows } = await pool.query(
+    `UPDATE public.batc_sesiones SET recordatorios = recordatorios + 1, recordatorio_en = NOW()
+      WHERE id IN (
+        SELECT id FROM public.batc_sesiones
+         WHERE origen IN ('saliente', 'bolsa') AND estado = 'ENVIADO' AND opcion IS NULL
+           AND enviado_en > NOW() - ($1 || ' minutes')::interval AND recordatorios < $2
+           AND COALESCE(recordatorio_en, enviado_en) < NOW() - ($3 || ' seconds')::interval
+           AND line_id::text = ANY($4::text[])
+         ORDER BY enviado_en LIMIT 20 FOR UPDATE SKIP LOCKED)
+      RETURNING id, line_id::text AS line_id, COALESCE(jid, telefono) AS destino, bitrix_id`,
+    [String(cfg.ventanaMin), cfg.recordatoriosMax, String(cfg.recordatorioSeg), cfg.salienteLineas]);
+  for (const s of rows) {
+    if (!s.destino || gestor?.getStatus?.(s.line_id) !== 'connected') continue;
+    try { await enviar(gestor, s.line_id, s.destino, alAzar(cfg.recordatorio_opcion)); }
+    catch (e) { console.error(`[BOT-ATC] recordatorio 1/2 al deal ${s.bitrix_id}:`, e.message); }
+  }
+  // Quien no respondió en la ventana queda marcado: el bot ya no le escribe por silencio_dias.
+  await pool.query(
+    `UPDATE public.batc_sesiones SET etapa_detalle = $2
+      WHERE origen IN ('saliente', 'bolsa') AND estado = 'ENVIADO' AND opcion IS NULL AND etapa_detalle IS NULL
+        AND enviado_en < NOW() - ($1 || ' minutes')::interval AND enviado_en > NOW() - INTERVAL '1 day'`,
+    [String(cfg.ventanaMin), `Sin respuesta 1/2 en ${cfg.ventanaMin} min: bot en silencio ${cfg.silencioDias} días`]).catch(() => {});
+}
+
 async function atenderSiAplica(ctx) {
   const { lineId, msg, conv, remoteJid } = ctx;
   try {
@@ -463,7 +605,11 @@ async function atenderSiAplica(ctx) {
 
     // Solo primer mensaje: en las lineas salientes responde la IA externa, asi que aqui
     // callan el bot vendedor y los flujos. En las demas lineas el bot ATC no interviene.
-    if (cfg.soloPrimero) return cfg.salienteLineas.includes(String(lineId));
+    if (cfg.soloPrimero) {
+      if (!cfg.salienteLineas.includes(String(lineId))) return false;
+      if (cfg.exigirOpcion) await exigirOpcion(ctx, cfg);
+      return true;
+    }
 
     // Respuesta a un mensaje que el bot envio a un deal de Contacto nuevo (linea saliente).
     if (cfg.salienteLineas.includes(String(lineId))) {
@@ -860,13 +1006,13 @@ async function detectarDeals(cfg) {
     const telefono = normalizarTelefono(phone);
     // Mismo cliente con otro deal (duplicado) en las ultimas 24 h: no se le escribe de nuevo.
     const dup = telefono ? await pool.query(
-      `SELECT 1 FROM public.batc_sesiones WHERE origen = 'saliente' AND telefono = $1 AND inicio > NOW() - INTERVAL '24 hours' LIMIT 1`,
-      [telefono]) : { rows: [] };
+      `SELECT 1 FROM public.batc_sesiones WHERE origen IN ('saliente', 'bolsa') AND telefono = $1 AND inicio > NOW() - ($2 || ' days')::interval LIMIT 1`,
+      [telefono, String(cfg.diasSinRepetir)]) : { rows: [] };
     if (dup.rows.length) {
       // Contacto nuevo (todos): se registra como omitido para no volver a consultarlo en cada vuelta.
       if (todosContactoNuevo) await pool.query(
         `INSERT INTO public.batc_sesiones (origen, bitrix_id, line_id, telefono, jid, estado, modo, etapa_detalle, resuelto_en)
-         VALUES ('saliente', $1, $2, $3, $3, 'OMITIDO', 'recomendar', 'Ya se le escribió a este cliente en las últimas 24 h', NOW()) ON CONFLICT DO NOTHING`,
+         VALUES ('saliente', $1, $2, $3, $3, 'OMITIDO', 'recomendar', 'Ya se le escribió a este cliente hace pocos días', NOW()) ON CONFLICT DO NOTHING`,
         [id, cfg.salienteLineas[0], telefono]);
       continue;
     }
@@ -1019,6 +1165,7 @@ async function salienteTick(cfg) {
     try { const n = await detectarDeals(cfg); if (n) console.log(`[BOT-ATC] ${n} lead(s) nuevo(s) por escribir`); }
     catch (e) { console.error('[BOT-ATC] deteccion:', e.message); }
   }
+  try { await recordatoriosTick(cfg); } catch (e) { console.error('[BOT-ATC] recordatorios 1/2:', e.message); }
   // Eficiencia: en cada vuelta (10 s) escribe a varios leads, uno por línea disponible,
   // en vez de un solo mensaje por vuelta. Con pausa 0 cada línea puede escribir en cada vuelta.
   for (let i = 0; i < conectadas.length * 3; i++) {
@@ -1048,17 +1195,17 @@ async function salienteEnviarUno(cfg, conectadas) {
     // Un solo mensaje por lead, y uno por telefono cada 24 h (deals duplicados del mismo cliente).
     const ya = await pool.query(
       `SELECT 1 FROM public.batc_sesiones WHERE id <> $1 AND enviado_en IS NOT NULL
-          AND (bitrix_id = $2 OR (telefono = $3 AND enviado_en > NOW() - INTERVAL '24 hours')) LIMIT 1`,
-      [p.id, p.bitrix_id, p.telefono]);
+          AND (bitrix_id = $2 OR (telefono = $3 AND enviado_en > NOW() - ($4 || ' days')::interval)) LIMIT 1`,
+      [p.id, p.bitrix_id, p.telefono, String(cfg.diasSinRepetir)]);
     if (ya.rows.length) {
       await pool.query(`UPDATE public.batc_sesiones SET estado = 'OMITIDO', resuelto_en = NOW(), etapa_detalle = $2 WHERE id = $1`,
-        [p.id, 'Ya se le había escrito a este cliente: no se repite el mensaje']);
+        [p.id, `Ya se le había escrito a este cliente (últimos ${cfg.diasSinRepetir} día(s)): no se repite`]);
       return true;
     }
   }
   ultimoEnvioLinea.set(linea, Date.now());
   try {
-    await enviar(gestor, linea, p.telefono, await mensajeSaliente(cfg));
+    await enviar(gestor, linea, p.telefono, conOpciones(await mensajeSaliente(cfg), cfg));
     await pool.query(`UPDATE public.batc_sesiones SET estado = $3, line_id = $2, enviado_en = NOW(), inicio = NOW() WHERE id = $1`,
       [p.id, linea, cfg.soloPrimero ? 'ENVIADO' : 'PENDIENTE']);
     console.log(`[BOT-ATC] mensaje enviado al deal ${p.bitrix_id} por la línea ${linea}`);
@@ -1114,4 +1261,5 @@ module.exports = {
   _telefonoLocalBolsa: telefonoLocalBolsa,
   _revisar: revisar,
   _variacionesSalientes: variacionesSalientes, _mensajeSaliente: mensajeSaliente, // pruebas
+  _leerOpcion: leerOpcion, _conOpciones: conOpciones, _recordatoriosTick: recordatoriosTick, _alAzar: alAzar,
 };

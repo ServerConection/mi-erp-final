@@ -42,7 +42,7 @@ router.put('/config', async (req, res) => {
   try {
     const b = req.body || {};
     const valores = {};
-    for (const k of Object.keys(atc.DEFECTOS)) if (b[k] !== undefined) valores[k] = String(b[k]).slice(0, /variantes|mensajes/.test(k) ? 20000 : 4000); // las variantes pasan de 4000
+    for (const k of Object.keys(atc.DEFECTOS)) if (b[k] !== undefined) valores[k] = String(b[k]).slice(0, /variantes|mensajes|opciones_texto|recordatorio_opcion/.test(k) ? 20000 : 4000); // las variantes pasan de 4000
     for (const k of ['pregunta', 'plantilla']) if (valores[k] !== undefined && !valores[k].trim()) return fallo(res, new Error(`El mensaje "${k}" no puede quedar vacío`), 400);
     if (valores.modo !== undefined && !['recomendar', 'aplicar'].includes(valores.modo)) return fallo(res, new Error('Modo inválido'), 400);
     if (valores.saliente_linea !== undefined) {
@@ -66,6 +66,14 @@ router.put('/config', async (req, res) => {
     if (valores.saliente_fuente !== undefined && !['bolsa', 'novonet', 'contacto_nuevo'].includes(valores.saliente_fuente)) return fallo(res, new Error('Fuente inválida'), 400);
     if (valores.saliente_activo !== undefined) valores.saliente_activo = String(valores.saliente_activo === 'true');
     if (valores.solo_primer_mensaje !== undefined) valores.solo_primer_mensaje = String(valores.solo_primer_mensaje === 'true');
+    if (valores.exigir_opcion !== undefined) valores.exigir_opcion = String(valores.exigir_opcion === 'true');
+    for (const [k, min, max] of [['recordatorios_max', 0, 10], ['silencio_dias', 1, 30], ['recordatorio_seg', 15, 300], ['ventana_min', 1, 60]]) {
+      if (valores[k] !== undefined) {
+        const n = parseInt(valores[k], 10);
+        if (!(n >= min && n <= max)) return fallo(res, new Error(`Valor fuera de rango (${min} a ${max})`), 400);
+        valores[k] = String(n);
+      }
+    }
     for (const k of ['seg_vl_activo', 'seg_gd_activo']) if (valores[k] !== undefined) valores[k] = String(valores[k] === 'true');
     for (const k of ['seg_vl_desde', 'seg_gd_desde']) if (valores[k] !== undefined && !['bot', 'asesor'].includes(valores[k])) return fallo(res, new Error('Línea de envío inválida'), 400);
     for (const [k, min, max] of [['seg_max', 1, 5000], ['seg_vl_horas', 1, 720], ['seg_vl_silencio_min', 0, 10080], ['seg_gd_espera_min', 0, 1440], ['seg_gd_ventana_horas', 1, 168]]) {
@@ -152,7 +160,7 @@ router.get('/sesiones', async (req, res) => {
     const filas = await pool.query(
       `SELECT s.id, s.conversation_id, s.estado, s.metodo, s.respuesta, s.telefono, s.bitrix_id,
               s.etapa_objetivo, s.etapa_anterior, s.etapa_estado, s.etapa_detalle, s.inicio, s.resuelto_en,
-              s.recomendacion, s.confianza, s.motivo, s.modo, s.textos, s.origen, s.enviado_en,
+              s.recomendacion, s.confianza, s.motivo, s.modo, s.textos, s.origen, s.enviado_en, s.opcion, s.opcion_en, s.recordatorios,
               EXTRACT(EPOCH FROM (s.resuelto_en - s.inicio))::int AS segundos,
               l.name AS linea, COALESCE(c.name, '') AS cliente
          FROM public.batc_sesiones s
@@ -164,8 +172,13 @@ router.get('/sesiones', async (req, res) => {
     const resumen = await pool.query(
       `SELECT estado, COUNT(*)::int AS n FROM public.batc_sesiones
         WHERE inicio > NOW() - ($1 || ' days')::interval GROUP BY estado`, [String(dias)]);
-    const r = { total: 0, ATC: 0, VENTAS: 0, NO_DETECTADO: 0, PENDIENTE: 0, POR_ENVIAR: 0, ERROR: 0 };
+    const r = { total: 0, ATC: 0, VENTAS: 0, NO_DETECTADO: 0, PENDIENTE: 0, POR_ENVIAR: 0, ERROR: 0, OPCION_1: 0, OPCION_2: 0 };
     for (const x of resumen.rows) { r[x.estado] = x.n; r.total += x.n; }
+    // Respuestas 1 / 2 a la pregunta obligatoria.
+    const op = await pool.query(
+      `SELECT opcion, COUNT(*)::int AS n FROM public.batc_sesiones
+        WHERE inicio > NOW() - ($1 || ' days')::interval AND opcion IN ('1', '2') GROUP BY opcion`, [String(dias)]).catch(() => ({ rows: [] }));
+    for (const x of op.rows) r[`OPCION_${x.opcion}`] = x.n;
     ok(res, { resumen: r, sesiones: filas.rows });
   } catch (e) { fallo(res, e); }
 });

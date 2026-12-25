@@ -4,9 +4,10 @@
 //   2. Seguimientos     retoma "Volver a llamar" y "Gestión diaria" cuando el asesor no avanzó.
 //   3. Resultados       qué se envió, a quién y por qué.
 //   4. Avanzado         clasificación ventas / servicio al cliente y líneas de escucha (piloto anterior).
-// Solo ADMINISTRADOR (el backend lo valida).
-import { useCallback, useEffect, useState } from "react";
-import { Headset, Save, Loader2, RefreshCw, Smartphone, X, MessagesSquare, Send, RotateCcw, BarChart3, Settings2, ChevronDown } from "lucide-react";
+// Solo ADMINISTRADOR y acceso total a WABOT (el backend lo valida).
+// Dic 2026: rediseño — semáforo "¿está funcionando?", pasos numerados, vista previa y pregunta obligatoria 1/2.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Headset, Save, Loader2, RefreshCw, Smartphone, X, MessagesSquare, Send, RotateCcw, BarChart3, Settings2, ChevronDown, CheckCircle2, AlertTriangle, XCircle, Search, Clock, Users, Hash, Power } from "lucide-react";
 
 const API = import.meta.env.VITE_API_URL;
 const BASE = `${API}/api/bot-atc`;
@@ -47,17 +48,24 @@ const PESTANAS = [
 export default function BotAtc() {
   const [pestana, setPestana] = useState("primer");
   const [cfg, setCfg] = useState(null);
+  const [original, setOriginal] = useState(null);
   const [lineas, setLineas] = useState([]);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const [guardando, setGuardando] = useState(false);
 
   const cargar = useCallback(() => {
-    pedir(`${BASE}/config`).then(setCfg).catch((e) => setError(e.message));
+    pedir(`${BASE}/config`).then((c) => { setCfg(c); setOriginal(c); }).catch((e) => setError(e.message));
     pedir(`${BASE}/lineas`).then((l) => setLineas((l || []).filter((x) => x.status !== "deleted"))).catch(() => {});
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
+  // Estado en vivo del bot cada 30 s (sin tocar lo que se está editando).
+  useEffect(() => {
+    const t = setInterval(() => pedir(`${BASE}/config`).then((c) => setCfg((x) => (x ? { ...x, saliente_estado: c.saliente_estado } : x))).catch(() => {}), 30000);
+    return () => clearInterval(t);
+  }, []);
 
+  const sinGuardar = useMemo(() => !!cfg && !!original && Object.keys(original).some((k) => k !== "saliente_estado" && String(cfg[k] ?? "") !== String(original[k] ?? "")), [cfg, original]);
   const cambiar = (k, v) => { setAviso(""); setCfg((c) => ({ ...c, [k]: v })); };
   const guardar = async () => {
     setGuardando(true); setError(""); setAviso("");
@@ -65,21 +73,24 @@ export default function BotAtc() {
     catch (e) { setError(e.message); }
     setGuardando(false);
   };
-  const props = { cfg, cambiar, lineas, guardar, guardando, error, aviso };
+  const props = { cfg, cambiar, lineas, guardar, guardando, error, aviso, sinGuardar };
 
   return (
-    <div className="p-4 md:p-6 max-w-5xl mx-auto">
-      <div className="mb-4">
-        <h1 className="text-2xl font-extrabold text-slate-800 flex items-center gap-2">
-          <Headset className="w-7 h-7 text-amber-600" /> Bot ATC
-        </h1>
-        <p className="text-sm text-slate-500">Escribe por WhatsApp a los leads en el momento justo: al entrar y cuando la gestión del asesor se detiene.</p>
+    <div className="p-4 md:p-6 max-w-5xl mx-auto pb-28">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center shadow"><Headset className="w-6 h-6" /></div>
+          <div>
+            <h1 className="text-2xl font-extrabold text-slate-800 leading-tight">Bot ATC</h1>
+            <p className="text-sm text-slate-500">Saluda a cada lead nuevo por WhatsApp y le pide elegir <b>1 Ventas</b> o <b>2 Servicio al cliente</b>.</p>
+          </div>
+        </div>
       </div>
-      {cfg && <Resumen cfg={cfg} />}
-      <div className="flex gap-1 border-b mb-4 overflow-x-auto">
+      {cfg && <EstadoBot cfg={cfg} lineas={lineas} />}
+      <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 mb-5">
         {PESTANAS.map((p) => (
           <button key={p.id} onClick={() => setPestana(p.id)}
-            className={`flex items-center gap-1.5 px-4 py-2 text-sm font-semibold border-b-2 -mb-px whitespace-nowrap ${pestana === p.id ? "border-amber-600 text-amber-700" : "border-transparent text-slate-500 hover:text-slate-700"}`}>
+            className={`flex items-center gap-1.5 px-4 py-1.5 text-sm font-semibold rounded-lg transition ${pestana === p.id ? "bg-white text-amber-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
             <p.icono className="w-4 h-4" /> {p.nombre}
           </button>
         ))}
@@ -95,19 +106,53 @@ export default function BotAtc() {
   );
 }
 
-// ─── Resumen de un vistazo ───────────────────────────────────────────────────
-function Resumen({ cfg }) {
-  const Pastilla = ({ on, texto }) => (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full ${on ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-500"}`}>
-      <span className={`w-2 h-2 rounded-full ${on ? "bg-green-500" : "bg-slate-400"}`} /> {texto}: {on ? "encendido" : "apagado"}
-    </span>
+// ─── ¿Está funcionando? ──────────────────────────────────────────────────────
+// Lee el último estado que deja el bot (cada 10 s) y lo traduce a semáforo.
+function tonoEstado(texto, activo) {
+  const t = String(texto || "").toLowerCase();
+  if (!activo || t.startsWith("apagado")) return "apagado";
+  if (t.startsWith("trabajando")) return "ok";
+  if (t.startsWith("en espera") || t.startsWith("tope")) return "espera";
+  return "problema";
+}
+const TONOS = {
+  ok: { caja: "bg-emerald-50 border-emerald-200", texto: "text-emerald-800", icono: CheckCircle2, titulo: "Funcionando" },
+  espera: { caja: "bg-amber-50 border-amber-200", texto: "text-amber-800", icono: Clock, titulo: "En pausa" },
+  problema: { caja: "bg-red-50 border-red-200", texto: "text-red-800", icono: XCircle, titulo: "Necesita atención" },
+  apagado: { caja: "bg-slate-50 border-slate-200", texto: "text-slate-600", icono: Power, titulo: "Apagado" },
+};
+function EstadoBot({ cfg, lineas }) {
+  const [hoy, setHoy] = useState(null);
+  useEffect(() => {
+    const leer = () => pedir(`${BASE}/sesiones?dias=1`).then((d) => setHoy(d?.resumen || null)).catch(() => {});
+    leer(); const t = setInterval(leer, 30000); return () => clearInterval(t);
+  }, []);
+  const activo = cfg.saliente_activo === "true";
+  const tono = TONOS[tonoEstado(cfg.saliente_estado?.valor, activo)];
+  const sel = String(cfg.saliente_linea || "").split(",").filter(Boolean);
+  const conectadas = lineas.filter((l) => sel.includes(String(l.id)) && l.status === "connected").length;
+  const Dato = ({ valor, titulo, color }) => (
+    <div className="text-center px-3"><div className={`text-xl font-extrabold ${color}`}>{valor ?? "—"}</div><div className="text-[11px] text-slate-500 leading-tight">{titulo}</div></div>
   );
   return (
-    <div className="bg-white border rounded-xl p-3 mb-4 flex flex-wrap items-center gap-2">
-      <Pastilla on={cfg.saliente_activo === "true"} texto="Primer mensaje" />
-      <Pastilla on={cfg.seg_vl_activo === "true"} texto="Volver a llamar" />
-      <Pastilla on={cfg.seg_gd_activo === "true"} texto="Gestión diaria" />
-      {cfg.saliente_estado?.valor && <span className="text-xs text-slate-500 ml-auto">WABOT: {cfg.saliente_estado.valor} <span className="text-slate-400">({fecha(cfg.saliente_estado.actualizado_en)})</span></span>}
+    <div className={`rounded-2xl border p-4 mb-5 flex flex-wrap items-center gap-4 ${tono.caja}`}>
+      <div className="flex items-start gap-3 flex-1 min-w-[240px]">
+        <tono.icono className={`w-7 h-7 shrink-0 ${tono.texto}`} />
+        <div>
+          <div className={`font-bold ${tono.texto}`}>{tono.titulo}</div>
+          <div className="text-sm text-slate-700">{activo ? (cfg.saliente_estado?.valor || "Esperando la primera vuelta del bot…") : "El primer mensaje está apagado."}</div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            {conectadas}/{sel.length} línea(s) del bot conectada(s)
+            {cfg.saliente_estado?.actualizado_en && <> · actualizado {fecha(cfg.saliente_estado.actualizado_en)}</>}
+          </div>
+        </div>
+      </div>
+      <div className="flex divide-x divide-slate-200 bg-white/70 rounded-xl py-2">
+        <Dato valor={hoy?.ENVIADO} titulo="Enviados" color="text-violet-700" />
+        <Dato valor={hoy?.OPCION_1} titulo="Eligieron 1 Ventas" color="text-emerald-700" />
+        <Dato valor={hoy?.OPCION_2} titulo="Eligieron 2 ATC" color="text-amber-700" />
+        <Dato valor={hoy?.POR_ENVIAR} titulo="En cola" color="text-slate-700" />
+      </div>
     </div>
   );
 }
@@ -121,11 +166,14 @@ function Interruptor({ on, onClick, titulo }) {
     </button>
   );
 }
-function Tarjeta({ titulo, descripcion, derecha, children }) {
+function Tarjeta({ titulo, descripcion, derecha, paso, children }) {
   return (
-    <section className="bg-white rounded-xl border p-4 space-y-4">
+    <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
       <div className="flex items-start justify-between gap-3">
-        <div><h2 className="font-bold text-slate-800">{titulo}</h2>{descripcion && <p className="text-sm text-slate-500 mt-0.5">{descripcion}</p>}</div>
+        <div className="flex items-start gap-3">
+          {paso && <span className="w-7 h-7 shrink-0 rounded-full bg-amber-100 text-amber-700 font-bold text-sm flex items-center justify-center">{paso}</span>}
+          <div><h2 className="font-bold text-slate-800">{titulo}</h2>{descripcion && <p className="text-sm text-slate-500 mt-0.5">{descripcion}</p>}</div>
+        </div>
         {derecha}
       </div>
       {children}
@@ -141,7 +189,7 @@ function Campo({ etiqueta, ayuda, children }) {
     </label>
   );
 }
-const inputCls = "border rounded-lg px-2 py-1.5 w-full";
+const inputCls = "border border-slate-300 rounded-lg px-3 py-2 w-full text-sm focus:outline-none focus:ring-2 focus:ring-amber-400";
 function Numero({ cfg, k, cambiar, min, max }) {
   return <input type="number" min={min} max={max} value={cfg[k] ?? ""} onChange={(e) => cambiar(k, e.target.value)} className={inputCls} />;
 }
@@ -153,15 +201,21 @@ function Variantes({ cfg, k, cambiar, filas = 8 }) {
     </div>
   );
 }
-function BarraGuardar({ guardar, guardando, error, aviso }) {
+function BarraGuardar({ guardar, guardando, error, aviso, sinGuardar }) {
   return (
-    <div className="sticky bottom-0 bg-gradient-to-t from-slate-50 pt-3 pb-1 space-y-2">
-      {error && <Mensaje tipo="error" texto={error} />}
-      {aviso && <Mensaje tipo="ok" texto={aviso} />}
-      <button onClick={guardar} disabled={guardando}
-        className="flex items-center gap-2 px-5 py-2 rounded-lg bg-amber-600 text-white font-semibold disabled:opacity-50 shadow">
-        {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Guardar cambios
-      </button>
+    <div className="sticky bottom-3 z-10">
+      <div className={`flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 shadow-lg ${sinGuardar ? "bg-amber-50 border-amber-300" : "bg-white border-slate-200"}`}>
+        <div className="flex-1 min-w-[200px] text-sm">
+          {error ? <span className="text-red-700">{error}</span>
+            : aviso ? <span className="text-emerald-700">{aviso}</span>
+            : sinGuardar ? <span className="text-amber-800 font-semibold flex items-center gap-1"><AlertTriangle className="w-4 h-4" /> Tienes cambios sin guardar: el bot no los usa hasta que guardes.</span>
+            : <span className="text-slate-500">Todo guardado.</span>}
+        </div>
+        <button onClick={guardar} disabled={guardando || !sinGuardar}
+          className="flex items-center gap-2 px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-40">
+          {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Guardar cambios
+        </button>
+      </div>
     </div>
   );
 }
@@ -171,69 +225,148 @@ function SelectorLineas({ cfg, cambiar, lineas }) {
   const sel = String(cfg.saliente_linea || "").split(",").map((x) => x.trim()).filter(Boolean);
   const [filtro, setFiltro] = useState("");
   const visibles = lineas.filter((l) => !filtro || `${l.name} ${l.phone_number || ""}`.toLowerCase().includes(filtro.toLowerCase()))
-    .sort((a, b) => (sel.includes(String(b.id)) - sel.includes(String(a.id))) || ((b.status === "connected") - (a.status === "connected")));
+    .sort((a, b) => (sel.includes(String(b.id)) - sel.includes(String(a.id))) || ((b.status === "connected") - (a.status === "connected")) || String(a.name).localeCompare(String(b.name)));
+  const conectadasSel = lineas.filter((l) => sel.includes(String(l.id)) && l.status === "connected").length;
+  const alternar = (id) => cambiar("saliente_linea", (sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]).join(","));
   return (
-    <div>
-      <input placeholder="Buscar línea…" value={filtro} onChange={(e) => setFiltro(e.target.value)} className={`${inputCls} mb-1 text-sm`} />
-      <div className="border rounded-lg px-2 py-1.5 max-h-44 overflow-y-auto space-y-1">
-        {visibles.length === 0 && <div className="text-xs text-slate-400">No hay líneas</div>}
+    <div className="space-y-2">
+      <div className="relative">
+        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+        <input placeholder="Buscar línea por nombre o número…" value={filtro} onChange={(e) => setFiltro(e.target.value)} className={`${inputCls} pl-9`} />
+      </div>
+      <div className="grid sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+        {visibles.length === 0 && <div className="text-sm text-slate-400 p-2">No hay líneas con ese nombre.</div>}
         {visibles.map((l) => {
-          const marcada = sel.includes(String(l.id));
+          const id = String(l.id); const marcada = sel.includes(id); const on = l.status === "connected";
           return (
-            <label key={l.id} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={marcada}
-                onChange={() => cambiar("saliente_linea", (marcada ? sel.filter((x) => x !== String(l.id)) : [...sel, String(l.id)]).join(","))} />
-              <span className="flex-1">{l.name} {l.phone_number ? <span className="text-slate-400">({l.phone_number})</span> : ""}</span>
-              <span className={l.status === "connected" ? "text-emerald-600 text-xs" : "text-red-500 text-xs"}>{l.status === "connected" ? "conectada" : l.status}</span>
-            </label>
+            <button type="button" key={id} onClick={() => alternar(id)}
+              className={`text-left rounded-xl border px-3 py-2 flex items-center gap-2 transition ${marcada ? "border-amber-500 bg-amber-50 ring-1 ring-amber-500" : "border-slate-200 hover:bg-slate-50"}`}>
+              <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${marcada ? "bg-amber-600 border-amber-600 text-white" : "border-slate-300"}`}>{marcada && <CheckCircle2 className="w-3 h-3" />}</span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-semibold text-slate-800 truncate">{l.name}</span>
+                <span className="block text-xs text-slate-400">{l.phone_number || "sin número"}</span>
+              </span>
+              <span className={`flex items-center gap-1 text-[11px] font-semibold ${on ? "text-emerald-600" : "text-red-500"}`}>
+                <span className={`w-2 h-2 rounded-full ${on ? "bg-emerald-500" : "bg-red-400"}`} /> {on ? "Conectada" : "Desconectada"}
+              </span>
+            </button>
           );
         })}
       </div>
-      <div className="text-xs text-slate-500 mt-1">{sel.length} elegida(s). Los mensajes se reparten entre las conectadas. Usa líneas calentadas: escribir primero puede provocar bloqueos.</div>
+      {sel.length > 0 && conectadasSel === 0
+        ? <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">Ninguna de las líneas elegidas está conectada: el bot no podrá escribir.</div>
+        : <div className="text-xs text-slate-500">{sel.length} elegida(s), {conectadasSel} conectada(s). Los mensajes se reparten entre las conectadas. Usa líneas calentadas para evitar bloqueos.</div>}
+    </div>
+  );
+}
+
+const FUENTES = [
+  ["contacto_nuevo", "Todos en Contacto nuevo", "NOVONET y VELSA, también los que entraron sin asesores (últimos 3 días).", Users],
+  ["bolsa", "Leads de Bolsa Leads", "Cada lead de pauta apenas entra a Bolsa Leads.", Send],
+  ["novonet", "Contacto nuevo NOVONET", "Solo los recién creados en el pipeline NOVONET.", Hash],
+];
+
+// Vista previa tipo WhatsApp del mensaje que recibirá el cliente.
+function VistaPrevia({ cfg }) {
+  const primera = String(cfg.saliente_variantes || cfg.saliente_pregunta || "").split(/^\s*---+\s*$/m).map((x) => x.trim()).filter(Boolean)[0] || "";
+  const exigir = cfg.solo_primer_mensaje === "true" && cfg.exigir_opcion !== "false";
+  const opcion = String(cfg.opciones_texto || "").split(/^\s*---+\s*$/m).map((x) => x.trim()).filter(Boolean)[0] || "";
+  const conOp = exigir && opcion && !(/\*1\*/.test(primera) && /\*2\*/.test(primera)) ? `${primera}\n\n${opcion}` : primera;
+  const negrita = (t) => t.split(/(\*[^*\n]+\*)/g).map((p, i) => (/^\*[^*]+\*$/.test(p) ? <b key={i}>{p.slice(1, -1)}</b> : p));
+  return (
+    <div className="rounded-2xl bg-[#e5ddd5] p-4 self-start lg:sticky lg:top-4">
+      <div className="text-[11px] text-slate-600 mb-2 text-center">Así lo verá el cliente</div>
+      <div className="max-w-sm ml-auto bg-[#dcf8c6] rounded-xl rounded-tr-sm px-3 py-2 text-sm text-slate-800 whitespace-pre-wrap shadow-sm">{conOp ? negrita(conOp) : <i className="text-slate-500">Escribe un mensaje abajo</i>}</div>
+      {exigir && <div className="max-w-[60%] mt-2 bg-white rounded-xl rounded-tl-sm px-3 py-2 text-sm shadow-sm">1</div>}
+      {exigir && <div className="text-[11px] text-slate-600 mt-2 space-y-1">
+        <div>• Al responder <b>1</b> o <b>2</b> se activa el bot interno de la línea y este bot se calla con ese cliente por {cfg.silencio_dias || 7} días.</div>
+        <div>• Si no responde, le recuerda cada {cfg.recordatorio_seg || 30} s, hasta {cfg.recordatorios_max || 4} veces. Si en {cfg.ventana_min || 4} min no elige, el bot se calla {cfg.silencio_dias || 7} días.</div>
+      </div>}
     </div>
   );
 }
 
 function PestanaPrimer({ cfg, cambiar, lineas, ...rest }) {
   const on = cfg.saliente_activo === "true";
+  const solo = cfg.solo_primer_mensaje === "true";
+  const exigir = solo && cfg.exigir_opcion !== "false";
+  const fuente = cfg.saliente_fuente || "bolsa";
   return (
-    <div className="space-y-4">
-      <Tarjeta titulo="Primer mensaje a cada lead nuevo"
-        descripcion="Cuando entra un lead, el bot le escribe desde las líneas del bot para invitarlo a conversar."
+    <div className="space-y-5">
+      <Tarjeta paso="1" titulo="Encender el bot" descripcion="Cuando está encendido, el bot escribe a cada lead nuevo desde sus líneas."
         derecha={<Interruptor on={on} onClick={() => cambiar("saliente_activo", on ? "false" : "true")} titulo={on ? "Apagar" : "Encender"} />}>
-        <label className="flex items-start gap-2 bg-violet-50 border border-violet-200 rounded-lg p-3 text-sm">
-          <input type="checkbox" className="mt-1" checked={cfg.solo_primer_mensaje === "true"} onChange={(e) => cambiar("solo_primer_mensaje", e.target.checked ? "true" : "false")} />
+        <label className="flex items-start gap-3 rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm cursor-pointer">
+          <input type="checkbox" className="mt-1 accent-violet-600" checked={solo} onChange={(e) => cambiar("solo_primer_mensaje", e.target.checked ? "true" : "false")} />
           <span><b className="text-violet-800">Solo el primer mensaje (recomendado)</b>
-            <span className="block text-xs text-violet-700">El bot envía un mensaje y no hace nada más. Lo que responda el cliente lo atiende la IA externa de esa línea; el bot vendedor y los flujos del ERP se quedan callados ahí. Si lo desmarcas, el bot clasifica ventas / servicio al cliente (ver Avanzado).</span></span>
+            <span className="block text-xs text-violet-700">El bot saluda y no clasifica ni mueve etapas. Lo que siga lo atiende el bot interno de la línea.</span></span>
         </label>
-        <div className="grid md:grid-cols-2 gap-4">
-          <Campo etiqueta="¿A quién escribe?">
-            <select value={cfg.saliente_fuente || "bolsa"} onChange={(e) => cambiar("saliente_fuente", e.target.value)} className={inputCls}>
-              <option value="bolsa">Leads que entran a Bolsa Leads (toda la pauta)</option>
-              <option value="novonet">Leads en Contacto nuevo de NOVONET</option>
-              <option value="contacto_nuevo">Todos los leads en Contacto nuevo (NOVONET y VELSA)</option>
-            </select>
-          </Campo>
-          <Campo etiqueta="Horario de envío" ayuda="Fuera de este horario el bot no escribe (también aplica a Seguimientos).">
+      </Tarjeta>
+
+      <Tarjeta paso="2" titulo="¿A quién le escribe?">
+        <div className="grid md:grid-cols-3 gap-3">
+          {FUENTES.map(([v, t, d, Icono]) => (
+            <button type="button" key={v} onClick={() => cambiar("saliente_fuente", v)}
+              className={`text-left rounded-xl border p-3 transition ${fuente === v ? "border-amber-500 bg-amber-50 ring-1 ring-amber-500" : "border-slate-200 hover:bg-slate-50"}`}>
+              <Icono className={`w-5 h-5 mb-1 ${fuente === v ? "text-amber-600" : "text-slate-400"}`} />
+              <div className="font-semibold text-sm text-slate-800">{t}</div>
+              <div className="text-xs text-slate-500">{d}</div>
+            </button>
+          ))}
+        </div>
+      </Tarjeta>
+
+      <Tarjeta paso="3" titulo="Mensaje y pregunta 1 / 2" descripcion="El cliente debe responder 1 (Ventas) o 2 (Servicio al cliente).">
+        <div className="grid lg:grid-cols-2 gap-5">
+          <div className="space-y-4">
+            <Campo etiqueta="Saludos (varias versiones)" ayuda="Separa cada versión con una línea que diga --- ; el bot las alterna para evitar bloqueos.">
+              <Variantes cfg={cfg} k="saliente_variantes" cambiar={cambiar} filas={7} />
+            </Campo>
+            <label className={`flex items-center justify-between gap-3 rounded-xl border p-3 ${solo ? "" : "opacity-50"}`}>
+              <span className="text-sm"><b className="text-slate-800">Obligar a responder 1 o 2</b>
+                <span className="block text-xs text-slate-500">Se agregan las opciones al saludo y se insiste si responde otra cosa.</span></span>
+              <Interruptor on={exigir} onClick={() => solo && cambiar("exigir_opcion", exigir ? "false" : "true")} titulo="Pregunta obligatoria" />
+            </label>
+            {exigir && (
+              <div className="space-y-3">
+                <Campo etiqueta="Pool de opciones 1 / 2" ayuda="Se agrega una al azar al saludo. Separa las versiones con ---.">
+                  <Variantes cfg={cfg} k="opciones_texto" cambiar={cambiar} filas={5} />
+                </Campo>
+                <Campo etiqueta="Pool de recordatorios" ayuda="Si no responde 1 o 2 se envía uno al azar. Separa con ---.">
+                  <Variantes cfg={cfg} k="recordatorio_opcion" cambiar={cambiar} filas={5} />
+                </Campo>
+                <div className="grid grid-cols-2 gap-3">
+                  <Campo etiqueta="Recordatorios" ayuda="Veces que insiste (0 a 10)"><Numero cfg={cfg} k="recordatorios_max" cambiar={cambiar} min={0} max={10} /></Campo>
+                  <Campo etiqueta="Cada (segundos)" ayuda="Entre recordatorios (15 a 300)"><Numero cfg={cfg} k="recordatorio_seg" cambiar={cambiar} min={15} max={300} /></Campo>
+                  <Campo etiqueta="Ventana (minutos)" ayuda="Sin respuesta: se calla (1 a 60)"><Numero cfg={cfg} k="ventana_min" cambiar={cambiar} min={1} max={60} /></Campo>
+                  <Campo etiqueta="Días en silencio" ayuda="Después de elegir o de la ventana"><Numero cfg={cfg} k="silencio_dias" cambiar={cambiar} min={1} max={30} /></Campo>
+                </div>
+              </div>
+            )}
+          </div>
+          <VistaPrevia cfg={cfg} />
+        </div>
+      </Tarjeta>
+
+      <Tarjeta paso="4" titulo="Líneas del bot" descripcion="Desde qué números escribe. Elige líneas conectadas.">
+        <SelectorLineas cfg={cfg} cambiar={cambiar} lineas={lineas} />
+      </Tarjeta>
+
+      <Tarjeta paso="5" titulo="Horario y ritmo">
+        <div className="grid md:grid-cols-3 gap-4">
+          <Campo etiqueta="Horario de envío" ayuda="Fuera de este horario no escribe.">
             <div className="flex items-center gap-1">
-              <input type="time" value={cfg.saliente_inicio || ""} onChange={(e) => cambiar("saliente_inicio", e.target.value)} className="border rounded-lg px-2 py-1" />
+              <input type="time" value={cfg.saliente_inicio || ""} onChange={(e) => cambiar("saliente_inicio", e.target.value)} className={inputCls} />
               <span className="text-slate-400">a</span>
-              <input type="time" value={cfg.saliente_fin || ""} onChange={(e) => cambiar("saliente_fin", e.target.value)} className="border rounded-lg px-2 py-1" />
+              <input type="time" value={cfg.saliente_fin || ""} onChange={(e) => cambiar("saliente_fin", e.target.value)} className={inputCls} />
             </div>
           </Campo>
-        </div>
-        <Campo etiqueta="Líneas del bot"><SelectorLineas cfg={cfg} cambiar={cambiar} lineas={lineas} /></Campo>
-        <div className="grid md:grid-cols-2 gap-4">
-          <Campo etiqueta="Segundos de pausa por línea" ayuda="0 = sin pausa: escribe apenas entra el lead. Máximo 600.">
+          <Campo etiqueta="Pausa por línea (segundos)" ayuda="0 = sin pausa. Máximo 600.">
             <Numero cfg={cfg} k="saliente_intervalo" cambiar={cambiar} min={0} max={600} />
           </Campo>
-          <Campo etiqueta="Máximo de primeros mensajes por día" ayuda="Al llegar al tope, el bot espera al día siguiente.">
+          <Campo etiqueta="Máximo de saludos por día" ayuda="Al llegar al tope espera al día siguiente.">
             <Numero cfg={cfg} k="saliente_max" cambiar={cambiar} min={1} max={5000} />
           </Campo>
         </div>
-        <Campo etiqueta="Mensajes" ayuda="Escribe varias versiones con la misma idea: ayudan a evitar bloqueos.">
-          <Variantes cfg={cfg} k="saliente_variantes" cambiar={cambiar} filas={9} />
-        </Campo>
       </Tarjeta>
       <BarraGuardar {...rest} />
     </div>
@@ -342,10 +475,10 @@ function ResultadosPrimer({ dias }) {
     <div className="space-y-3">
       {error && <Mensaje tipo="error" texto={error} />}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Kpi titulo="Leads detectados" valor={r.total ?? "—"} />
         <Kpi titulo="Mensaje enviado" valor={enviados} color="text-violet-700" />
-        <Kpi titulo="En cola" valor={r.POR_ENVIAR ?? "—"} color="text-slate-600" />
-        <Kpi titulo="Con error" valor={r.ERROR ?? "—"} color="text-red-600" />
+        <Kpi titulo="Eligieron 1 · Ventas" valor={r.OPCION_1 ?? 0} color="text-emerald-700" />
+        <Kpi titulo="Eligieron 2 · Servicio" valor={r.OPCION_2 ?? 0} color="text-amber-700" />
+        <Kpi titulo="En cola / con error" valor={`${r.POR_ENVIAR ?? 0} / ${r.ERROR ?? 0}`} color="text-slate-700" />
       </div>
       <div className="flex items-center gap-2 text-sm">
         <select value={estado} onChange={(e) => setEstado(e.target.value)} className="border rounded-lg px-2 py-1">
@@ -363,6 +496,8 @@ function ResultadosPrimer({ dias }) {
               <td className="py-2 px-3 text-xs">{s.linea || "—"}</td>
               <td className="py-2 px-3">
                 <Chip estado={s.estado} />
+                {s.opcion && <div className={`text-[11px] font-semibold mt-1 ${s.opcion === "1" ? "text-emerald-700" : "text-amber-700"}`}>Eligió {s.opcion === "1" ? "1 · Ventas" : "2 · Servicio al cliente"}</div>}
+                {!s.opcion && s.recordatorios > 0 && <div className="text-[11px] text-slate-500 mt-1">Recordatorios: {s.recordatorios}</div>}
                 {s.recomendacion && <div className={`text-[11px] font-semibold mt-1 ${s.recomendacion === "ATC/SOPORTE" ? "text-amber-700" : "text-green-700"}`}>{s.recomendacion === "ATC/SOPORTE" ? "Recomienda ATC/SOPORTE" : "Recomienda Contacto nuevo"}</div>}
                 {(s.motivo || s.etapa_detalle) && <div className="text-[11px] text-slate-500 mt-0.5">{s.motivo || s.etapa_detalle}</div>}
               </td>
@@ -590,7 +725,7 @@ function Horario({ linea, deshabilitado, onGuardar }) {
 
 function Kpi({ titulo, valor, color = "text-slate-800" }) {
   return (
-    <div className="bg-white rounded-xl border p-3">
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
       <div className="text-xs text-slate-500">{titulo}</div>
       <div className={`text-2xl font-extrabold ${color}`}>{valor}</div>
     </div>

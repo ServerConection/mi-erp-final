@@ -211,6 +211,7 @@ function PestanaPrimer({ cfg, cambiar, lineas, ...rest }) {
             <select value={cfg.saliente_fuente || "bolsa"} onChange={(e) => cambiar("saliente_fuente", e.target.value)} className={inputCls}>
               <option value="bolsa">Leads que entran a Bolsa Leads (toda la pauta)</option>
               <option value="novonet">Leads en Contacto nuevo de NOVONET</option>
+              <option value="contacto_nuevo">Todos los leads en Contacto nuevo (NOVONET y VELSA)</option>
             </select>
           </Campo>
           <Campo etiqueta="Horario de envío" ayuda="Fuera de este horario el bot no escribe (también aplica a Seguimientos).">

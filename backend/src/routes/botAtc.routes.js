@@ -63,7 +63,7 @@ router.put('/config', async (req, res) => {
         valores[k] = String(n);
       }
     }
-    if (valores.saliente_fuente !== undefined && !['bolsa', 'novonet'].includes(valores.saliente_fuente)) return fallo(res, new Error('Fuente inválida'), 400);
+    if (valores.saliente_fuente !== undefined && !['bolsa', 'novonet', 'contacto_nuevo'].includes(valores.saliente_fuente)) return fallo(res, new Error('Fuente inválida'), 400);
     if (valores.saliente_activo !== undefined) valores.saliente_activo = String(valores.saliente_activo === 'true');
     if (valores.solo_primer_mensaje !== undefined) valores.solo_primer_mensaje = String(valores.solo_primer_mensaje === 'true');
     for (const k of ['seg_vl_activo', 'seg_gd_activo']) if (valores[k] !== undefined) valores[k] = String(valores[k] === 'true');

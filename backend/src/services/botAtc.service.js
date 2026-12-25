@@ -61,7 +61,7 @@ const DEFECTOS = {
   // true = el bot SOLO envia el primer mensaje: no clasifica, no responde y no mueve
   // etapas. En las lineas salientes atiende una IA externa conectada a ese numero.
   solo_primer_mensaje: 'false',
-  saliente_fuente: 'bolsa', // bolsa = pipeline Bolsa Leads (todos los leads de pauta) | novonet = Contacto nuevo de NOVONET
+  saliente_fuente: 'bolsa', // bolsa = pipeline Bolsa Leads | novonet = Contacto nuevo de NOVONET (recién creados) | contacto_nuevo = todos en Contacto nuevo de NOVONET y VELSA
   saliente_linea: '',
   saliente_inicio: '07:30',
   saliente_fin: '20:30',
@@ -786,10 +786,36 @@ async function candidatosBolsa(candidatos) {
   } catch (e) { console.error('[BOT-ATC] no se pudo leer bolsa_leads_entregas:', e.message); }
 }
 
-// Deals nuevos segun la fuente elegida: Bolsa Leads o "Contacto nuevo" de NOVONET (gestionables + bitrix_webhook_leads).
+// "Contacto nuevo" de NOVONET y VELSA: TODOS los deals que siguen en esa etapa,
+// creados en los últimos días (también los que entraron sin asesores conectados).
+const CATEGORIAS_CONTACTO_NUEVO = [CATEGORIA, String(process.env.VELSA_GESTIONABLES_CATEGORY_ID || '51')];
+const DIAS_CONTACTO_NUEVO = Math.max(1, Math.min(15, Number(process.env.BOT_ATC_CONTACTO_NUEVO_DIAS) || 3));
+async function candidatosContactoNuevo(candidatos) {
+  const desde = new Date(Date.now() - DIAS_CONTACTO_NUEVO * 24 * 3600 * 1000).toISOString();
+  for (const cat of CATEGORIAS_CONTACTO_NUEVO) {
+    try {
+      const etapa = (await etapasBitrix(cat)).find((e) => /^contacto nuevo$/.test(normalizar(e.nombre)));
+      if (!etapa) { console.warn(`[BOT-ATC] el pipeline ${cat} no tiene etapa Contacto nuevo`); continue; }
+      let start = 0;
+      for (let pagina = 0; pagina < 4; pagina++) { // hasta 200 deals por pipeline
+        const r = await bitrixCallNovonet('crm.deal.list', {
+          filter: { CATEGORY_ID: cat, STAGE_ID: etapa.id, '>=DATE_CREATE': desde },
+          select: ['ID', 'DATE_CREATE'], order: { ID: 'ASC' }, start });
+        for (const d of r.result || []) candidatos.set(String(d.ID), { creado: d.DATE_CREATE, phone: null, pipeline: cat });
+        if (r.next === undefined || r.next === null) break;
+        start = r.next;
+      }
+    } catch (e) { console.error(`[BOT-ATC] no se pudo leer Contacto nuevo del pipeline ${cat}:`, e.message); }
+  }
+}
+
+// Deals nuevos segun la fuente elegida: Bolsa Leads, "Contacto nuevo" de NOVONET (gestionables + bitrix_webhook_leads)
+// o todos los de "Contacto nuevo" de NOVONET y VELSA.
 async function detectarDeals(cfg) {
   const candidatos = new Map();
+  const todosContactoNuevo = cfg.saliente_fuente === 'contacto_nuevo';
   if (cfg.saliente_fuente === 'bolsa') await candidatosBolsa(candidatos);
+  else if (todosContactoNuevo) await candidatosContactoNuevo(candidatos);
   else try {
     const erp = await poolErp.query(
       `SELECT bitrix_id, MIN(creado_en) AS creado FROM (
@@ -800,7 +826,7 @@ async function detectarDeals(cfg) {
        ) x GROUP BY bitrix_id`);
     for (const r of erp.rows) candidatos.set(String(r.bitrix_id), { creado: r.creado, phone: null });
   } catch (e) { console.error('[BOT-ATC] no se pudo leer gestionables:', e.message); }
-  const bwl = cfg.saliente_fuente === 'bolsa' ? { rows: [] } : await pool.query(
+  const bwl = (cfg.saliente_fuente === 'bolsa' || todosContactoNuevo) ? { rows: [] } : await pool.query(
     `SELECT bitrix_id::text AS bitrix_id, phone, created_at FROM bitrix_webhook_leads
       WHERE empresa = 'novonet' AND created_at > NOW() - INTERVAL '20 minutes'`).catch(() => ({ rows: [] }));
   for (const r of bwl.rows) {
@@ -817,12 +843,15 @@ async function detectarDeals(cfg) {
   let nuevos = 0;
   for (const id of ids.filter((x) => !ya.has(x) && !noct.has(x)).slice(0, 15)) {
     const c = candidatos.get(id);
-    if (!bot.enHorario(cfg.saliente_inicio, cfg.saliente_fin, new Date(c.creado))) continue;
+    // Contacto nuevo (todos): se escribe aunque el lead haya entrado fuera de horario;
+    // el envío igual respeta el horario del bot.
+    if (!todosContactoNuevo && !bot.enHorario(cfg.saliente_inicio, cfg.saliente_fin, new Date(c.creado))) continue;
     let phone = c.phone; let detalle = null;
     try {
       const deal = (await bitrixCallNovonet('crm.deal.get', { id })).result;
       if (!deal) continue;
-      if (cfg.saliente_fuente !== 'bolsa' && String(deal.CATEGORY_ID) !== CATEGORIA) continue; // solo pipeline NOVONET
+      if (todosContactoNuevo) { if (!CATEGORIAS_CONTACTO_NUEVO.includes(String(deal.CATEGORY_ID))) continue; } // NOVONET y VELSA
+      else if (cfg.saliente_fuente !== 'bolsa' && String(deal.CATEGORY_ID) !== CATEGORIA) continue; // solo pipeline NOVONET
       if (!phone && deal.CONTACT_ID && deal.CONTACT_ID !== '0') {
         const ct = (await bitrixCallNovonet('crm.contact.get', { id: deal.CONTACT_ID })).result;
         phone = (ct?.PHONE || []).map((p) => p.VALUE).find((v) => normalizarTelefono(v)) || '';
@@ -833,7 +862,14 @@ async function detectarDeals(cfg) {
     const dup = telefono ? await pool.query(
       `SELECT 1 FROM public.batc_sesiones WHERE origen = 'saliente' AND telefono = $1 AND inicio > NOW() - INTERVAL '24 hours' LIMIT 1`,
       [telefono]) : { rows: [] };
-    if (dup.rows.length) continue;
+    if (dup.rows.length) {
+      // Contacto nuevo (todos): se registra como omitido para no volver a consultarlo en cada vuelta.
+      if (todosContactoNuevo) await pool.query(
+        `INSERT INTO public.batc_sesiones (origen, bitrix_id, line_id, telefono, jid, estado, modo, etapa_detalle, resuelto_en)
+         VALUES ('saliente', $1, $2, $3, $3, 'OMITIDO', 'recomendar', 'Ya se le escribió a este cliente en las últimas 24 h', NOW()) ON CONFLICT DO NOTHING`,
+        [id, cfg.salienteLineas[0], telefono]);
+      continue;
+    }
     await pool.query(
       `INSERT INTO public.batc_sesiones (origen, bitrix_id, line_id, telefono, jid, estado, modo, etapa_detalle)
        VALUES ('saliente', $1, $2, $3, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
